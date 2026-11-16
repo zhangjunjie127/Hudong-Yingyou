@@ -1,0 +1,1180 @@
+import type { ProjectPreviewSettings } from "./preview-settings.js";
+import type { WebSearchToolMetadata } from "./web-search.js";
+import type { DiffHunk } from "./line-diff.js";
+import type { AgentRuntimeId, ApprovalDecision, ApprovalRequestDetails } from "./agent-runtimes.js";
+
+export type PreviewStatus = "waiting" | "stopped" | "starting" | "ready" | "error";
+export type AgentStatus = "idle" | "running" | "cancelling" | "error";
+export const PROJECT_TYPE_IDS = ["interactive-story"] as const;
+export const LEGACY_PROJECT_TYPE_IDS = ["general", "web-game", "asset-canvas", "godot-game"] as const;
+export type ProjectType = (typeof PROJECT_TYPE_IDS)[number] | (typeof LEGACY_PROJECT_TYPE_IDS)[number];
+export const PROJECT_PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"] as const;
+export type ProjectPackageManager = (typeof PROJECT_PACKAGE_MANAGERS)[number];
+export const PREVIEW_VIEWPORTS = ["fit", "tablet", "mobile"] as const;
+export type PreviewViewport = (typeof PREVIEW_VIEWPORTS)[number];
+
+/** One quota window of a coding agent's account, such as its 5-hour or weekly limit. */
+export interface AgentUsageLimit {
+  id: string;
+  usedPercent: number;
+  windowMinutes?: number;
+  /** Unix seconds. */
+  resetsAt?: number;
+}
+
+export interface AgentContextUsage {
+  tokens: number | null;
+  contextWindow: number;
+  percent: number | null;
+  limits?: AgentUsageLimit[];
+}
+
+export interface ModelRef {
+  provider: string;
+  id: string;
+}
+
+export type AgentModelRef = ModelRef;
+
+export interface AgentModel extends AgentModelRef {
+  name: string;
+  providerName: string;
+  /** Pi's reasoning levels; empty for a coding agent's model, whose provider is the agent's ID. */
+  reasoningLevels: AgentReasoningLevel[];
+  /** A coding agent model's own effort/variant values, kept separate from Pi's reasoning enum. */
+  nativeReasoningLevels?: string[];
+  contextWindow?: number;
+}
+
+export interface AgentModelCatalog {
+  models: AgentModel[];
+  hiddenModels?: AgentModel[];
+  /** Coding agents whose models were still loading; asking again a little later lists them. */
+  loadingRuntimes?: AgentRuntimeId[];
+  defaultModel?: AgentModelRef;
+  defaultReasoningLevel: AgentReasoningLevel;
+  defaultNativeReasoningLevel?: string;
+}
+
+export const AGENT_REASONING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type AgentReasoningLevel = (typeof AGENT_REASONING_LEVELS)[number];
+
+export type ModelAuthMethod = "api_key" | "oauth";
+
+export interface ModelProviderSummary {
+  id: string;
+  name: string;
+  configured: boolean;
+  source?: string;
+  credentialType?: ModelAuthMethod;
+  methods: Array<{ type: ModelAuthMethod; label: string }>;
+}
+
+export type ProviderStatus = "connected" | "not_configured" | "connecting" | "error";
+export type ProviderCapability = "language" | "image" | "video" | "audio";
+export type MediaModelUsage = "image" | "video";
+/** Missing entries inherit the global default for that kind of generation. */
+export type MediaModelDefaults = Partial<Record<MediaModelUsage, ModelRef>>;
+
+export interface ProviderSummary extends ModelProviderSummary {
+  /** OpenAI can connect chat and images independently. */
+  languageConfigured?: boolean;
+  imageConfigured?: boolean;
+  status: ProviderStatus;
+  capabilities: ProviderCapability[];
+  enabled?: boolean;
+  custom?: boolean;
+  preset?: CustomProviderPreset;
+  error?: string;
+}
+
+export interface CustomProviderSettings {
+  id: string;
+  name: string;
+  baseUrl: string;
+  api: string;
+  authentication: "api_key" | "none";
+  preset?: CustomProviderPreset;
+  modelConfigurationVersion?: 2;
+}
+
+export type CustomProviderPreset = "gateway" | "ollama" | "lmstudio" | "google" | "openrouter" | "seedance";
+
+export interface CustomImageModelSettings {
+  protocol: ImageProtocol;
+  baseUrl?: string;
+  resolutions: ImageResolution[];
+  aspectRatios: ImageAspectRatio[];
+  maxReferenceImages: number;
+  maxOutputs: ImageOutputCount;
+}
+
+export type VideoProtocol = "openrouter-videos" | "seedance";
+export interface CustomVideoModelSettings {
+  protocol: VideoProtocol;
+  baseUrl?: string;
+  resolutions: VideoResolution[];
+  aspectRatios: VideoAspectRatio[];
+  durations: number[];
+  maxReferenceImages: number;
+  referenceModes: Array<"frame" | "reference">;
+}
+
+export interface Model3DMetadata {
+  triangles: number;
+  textured: boolean;
+  rigged: boolean;
+  animations: string[];
+  forwardAxis?: "+X" | "+Z";
+}
+
+export interface CustomModelUsages {
+  language?: boolean;
+  image?: CustomImageModelSettings;
+  video?: CustomVideoModelSettings;
+}
+
+export interface SaveCustomProviderRequest extends Omit<CustomProviderSettings, "id"> {
+  apiKey?: string;
+  models?: CustomProviderModel[];
+  hiddenModelIds?: string[];
+}
+
+export interface CustomProviderDetails extends CustomProviderSettings {
+  models: CustomProviderModel[];
+  hiddenModelIds: string[];
+}
+
+export type DiscoverProviderModelsRequest = Pick<SaveCustomProviderRequest, "baseUrl" | "api" | "authentication" | "apiKey" | "preset"> & { providerId?: string };
+
+export interface DiscoveredProviderModels {
+  models: CustomProviderModel[];
+  truncated?: boolean;
+  warnings?: string[];
+  source?: "provider" | "presets";
+}
+
+export interface ModelProviderEndpointSettings {
+  baseUrl: string;
+}
+
+export type OpenAIImageConnectionMode = "connection" | "separate" | "disabled";
+export interface OpenAIImageModelConfiguration {
+  id: string;
+  name: string;
+  template: "gpt-image-1" | "gpt-image-2";
+  enabled: boolean;
+}
+export interface OpenAIImageConnectionSettings {
+  mode: OpenAIImageConnectionMode;
+  baseUrl: string;
+  configured: boolean;
+  connectionAvailable: boolean;
+  connectionBaseUrl?: string;
+  models: OpenAIImageModelConfiguration[];
+}
+export interface SaveOpenAIImageConnectionRequest {
+  mode: OpenAIImageConnectionMode;
+  baseUrl: string;
+  apiKey?: string;
+  models: OpenAIImageModelConfiguration[];
+}
+export type DiscoverOpenAIImageModelsRequest = Pick<SaveOpenAIImageConnectionRequest, "mode" | "baseUrl" | "apiKey">;
+export interface DiscoveredOpenAIImageModels {
+  models: OpenAIImageModelConfiguration[];
+  warnings?: string[];
+}
+
+export const RESPONSES_TRANSPORT_MODES = ["auto", "sse", "websocket"] as const;
+export type ResponsesTransportMode = typeof RESPONSES_TRANSPORT_MODES[number];
+export interface ResponsesTransportSettings { mode: ResponsesTransportMode }
+
+export const CUSTOM_MODEL_APIS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai", "google-vertex"] as const;
+export const CUSTOM_IMAGE_MODEL_APIS = ["openai-completions", "openai-responses"] as const;
+
+export type CustomThinkingLevelMap = Partial<Record<AgentReasoningLevel, string | null>>;
+export interface CustomReasoningCapabilities {
+  source: "provider" | "catalog";
+  thinkingLevelMap: CustomThinkingLevelMap;
+  /** Catalog fallback for the editor when endpoint metadata becomes stale; never persisted. */
+  catalogThinkingLevelMap?: CustomThinkingLevelMap;
+}
+
+export interface CustomProviderModel {
+  id: string;
+  name: string;
+  api: string;
+  baseUrl?: string;
+  contextWindow: number;
+  maxTokens: number;
+  reasoning: boolean;
+  /** Only explicit user overrides are written to the SDK model definition. */
+  thinkingLevelMap?: CustomThinkingLevelMap;
+  reasoningCapabilities?: CustomReasoningCapabilities;
+  supportsImages: boolean;
+  /** Undefined is a legacy language model; an empty object is explicitly unassigned. */
+  usages?: CustomModelUsages;
+}
+
+export interface ProviderModelSettings {
+  catalogDocsUrl?: string;
+  models: Array<AgentModel & { visible: boolean; custom: boolean; capabilities?: ProviderCapability[];
+    source?: "preset" | "custom"; description?: string }>;
+  defaultApi: string;
+  defaultBaseUrl?: string;
+  canAddCustomModel: boolean;
+  catalogNotice?: string;
+}
+
+export type ModelAuthPrompt =
+  | { type: "text" | "secret" | "manual_code"; message: string; placeholder?: string; optional?: boolean }
+  | { type: "select"; message: string; options: Array<{ id: string; label: string; description?: string }> };
+
+export type ModelAuthNotification =
+  | { type: "info"; message: string; links?: Array<{ url: string; label?: string }> }
+  | { type: "auth_url"; url: string; instructions?: string }
+  | { type: "device_code"; userCode: string; verificationUri: string; intervalSeconds?: number; expiresInSeconds?: number }
+  | { type: "progress"; message: string };
+
+export type ModelAuthEvent = {
+  id: number;
+  operationId: string;
+} & (
+  | { type: "notification"; notification: ModelAuthNotification }
+  | { type: "prompt"; promptId: string; prompt: ModelAuthPrompt }
+  | { type: "completed" }
+  | { type: "cancelled" }
+  | { type: "error"; error: string }
+);
+
+export type ImageModelRef = ModelRef;
+
+/** Why a connected provider offers no media models, so the canvas can say so instead of hiding it. */
+export interface MediaProviderStatus {
+  provider: string;
+  providerName: string;
+  state: "ready" | "empty" | "error";
+  message?: string;
+}
+
+export interface MediaModelCatalog<Model> {
+  models: Model[];
+  providers: MediaProviderStatus[];
+  defaultModel?: ModelRef;
+}
+
+export type ImageModelCatalog = MediaModelCatalog<ImageModel>;
+
+export interface ImageModel extends ImageModelRef {
+  name: string;
+  providerName: string;
+  sizes: readonly ImageSize[];
+  generationOptions: readonly ImageGenerationOption[];
+  supportsReferenceImage: boolean;
+  maxReferenceImages?: number;
+  maxOutputs: ImageOutputCount;
+  protocol: ImageProtocol;
+  supportsResolution?: boolean;
+  supportsAspectRatio?: boolean;
+}
+
+export type ImageProtocol = "openai-images" | "gemini-generate-content" | "openrouter-images" | "volcengine-images";
+
+export type ProjectCoverMode = "auto" | "custom";
+
+export interface ProjectCoverState {
+  /** "custom" also freezes an automatic cover, or disables capture before a cover exists. */
+  mode: ProjectCoverMode;
+}
+
+export interface PreviewRuntimeState {
+  status: PreviewStatus;
+  url?: string;
+  error?: string;
+  diagnostic?: import("./preview-diagnostics.js").PreviewDiagnostic;
+  diagnostics?: import("./preview-diagnostics.js").PreviewDiagnostic[];
+  phase?: "checking" | "installing" | "launching" | "connecting";
+  startedAt?: string;
+  logs?: string;
+  command?: string;
+  directory?: string;
+  manager?: ProjectPackageManager;
+  managerSource?: string;
+  revision?: number;
+  pages?: { client: string; source: import("./preview-page.js").PreviewPageSource; path: string }[];
+  stopReason?: "manual" | "idle" | "settings" | "recovery";
+}
+
+export type ProjectNameSource = "default" | "ai" | "manual";
+
+export interface ProjectState extends ProjectPreviewSettings {
+  id: string;
+  name: string;
+  /** Missing on legacy projects, which are not automatically renamed. */
+  nameSource?: ProjectNameSource;
+  type: ProjectType;
+  updatedAt: string;
+  workspacePath: string;
+  /** Read-only compatibility metadata for projects created before game studios were removed. */
+  webPreviewEnabled?: boolean;
+  /** Legacy preview settings retained so old project metadata remains readable. */
+  startupDirectory?: string;
+  /** Package script that starts the Web Game preview. Defaults to `dev`. */
+  startupScript?: string;
+  /** Overrides automatic package-manager detection for the Web Game preview and build. */
+  packageManager?: ProjectPackageManager;
+  /** Route shown when a Web Game preview starts. */
+  previewPath?: string;
+  /** Device preset selected when a Web Game preview starts. */
+  previewViewport?: PreviewViewport;
+  mediaModelDefaults?: MediaModelDefaults;
+  /** Internal puteng game data kept separately from a user-selected workspace. */
+  storagePath?: string;
+  /** Whether puteng game owns the workspace directory or only references it. */
+  workspaceLocation?: "managed" | "external";
+  /** False when a previously selected workspace is no longer available on disk. */
+  workspaceAvailable?: boolean;
+  preview: PreviewRuntimeState;
+}
+
+export interface ProjectRunSettings extends ProjectPreviewSettings {
+  startupDirectory: string;
+  startupScript: string;
+  packageManager?: ProjectPackageManager;
+  previewPath: string;
+  previewViewport: PreviewViewport;
+  webPreviewEnabled?: boolean;
+}
+
+export interface ProjectAgentActivity {
+  projectId: string;
+  status: Extract<AgentStatus, "running" | "cancelling">;
+}
+
+export interface ProjectActivitySnapshot {
+  activity: ProjectAgentActivity[];
+  names: Pick<ProjectState, "id" | "name" | "nameSource">[];
+}
+
+export type AssetCanvasNodeType = "text" | "image" | "video" | "speech" | "sound-effect" | "music" | "asset" | "document" | "table";
+
+export interface AssetCanvasPosition {
+  x: number;
+  y: number;
+}
+
+export interface AssetCanvasNodeLayout extends AssetCanvasPosition {
+  width?: number;
+  height?: number;
+}
+
+export interface AssetCanvasEditorLayout {
+  version: 1;
+  nodes: Record<string, AssetCanvasNodeLayout>;
+  viewport: { x: number; y: number; zoom: number };
+  /** Fit a remixed board once its nodes are measured, then save the new viewport. */
+  fitView?: boolean;
+  view: "canvas";
+}
+
+export type AssetCanvasReference =
+  | { type: "library"; assetId: string }
+  | { type: "node"; nodeId: string };
+
+export interface AssetCanvasTextReference {
+  type: "node";
+  nodeId: string;
+}
+
+export interface AssetCanvasTextGenerationRequest {
+  instruction: string;
+  model?: AgentModelRef;
+  reasoningLevel?: AgentReasoningLevel;
+  referenceSource?: AssetCanvasTextGenerationSource;
+}
+
+export interface AssetCanvasTextGenerationSource {
+  boardId: string;
+  nodeId: string;
+}
+
+export interface AssetCanvasTextGenerationResponse {
+  text: string;
+  model: AgentModelRef;
+}
+
+export type AssetCanvasNode = (
+  | { id: string; type: "table"; position: AssetCanvasPosition; data: { tableId: string } }
+  | { id: string; type: "document"; position: AssetCanvasPosition; data: { documentId: string; references?: AssetCanvasTextReference[] } }
+  | { id: string; type: "asset"; position: AssetCanvasPosition; data: {
+    assetId: string;
+    mediaType: "image" | "video" | "audio" | "model";
+  } }
+  | { id: string; type: "text"; position: AssetCanvasPosition; data: {
+    text: string;
+    instruction: string;
+    model?: AgentModelRef;
+    reasoningLevel?: AgentReasoningLevel;
+    references?: AssetCanvasTextReference[];
+  } }
+  | { id: string; type: "image"; position: AssetCanvasPosition; data: {
+    prompt: string;
+    promptSource?: AssetCanvasTextReference;
+    model?: ImageModelRef;
+    resolution: ImageResolution;
+    aspectRatio: ImageAspectRatio;
+    images: AssetCanvasReference[];
+    assetId?: string;
+  } }
+  | { id: string; type: "video"; position: AssetCanvasPosition; data: {
+    prompt: string;
+    promptSource?: AssetCanvasTextReference;
+    model?: VideoModelRef;
+    resolution: VideoResolution;
+    aspectRatio: VideoAspectRatio;
+    duration: number;
+    references: AssetCanvasReference[];
+    referenceMode?: VideoReferenceMode;
+    referenceMentions?: Record<string, AssetCanvasReference>;
+    assetId?: string;
+  } }
+  | { id: string; type: "speech"; position: AssetCanvasPosition; data: {
+    /** Script text to synthesize; also accepts a linked text/document node as promptSource. */
+    text: string;
+    promptSource?: AssetCanvasTextReference;
+    model?: ModelRef;
+    /** Speaker ID; uses the provider's configured default voice when omitted. */
+    voiceId?: string;
+    /** Speech rate in provider units (Volcengine speech_rate: -50..100, 0 = normal). */
+    speed?: number;
+    assetId?: string;
+  } }
+  | { id: string; type: "sound-effect"; position: AssetCanvasPosition; data: {
+    prompt: string;
+    promptSource?: AssetCanvasTextReference;
+    model?: ModelRef;
+    durationSeconds?: number;
+    loop?: boolean;
+    negativePrompt?: string;
+    assetId?: string;
+  } }
+  | { id: string; type: "music"; position: AssetCanvasPosition; data: {
+    prompt: string;
+    promptSource?: AssetCanvasTextReference;
+    model?: ModelRef;
+    instrumental: boolean;
+    lyrics?: string;
+    durationSeconds?: number;
+    loop?: boolean;
+    assetId?: string;
+  } }
+) & { title?: string; description?: string; width?: number; height?: number };
+
+export interface AssetCanvasEdge {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string;
+}
+
+export interface AssetCanvasDocument {
+  version: 1;
+  /** Hydrated editor state, persisted separately in canvas/editor/<board-id>.json. */
+  editorLayout: AssetCanvasEditorLayout;
+  viewport: { width: number; height: number };
+  nodes: AssetCanvasNode[];
+  edges: AssetCanvasEdge[];
+}
+
+/** Logical pixel size of a game screen. */
+export interface Viewport {
+  width: number;
+  height: number;
+}
+
+export interface ConversationSummary {
+  id: string;
+  projectId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+}
+
+export interface ConversationAgentState {
+  status: AgentStatus;
+  error?: string;
+}
+
+export type ItemStatus = "preparing" | "inProgress" | "completed" | "cancelled" | "interrupted" | "failed";
+export type TurnStatus = Extract<ItemStatus, "inProgress" | "completed" | "cancelled" | "interrupted" | "failed">;
+
+export type ThreadItemErrorCode = "model_not_configured" | "authentication_failed" | "access_denied" |
+  "quota_exceeded" | "rate_limited" | "invalid_request" | "model_unavailable" | "provider_unavailable" |
+  "dns_error" | "connection_refused" | "connection_reset" | "timeout" | "tls_error" |
+  "stream_error" | "network_error";
+
+export interface AgentErrorCause {
+  name?: string;
+  message?: string;
+  code?: string;
+}
+
+export interface AgentErrorDiagnostics {
+  provider?: string;
+  model?: string;
+  endpoint?: string;
+  statusCode?: number;
+  transport?: "sse" | "websocket";
+  requestId?: string;
+  errorCode?: string;
+  causes?: AgentErrorCause[];
+  network?: { source: "environment" | "system" | "manual" | "direct"; proxyUrl?: string };
+  retryAttempts?: number;
+}
+
+export interface ThreadItemError {
+  message: string;
+  code?: ThreadItemErrorCode;
+  diagnostics?: AgentErrorDiagnostics;
+}
+
+export interface PromptReference {
+  type: "workspace-file";
+  path: string;
+}
+
+/**
+ * Editor context sent with a prompt, such as the Node open in the Playable
+ * editor, an element picked in its preview, a drawing on it, or media added from it. The agent reads `text`; the
+ * conversation shows only the label.
+ */
+export interface PromptContext {
+  kind: "playable-node" | "playable-element" | "playable-drawing" | "playable-asset" | "playable-moment" | "design-document" | "canvas-board";
+  label: string;
+  text: string;
+}
+
+export type PromptContextLabel = Pick<PromptContext, "kind" | "label">;
+
+export interface PluginMention {
+  name: string;
+  displayName: string;
+  marketplaceId: string;
+}
+
+export type PromptImageMediaType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+
+export interface PromptImage {
+  mediaType: PromptImageMediaType;
+  data: string;
+  name?: string;
+  /** Display-only reference. UI projections leave data empty; model inputs retain it. */
+  url?: string;
+}
+
+export type PromptAttachmentKind = "image" | "text" | "document" | "audio" | "video" | "model" | "archive" | "binary";
+
+/** A locally stored file made available to the agent for the current prompt. */
+export interface PromptAttachment {
+  id: string;
+  batchId: string;
+  name: string;
+  relativePath: string;
+  size: number;
+  kind: PromptAttachmentKind;
+  mediaType?: string;
+}
+
+/** Metadata displayed with a user message; it never exposes the local attachment ID. */
+export type ConversationAttachment = Omit<PromptAttachment, "id" | "batchId">;
+
+export interface PendingPrompt {
+  turnId: string;
+  prompt: string;
+  mentions: PluginMention[];
+  references: PromptReference[];
+  images: PromptImage[];
+  attachments: ConversationAttachment[];
+  steering?: boolean;
+}
+
+export type AgentMessagePhase = "commentary" | "final_answer";
+
+export type PlanStepStatus = "pending" | "in_progress" | "completed";
+
+export interface PlanStep {
+  step: string;
+  status: PlanStepStatus;
+}
+
+export interface PlanState {
+  explanation?: string;
+  steps: PlanStep[];
+}
+
+export type ThreadItem = (
+  | { id: string; turnId: string; type: "userMessage"; text: string; mentions?: PluginMention[]; images?: PromptImage[]; attachments?: ConversationAttachment[]; contexts?: PromptContextLabel[]; /** The workspace as it was before this message, when it can be restored. */ checkpointId?: string; /** What the turn of this message changed in the workspace, once the turn has ended. */ changes?: TurnChanges }
+  | { id: string; turnId: string; type: "imageRead"; count: number; status: "completed" }
+  | { id: string; turnId: string; type: "modelChange"; model: AgentModelRef; name?: string }
+  | {
+      id: string;
+      turnId: string;
+      type: "agentMessage";
+      text: string;
+      status: Extract<ItemStatus, "inProgress" | "completed" | "cancelled" | "interrupted" | "failed">;
+      phase?: AgentMessagePhase;
+      error?: ThreadItemError;
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "reasoning";
+      text: string;
+      status: Extract<ItemStatus, "inProgress" | "completed">;
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "plan";
+      plan: PlanState;
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "dynamicToolCall";
+      toolCallId: string;
+      tool: string;
+      status: Extract<ItemStatus, "preparing" | "inProgress" | "completed" | "failed">;
+      arguments?: unknown;
+      output?: string;
+      truncated?: boolean;
+      artifact?: ToolArtifact;
+      playableStoryCreation?: {
+        creationId: string;
+        savedFiles: { novel: string; storyBible: string; originalNovel?: string };
+      };
+      images?: PromptImage[];
+      webSearch?: WebSearchToolMetadata;
+      /** Actual text lines changed by this file tool, when available. */
+      lineChanges?: LineChanges;
+      /** Bounded preview of this tool's actual file mutation, independent of turn checkpoints. */
+      fileDiff?: { hunks: DiffHunk[]; truncated?: boolean };
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "mcpToolCall";
+      toolCallId: string;
+      server?: string;
+      tool: string;
+      status: Extract<ItemStatus, "preparing" | "inProgress" | "completed" | "failed">;
+      arguments?: unknown;
+      output?: string;
+      truncated?: boolean;
+      artifact?: ToolArtifact;
+      images?: PromptImage[];
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "retry";
+      status: Extract<ItemStatus, "inProgress" | "completed" | "failed">;
+      attempt: number;
+      maxAttempts: number;
+      delayMs: number;
+      error: ThreadItemError;
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "contextCompaction";
+      status: Extract<ItemStatus, "inProgress" | "completed" | "cancelled" | "failed">;
+      summary?: string;
+      tokensBefore?: number;
+      estimatedTokensAfter?: number;
+      error?: ThreadItemError;
+    }
+  | {
+      id: string;
+      turnId: string;
+      /** A coding agent asks before it runs a command, changes a file or calls a tool. */
+      type: "approvalRequest";
+      requestId: string;
+      request: ApprovalRequestDetails;
+      status: Extract<ItemStatus, "inProgress" | "completed" | "cancelled" | "failed">;
+      decision?: ApprovalDecision;
+    }
+  | {
+      id: string;
+      turnId: string;
+      type: "userInputRequest";
+      requestId: string;
+      questions: QuestionnaireQuestion[];
+      status: Extract<ItemStatus, "inProgress" | "completed" | "cancelled" | "failed">;
+      answers?: QuestionnaireAnswer[];
+      error?: ThreadItemError;
+    }
+) & { timestamp?: number };
+
+export interface Turn {
+  id: string;
+  conversationId: string;
+  status: TurnStatus;
+  items: ThreadItem[];
+  steering?: boolean;
+}
+
+export interface ConversationDetail {
+  conversation: ConversationSummary;
+  agent: ConversationAgentState;
+  settings: ConversationAgentSettings;
+  plan: PlanSessionState;
+  turns: Turn[];
+  cursor: number;
+  pendingPrompts: PendingPrompt[];
+}
+
+export type PlanMode = "normal" | "planning" | "awaiting_approval" | "executing";
+export type PromptMode = Extract<PlanMode, "normal" | "planning">;
+
+export interface PlanSessionState {
+  mode: PlanMode;
+  plan?: PlanState;
+}
+
+export interface QuestionnaireOption {
+  value: string;
+  label: string;
+  description?: string;
+  recommended?: boolean;
+}
+
+export interface QuestionnaireQuestion {
+  id: string;
+  prompt: string;
+  options: QuestionnaireOption[];
+  allowOther: boolean;
+}
+
+export interface QuestionnaireAnswer {
+  questionId: string;
+  value: string;
+  label: string;
+  custom: boolean;
+}
+
+export interface QuestionnaireResult {
+  answers: QuestionnaireAnswer[];
+  cancelled: boolean;
+}
+
+export interface AnswerQuestionnaireRequest {
+  requestId: string;
+  answers?: Array<{ questionId: string; value: string }>;
+  cancelled?: boolean;
+}
+
+export interface CreateProjectRequest {
+  name?: string;
+  type?: ProjectType;
+  /** Starts the workspace as a copy of a packaged example (see GET /examples). */
+  exampleId?: string;
+  viewport?: Viewport;
+  /** Optional path to an existing workspace directory. */
+  workspacePath?: string;
+}
+/** `reasoningLevel` is for a Pi model and `nativeReasoningLevel` for a coding agent's. */
+export interface CreateConversationRequest {
+  model?: AgentModelRef;
+  reasoningLevel?: AgentReasoningLevel;
+  nativeReasoningLevel?: string;
+}
+/** `reasoningLevel` is for a Pi model and `nativeReasoningLevel` for a coding agent's. */
+export interface UpdateAgentDefaultsRequest {
+  model: AgentModelRef;
+  reasoningLevel?: AgentReasoningLevel;
+  nativeReasoningLevel?: string;
+}
+export interface RenameConversationRequest { title: string }
+export type SetConversationModelRequest = AgentModelRef;
+/** Validated against the selected model: Pi enum or native effort/variant. */
+export interface SetConversationReasoningRequest { level: string }
+export interface ConversationAgentSettings {
+  model?: AgentModelRef;
+  reasoningLevel?: AgentReasoningLevel;
+  nativeReasoningLevel?: string;
+}
+export interface PromptRequest {
+  prompt: string;
+  mentions?: PluginMention[];
+  references?: PromptReference[];
+  images?: PromptImage[];
+  attachments?: Array<Pick<PromptAttachment, "id" | "batchId">>;
+  contexts?: PromptContext[];
+  mode?: PromptMode;
+}
+
+export interface ReviseLastPromptRequest { prompt: string }
+
+export interface PromptResponse {
+  turnId: string;
+  queued: boolean;
+}
+
+export interface ConversationCapabilities {
+  plugins: Array<{
+    id: string;
+    name: string;
+    displayName: string;
+    description: string;
+    marketplaceId: string;
+    marketplaceDisplayName: string;
+  }>;
+  skills: Array<{
+    name: string;
+    description: string;
+    pluginDisplayName?: string;
+    marketplaceDisplayName?: string;
+  }>;
+}
+
+export interface WorkspaceFile {
+  path: string;
+  size: number;
+  directory?: true;
+  mediaType?: "image" | "video" | "audio" | "model";
+  prompt?: string;
+  previewPath?: string;
+  libraryAssetId?: string;
+  origin?: LibraryAssetOrigin;
+  purpose?: LibraryAssetPurpose;
+}
+
+export type LibraryAssetOrigin = "generated" | "uploaded" | "workspace" | "builtin" | "local" | "unknown";
+export type LibraryAssetPurpose = "asset" | "reference";
+export const LIBRARY_SOURCE_FOLDER_CATEGORIES = [
+  "video",
+  "audio",
+  "image",
+  "ui",
+  "model",
+] as const;
+export type LibrarySourceFolderCategory =
+  (typeof LIBRARY_SOURCE_FOLDER_CATEGORIES)[number];
+export const LIBRARY_ASSET_CATEGORIES = ["video", "image", "ui"] as const;
+export type LibraryAssetCategory = (typeof LIBRARY_ASSET_CATEGORIES)[number];
+export type LibrarySourceFolders = Partial<
+  Record<LibrarySourceFolderCategory, string>
+>;
+
+export interface LibraryAsset {
+  model3d?: Model3DMetadata;
+  id: string;
+  name: string;
+  size: number;
+  mediaType: NonNullable<WorkspaceFile["mediaType"]>;
+  contentType: string;
+  createdAt: string;
+  duration?: number;
+  /** Pixel dimensions of image and video content, read from the file header. */
+  width?: number;
+  height?: number;
+  prompt?: string;
+  origin?: LibraryAssetOrigin;
+  purpose?: LibraryAssetPurpose;
+  /** Project copies remain available by ID without appearing in the saved collection. */
+  saved?: boolean;
+  category?: LibraryAssetCategory;
+  modifiedAt?: string;
+}
+
+export interface LibraryAssetProject {
+  id: string;
+  name: string;
+  type: ProjectType;
+}
+
+export interface LibraryAssetSummary extends LibraryAsset {
+  projects: LibraryAssetProject[];
+  referenceOnly: boolean;
+}
+
+export type LibraryUploadMediaType =
+  | "image/png"
+  | "image/jpeg"
+  | "image/svg+xml"
+  | "image/webp"
+  | "image/gif"
+  | "image/avif"
+  | "video/mp4"
+  | "video/quicktime"
+  | "video/webm"
+  | "audio/mp4"
+  | "audio/ogg"
+  | "audio/mpeg"
+  | "audio/wav"
+  | "model/gltf-binary";
+
+export interface CreateLibraryImageRequest {
+  name: string;
+  purpose?: LibraryAssetPurpose;
+  image: PromptImage & { mediaType: Extract<LibraryUploadMediaType, `image/${string}`> };
+}
+
+export interface LineChanges {
+  added: number;
+  removed: number;
+}
+
+/** The file changes of one Agent turn. */
+export interface TurnChanges {
+  /** How many files the turn added, modified or removed. */
+  files: number;
+  /** Immutable file summary saved when the turn ended. Absent in older sessions. */
+  items?: CheckpointChangeItem[];
+  /** The changes were taken back with Undo. */
+  undone?: boolean;
+  /** How many of the files that undo left as they are, because they were changed again after the turn. */
+  kept?: number;
+}
+
+export interface CheckpointChangeItem {
+  /** Workspace path with forward slashes. */
+  path: string;
+  kind: "added" | "modified" | "removed";
+  /** Omitted for binary files or text beyond the preview limit. */
+  lines?: LineChanges;
+  /**
+   * How the file stands now: as the turn left it, as it was before the turn,
+   * or changed again afterwards. Left out while the Agent is working.
+   */
+  state?: "applied" | "undone" | "changed";
+}
+
+/** A file as one checkpoint holds it. */
+export interface CheckpointFile {
+  binary: boolean;
+  content?: string;
+  truncated?: boolean;
+}
+
+/** A changed file before and after a turn. A side is null when the file was not there. */
+export interface CheckpointFileView {
+  path: string;
+  before: CheckpointFile | null;
+  after: CheckpointFile | null;
+}
+
+export interface CheckpointUndoRequest {
+  /** What to do with files that were changed again after the turn. Without it an undo with such files is refused. */
+  conflicts?: "keep" | "overwrite";
+  /**
+   * The files the player was shown before choosing to overwrite. Required
+   * with "overwrite": when other files are in the way by now, the undo is
+   * refused again with the new list instead of overwriting what was not shown.
+   */
+  expected?: string[];
+}
+
+export interface CheckpointUndoResponse {
+  /** Remaining reversible Undo state, also returned by Reapply. */
+  undone?: boolean;
+  kept?: number;
+  /** Workspace paths that were put back. */
+  changed: string[];
+  /** Workspace paths that were left as they are. */
+  conflicts: string[];
+}
+
+export interface WorkspaceFileContent {
+  path: string;
+  size: number;
+  binary: boolean;
+  content?: string;
+  truncated?: boolean;
+}
+
+export const IMAGE_SIZES = ["1024x1024", "1536x1024", "1024x1536"] as const;
+export type ImageSize = (typeof IMAGE_SIZES)[number];
+export const IMAGE_MAX_REFERENCE_IMAGES = 16;
+export const IMAGE_RESOLUTIONS = ["512", "1K", "2K", "4K"] as const;
+export type ImageResolution = (typeof IMAGE_RESOLUTIONS)[number];
+export const IMAGE_ASPECT_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
+export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
+export const IMAGE_OUTPUT_COUNTS = [1, 2, 3, 4] as const;
+export type ImageOutputCount = (typeof IMAGE_OUTPUT_COUNTS)[number];
+
+export interface ImageGenerationOption {
+  resolution: ImageResolution;
+  aspectRatio: ImageAspectRatio;
+}
+
+export const VIDEO_ASPECT_RATIOS = ["adaptive", "21:9", "16:9", "4:3", "3:2", "1:1", "2:3", "3:4", "9:16", "9:21"] as const;
+export type VideoAspectRatio = (typeof VIDEO_ASPECT_RATIOS)[number];
+export type VideoModelRef = ModelRef;
+export type VideoReferenceMode = "frame" | "reference";
+export interface VideoModel extends VideoModelRef {
+  name: string;
+  provider: string;
+  providerName: string;
+  resolutions: readonly VideoResolution[];
+  aspectRatios: readonly VideoAspectRatio[];
+  durations: readonly number[];
+  maxImageReferences: number;
+  imageReferenceMode?: "frame" | "reference";
+  referenceModes?: readonly VideoReferenceMode[];
+  /** A narrower ratio set used when image references are present. */
+  imageAspectRatios?: readonly VideoAspectRatio[];
+  frameAspectRatios?: readonly VideoAspectRatio[];
+}
+export const VIDEO_RESOLUTIONS = ["480p", "720p", "768p", "1080p", "1K", "2K", "4K"] as const;
+export type VideoResolution = (typeof VIDEO_RESOLUTIONS)[number];
+
+export const TOOL_IDS = ["generate-image", "generate-video", "generate-speech", "generate-sound-effect", "generate-music"] as const;
+export type ToolId = (typeof TOOL_IDS)[number];
+
+interface RunSizedImageToolRequest {
+  prompt: string;
+  imageModel?: ImageModelRef;
+  size?: ImageSize;
+  resolution?: never;
+  aspectRatio?: never;
+  outputs?: never;
+  image?: never;
+}
+
+interface RunConfiguredImageToolRequest {
+  prompt: string;
+  imageModel?: ImageModelRef;
+  size?: never;
+  resolution: ImageResolution;
+  aspectRatio: ImageAspectRatio;
+  outputs?: ImageOutputCount;
+  images?: PromptImage[];
+}
+
+export type RunImageToolRequest = RunSizedImageToolRequest | RunConfiguredImageToolRequest;
+
+export interface RunVideoToolRequest {
+  prompt: string;
+  referenceMode?: VideoReferenceMode;
+  model?: VideoModelRef;
+  references?: VideoGenerationReference[];
+  duration?: number;
+  aspectRatio?: VideoAspectRatio;
+  resolution?: VideoResolution;
+}
+
+export interface VideoGenerationReference {
+  type: "image" | "video" | "audio";
+  assetId: string;
+}
+
+export type RunToolRequest = RunImageToolRequest | RunVideoToolRequest
+  | import("./audio.js").RunSpeechToolRequest | import("./audio.js").RunSoundEffectToolRequest | import("./audio.js").RunMusicToolRequest;
+
+export interface ToolRunFile {
+  name: string;
+  mediaType: string;
+  assetId?: string;
+}
+
+export interface ToolRun {
+  model?: ModelRef;
+  id: string;
+  toolId: ToolId;
+  createdAt: string;
+  files: ToolRunFile[];
+}
+
+export type ToolJobStatus = "running" | "succeeded" | "failed" | "cancelled";
+
+export interface ToolJobContext {
+  projectId: string;
+  nodeId: string;
+  boardId?: string;
+}
+
+export interface ToolJob {
+  model?: ModelRef;
+  id: string;
+  toolId: ToolId;
+  createdAt: string;
+  status: ToolJobStatus;
+  title: string;
+  context?: ToolJobContext;
+  run?: ToolRun;
+  error?: string;
+}
+
+export type ToolArtifact =
+  | { type: "image"; path: string; mediaType: "image/png" | "image/jpeg" | "image/webp" }
+  | { type: "model"; path: string; mediaType: "model/gltf-binary" }
+  | { type: "video"; path: string; mediaType: "video/mp4" | "video/webm" };
+
+export interface RuntimeEventData {
+  "conversation.renamed": { conversation: ConversationSummary };
+  "conversation.model.changed": { item: Extract<ThreadItem, { type: "modelChange" }> };
+  "project.renamed": { project: ProjectState };
+  "project.updated": { project: ProjectState };
+  "preview.updated": { preview: PreviewRuntimeState };
+  "agent.started": { prompt: string; mentions?: PluginMention[]; images?: PromptImage[]; attachments?: ConversationAttachment[]; contexts?: PromptContextLabel[]; revision?: "last-turn" };
+  "checkpoint.created": { checkpointId: string };
+  "checkpoint.completed": { checkpointId: string } & Pick<TurnChanges, "files" | "items">;
+  "workspace.restored": { version: string; changed: string[]; recovery?: boolean; checkpointId?: string };
+  "workspace.undone": { checkpointId: string; kept: number; undone?: boolean };
+  "workspace.reapplied": { checkpointId: string; undone: boolean; kept: number };
+  "plan.mode.changed": PlanSessionState;
+  "item.started": { item: ThreadItem };
+  "item.updated": { item: ThreadItem };
+  "item.completed": { item: ThreadItem };
+  "item.agentMessage.delta": { itemId: string; delta: string };
+  "item.reasoning.textDelta": { itemId: string; delta: string };
+  "agent.completed": Record<string, never>;
+  "agent.cancelled": Record<string, never>;
+  "agent.error": { error: string };
+  "prompt.queued": { prompt: string; mentions?: PluginMention[]; references: PromptReference[]; images?: PromptImage[]; attachments?: ConversationAttachment[] };
+  "prompt.steered": { prompt: string; mentions?: PluginMention[]; references: PromptReference[]; images?: PromptImage[]; attachments?: ConversationAttachment[] };
+  "prompt.removed": Record<string, never>;
+}
+
+export type RuntimeEventType = keyof RuntimeEventData;
+
+export const RUNTIME_EVENT_TYPES = [
+  "conversation.renamed",
+  "conversation.model.changed",
+  "project.renamed",
+  "project.updated",
+  "preview.updated",
+  "agent.started",
+  "checkpoint.created",
+  "checkpoint.completed",
+  "workspace.restored",
+  "workspace.undone",
+  "workspace.reapplied",
+  "item.started",
+  "item.updated",
+  "item.completed",
+  "item.agentMessage.delta",
+  "item.reasoning.textDelta",
+  "plan.mode.changed",
+  "agent.completed",
+  "agent.cancelled",
+  "agent.error",
+  "prompt.queued",
+  "prompt.steered",
+  "prompt.removed",
+] as const satisfies readonly RuntimeEventType[];
+
+export type RuntimeEvent<T extends RuntimeEventType = RuntimeEventType> = T extends RuntimeEventType
+  ? {
+      id: number;
+      projectId: string;
+      conversationId?: string;
+      turnId?: string;
+      type: T;
+      timestamp: string;
+      data: RuntimeEventData[T];
+    }
+  : never;

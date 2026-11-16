@@ -1,0 +1,361 @@
+import { createClient, type User } from "@supabase/supabase-js";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SignInPage, type SignInPageMode } from "./sign-in-page.js";
+import type { SignInProvider } from "./sign-in-dialog.js";
+import { useReadyRuntimeGeneration } from "./runtime-connection.js";
+import { isLocalDebugEnabled, isLoopbackHostname, LOCAL_DEBUG_ACCESS_TOKEN, LOCAL_DEBUG_USER } from "../shared/local-debug.js";
+import { t } from "./i18n.js";
+
+export type AuthState =
+  | { status: "loading" }
+  | { status: "signed-out" }
+  | { status: "signed-in"; user: AuthUser };
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email?: string;
+  avatarUrl?: string;
+}
+
+interface AuthContextValue {
+  state: AuthState;
+  openSignIn: () => void;
+  requestAccessToken: () => Promise<string | undefined>;
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const supabase = createSupabaseClient();
+export const localDebug = isLocalDebugEnabled(
+  import.meta.env.DEV && typeof window !== "undefined" && isLoopbackHostname(window.location.hostname),
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+);
+const LOCAL_SESSION_KEY = "ohmygame-local-debug-session";
+
+interface AuthClient {
+  auth: Pick<ReturnType<typeof createClient>["auth"],
+    | "getSession"
+    | "onAuthStateChange"
+    | "resetPasswordForEmail"
+    | "signInWithOAuth"
+    | "signInWithPassword"
+    | "signOut"
+    | "signUp"
+    | "updateUser"
+  >;
+}
+
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const serviceGeneration = useReadyRuntimeGeneration();
+  const [state, setState] = useState<AuthState>(() => {
+    if (supabase) return { status: "loading" };
+    try {
+      if (localDebug && localStorage.getItem(LOCAL_SESSION_KEY) === "signed-in") {
+        return { status: "signed-in", user: LOCAL_DEBUG_USER };
+      }
+    } catch { /* Storage may be unavailable in the browser. */ }
+    return { status: "signed-out" };
+  });
+  const [pageMode, setPageMode] = useState<SignInPageMode>("sign-in");
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [pendingProvider, setPendingProvider] = useState<SignInProvider>();
+  const [busy, setBusy] = useState(false);
+  const pendingAccessToken = useRef<((token: string | undefined) => void) | undefined>(undefined);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    let active = true;
+    let authRevision = 0;
+    void client.auth.getSession().then(({ data }) => {
+      if (!active || authRevision !== 0) return;
+      setState(authState(data.session?.user));
+    }).catch(() => { if (active && authRevision === 0) setState({ status: "signed-out" }); });
+    const { data } = client.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      authRevision++;
+      setState(authState(session?.user));
+      if (event === "PASSWORD_RECOVERY") {
+        setPageMode("recovery");
+      } else if (session) {
+        setPendingProvider(undefined);
+        settleAccessTokenRequest(session.access_token);
+      }
+    });
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
+  }, [serviceGeneration]);
+
+  const value = useMemo<AuthContextValue>(() => ({
+    state,
+    openSignIn: () => {
+      if (localDebug) {
+        signInLocally();
+        return;
+      }
+      setPageMode("sign-in");
+      setError(undefined);
+      setNotice(undefined);
+    },
+    requestAccessToken,
+    signOut: async () => {
+      settleAccessTokenRequest(undefined);
+      setPageMode("sign-in");
+      if (localDebug) {
+        try { localStorage.removeItem(LOCAL_SESSION_KEY); } catch { /* Keep sign-out available without storage. */ }
+        setState({ status: "signed-out" });
+        return;
+      }
+      if (!supabase) return;
+      await signOut(supabase);
+    },
+  }), [state]);
+
+  async function requestAccessToken(): Promise<string | undefined> {
+    if (localDebug) {
+      signInLocally();
+      return LOCAL_DEBUG_ACCESS_TOKEN;
+    }
+    if (!supabase) {
+      setError(t("signIn.unavailable"));
+      return undefined;
+    }
+    try {
+      const accessToken = await getAccessToken(supabase);
+      if (accessToken) return accessToken;
+      setError(undefined);
+    } catch {
+      setError(t("auth.expired"));
+    }
+    setState({ status: "signed-out" });
+    synchronizeCloud(null);
+    setPageMode("sign-in");
+    setPendingProvider(undefined);
+    return new Promise((resolve) => {
+      settleAccessTokenRequest(undefined);
+      pendingAccessToken.current = resolve;
+    });
+  }
+
+  function settleAccessTokenRequest(accessToken: string | undefined): void {
+    const resolve = pendingAccessToken.current;
+    pendingAccessToken.current = undefined;
+    resolve?.(accessToken);
+  }
+
+  function signInLocally(): void {
+    try { localStorage.setItem(LOCAL_SESSION_KEY, "signed-in"); } catch { /* A session still works without storage. */ }
+    setState({ status: "signed-in", user: LOCAL_DEBUG_USER });
+    settleAccessTokenRequest(LOCAL_DEBUG_ACCESS_TOKEN);
+    setPageMode("sign-in");
+    setError(undefined);
+    setNotice(undefined);
+  }
+
+  async function signIn(provider: SignInProvider) {
+    if (!supabase) {
+      setError(t("signIn.unavailable"));
+      return;
+    }
+    setPendingProvider(provider);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      await startOAuth(supabase, provider, `${window.location.origin}${window.location.pathname}${window.location.hash}`);
+    } catch (signInError) {
+      setError(errorMessage(signInError));
+      setPendingProvider(undefined);
+    }
+  }
+
+  async function submitCredentials(email: string, password: string, confirmation?: string): Promise<void> {
+    if (!supabase) {
+      setError(t("signIn.unavailable"));
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      if ((pageMode === "sign-up" || pageMode === "recovery") && password !== confirmation) {
+        setError(t("signIn.passwordMismatch"));
+        return;
+      }
+      if (pageMode === "sign-in") {
+        await signInWithPassword(supabase, email, password);
+        return;
+      }
+      if (pageMode === "sign-up") {
+        const result = await signUpWithPassword(supabase, email, password, await authRedirectUrl());
+        if (!result.sessionCreated) setNotice(t("signIn.registrationSent"));
+        return;
+      }
+      if (pageMode === "reset") {
+        const redirectTo = await authRedirectUrl();
+        await sendPasswordReset(supabase, email, redirectTo);
+        setNotice(t("signIn.resetSent"));
+        return;
+      }
+      await updatePassword(supabase, password);
+      setPageMode("sign-in");
+    } catch (authError) {
+      setError(errorMessage(authError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function authRedirectUrl(): string {
+    return `${window.location.origin}${window.location.pathname}${window.location.hash}`;
+  }
+
+  function changePageMode(nextMode: SignInPageMode): void {
+    setPageMode(nextMode);
+    setError(undefined);
+    setNotice(undefined);
+  }
+
+  function cancelProviderSignIn(): void {
+    settleAccessTokenRequest(undefined);
+    setPendingProvider(undefined);
+    setError(undefined);
+  }
+
+  return (
+    <AuthContext.Provider value={value}>
+      <div
+        className="auth-app-content"
+        hidden={state.status !== "signed-in" || pageMode === "recovery"}
+        aria-hidden={state.status !== "signed-in" || pageMode === "recovery"}
+        inert={state.status !== "signed-in" || pageMode === "recovery"}
+      >
+        {children}
+      </div>
+      {state.status !== "signed-in" || pageMode === "recovery" ? (
+        <SignInPage
+          mode={state.status === "loading" ? "loading" : pageMode}
+          configured={Boolean(supabase)}
+          localDebug={localDebug}
+          busy={busy}
+          error={error}
+          notice={notice}
+          pendingProvider={pendingProvider}
+          onModeChange={changePageMode}
+          onSubmit={(email, password, confirmation) => submitCredentials(email, password, confirmation)}
+          onLocalSignIn={signInLocally}
+          onSignIn={(provider) => void signIn(provider)}
+          onCancelProvider={cancelProviderSignIn}
+          onCancelRecovery={() => {
+            clearPasswordRecovery();
+            setState({ status: "signed-out" });
+            synchronizeCloud(null);
+            setPageMode("sign-in");
+            setError(undefined);
+            if (supabase) void signOut(supabase).catch((signOutError) => setError(errorMessage(signOutError)));
+          }}
+        />
+      ) : null}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error("useAuth must be used inside AuthProvider");
+  return value;
+}
+
+export function authUser(user: User): AuthUser {
+  const metadata = user.user_metadata;
+  const name = stringValue(metadata.full_name) ?? stringValue(metadata.name)
+    ?? stringValue(metadata.user_name) ?? user.email ?? t("auth.creator");
+  return {
+    id: user.id,
+    name,
+    email: user.email,
+    avatarUrl: stringValue(metadata.avatar_url) ?? stringValue(metadata.picture),
+  };
+}
+
+export async function restoreAuthState(client: AuthClient): Promise<AuthState> {
+  try {
+    const { data } = await client.auth.getSession();
+    return authState(data.session?.user);
+  } catch {
+    return { status: "signed-out" };
+  }
+}
+
+export async function getAccessToken(client: AuthClient): Promise<string | undefined> {
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  return data.session?.access_token;
+}
+
+export async function startOAuth(client: AuthClient, provider: SignInProvider, redirectTo: string): Promise<void> {
+  const { error } = await client.auth.signInWithOAuth({ provider, options: { redirectTo } });
+  if (error) throw error;
+}
+
+export async function signInWithPassword(client: AuthClient, email: string, password: string): Promise<void> {
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+
+export async function signUpWithPassword(
+  client: AuthClient,
+  email: string,
+  password: string,
+  emailRedirectTo: string,
+): Promise<{ sessionCreated: boolean }> {
+  const { data, error } = await client.auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo },
+  });
+  if (error) throw error;
+  return { sessionCreated: Boolean(data.session) };
+}
+
+export async function sendPasswordReset(client: AuthClient, email: string, redirectTo: string): Promise<void> {
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) throw error;
+}
+
+export async function updatePassword(client: AuthClient, password: string): Promise<void> {
+  const { error } = await client.auth.updateUser({ password });
+  if (error) throw error;
+}
+
+export async function signOut(client: AuthClient): Promise<void> {
+  const { error } = await client.auth.signOut();
+  if (error) throw error;
+}
+
+function authState(user: User | undefined): AuthState {
+  return user ? { status: "signed-in", user: authUser(user) } : { status: "signed-out" };
+}
+
+export function createSupabaseClient(
+  configuredUrl = import.meta.env.VITE_SUPABASE_URL,
+  configuredKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+): AuthClient | undefined {
+  const url = configuredUrl?.trim();
+  const key = configuredKey?.trim();
+  if (!url || !key) return undefined;
+  return createClient(url, key, { auth: { flowType: "pkce" } });
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clipboardFiles, transferredFiles } from "../src/renderer/file-transfer.js";
+import { appendAttachments, attachmentFiles, uploadAttachments } from "../src/renderer/composer-attachments.js";
+import * as api from "../src/renderer/api.js";
+import { MAX_ATTACHMENT_BATCH_BYTES, MAX_ATTACHMENT_BYTES } from "../src/shared/file-transfer.js";
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("renderer file transfers", () => {
+  it("accepts clipboard files and falls back to file items for pasted screenshots", () => {
+    const file = new File(["image"], "screenshot.png", { type: "image/png" });
+    expect(clipboardFiles({ files: [file], items: [] } as unknown as DataTransfer)).toEqual([file]);
+    expect(clipboardFiles({ files: [], items: [{ kind: "file", getAsFile: () => file }, { kind: "string" }] } as unknown as DataTransfer)).toEqual([file]);
+  });
+
+  it("captures a dropped folder and reads every directory batch", async () => {
+    const file = new File(["rules"], "rules.md");
+    const entry = { isFile: true, name: file.name, file: (callback: (file: File) => void) => callback(file) };
+    let batch = 0;
+    const folder = { isDirectory: true, name: "game", createReader: () => ({ readEntries: (callback: (entries: unknown[]) => void) => callback(++batch === 1 ? [entry] : []) }) };
+    const transfer = { files: [], items: [{ kind: "file", webkitGetAsEntry: () => folder, getAsFile: () => null }] } as unknown as DataTransfer;
+    expect(await transferredFiles(transfer)).toEqual([{ file, relativePath: "game/rules.md" }]);
+    expect(batch).toBe(2);
+  });
+
+  it("preserves nested attachment paths and numbers repeated names", () => {
+    const file = new File(["rules"], "rules.md");
+    const first = appendAttachments([], attachmentFiles([{ file, relativePath: "game/rules.md" }]));
+    expect(first[0]!.relativePath).toBe("game/rules.md");
+    expect(appendAttachments(first, attachmentFiles([{ file, relativePath: "game/rules.md" }])).map((attachment) => attachment.relativePath)).toEqual(["game/rules.md", "game/rules (2).md"]);
+    expect(appendAttachments(first, attachmentFiles([{ file, relativePath: "other/rules.md" }])).map((attachment) => attachment.relativePath)).toEqual(["game/rules.md", "other/rules.md"]);
+  });
+
+  it("keeps every pasted screenshot even though they share a name", () => {
+    const screenshot = () => new File(["image"], "image.png", { type: "image/png" });
+    const pasted = appendAttachments([], attachmentFiles([screenshot(), screenshot()]));
+    const next = appendAttachments(pasted, attachmentFiles([screenshot(), new File(["x"], "IMAGE.png"), new File(["x"], "README")]));
+    expect(next.map((attachment) => attachment.relativePath)).toEqual(["image.png", "image (2).png", "image (3).png", "IMAGE (4).png", "README"]);
+    expect(appendAttachments(next, attachmentFiles([new File(["x"], "README")])).at(-1)!.relativePath).toBe("README (2)");
+  });
+
+  it("rejects large attachment batches before upload", () => {
+    const attachment = (size: number, relativePath: string) => ({ id: relativePath, relativePath, file: { size } as File });
+    expect(() => appendAttachments([], [attachment(MAX_ATTACHMENT_BYTES + 1, "huge")])).toThrow("500 MB");
+    expect(() => appendAttachments([], Array.from({ length: 1_001 }, (_, i) => attachment(1, String(i))))).toThrow("1,000 files");
+    expect(() => appendAttachments([], [attachment(MAX_ATTACHMENT_BYTES, "1"), attachment(MAX_ATTACHMENT_BYTES, "2"), attachment(MAX_ATTACHMENT_BYTES, "3")])).toThrow("1 GB");
+  });
+
+  it("waits for in-flight uploads to settle before allowing an upload retry", async () => {
+    let finish!: () => void;
+    const deferred = new Promise<never>((_resolve, reject) => { finish = () => reject(new Error("still uploading")); });
+    const upload = vi.spyOn(api, "uploadProjectAttachment").mockImplementationOnce(async () => { throw new Error("first failed"); }).mockImplementation(() => deferred);
+    const attachments = attachmentFiles([new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
+    let settled = false;
+    const result = uploadAttachments("project", "batch", attachments).catch((cause) => { settled = true; return cause; });
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    finish();
+    expect(await result).toEqual(new Error("first failed"));
+  });
+});

@@ -1,0 +1,61 @@
+import { useState } from "react";
+import type { ChangelogEntry } from "../shared/changelog.js";
+import { MarkdownContent } from "./markdown-content.js";
+import { t } from "./i18n.js";
+
+export function ChangelogPanel({
+  currentVersion,
+}: {
+  currentVersion: string;
+}) {
+  const [selection, setSelection] = useState<string>();
+  const entries: Array<Omit<ChangelogEntry, "date"> & { date?: string }> = [
+    ...__APP_CHANGELOG__,
+  ];
+  if (!entries.some((entry) => entry.version === currentVersion))
+    entries.unshift({ version: currentVersion, notes: "" });
+  const selected =
+    entries.find((entry) => entry.version === selection) ??
+    entries.find((entry) => entry.version === currentVersion)!;
+  return (
+    <section
+      className="settings-panel settings-overview-panel settings-changelog-panel"
+      aria-label={t("settings.about.changelog")}
+    >
+      <header className="settings-changelog-header">
+        <h3>{t("settings.about.changelog")}</h3>
+        <div className="settings-changelog-meta">
+          {entries.length > 1 ? (
+            <select
+              className="settings-changelog-version"
+              aria-label={t("settings.about.releaseVersion")}
+              value={selected.version}
+              onChange={(event) => setSelection(event.target.value)}
+            >
+              {entries.map((entry) => (
+                <option value={entry.version} key={entry.version}>
+                  v{entry.version}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span>v{selected.version}</span>
+          )}
+          {selected.date ? (
+            <time dateTime={selected.date}>{selected.date}</time>
+          ) : null}
+        </div>
+      </header>
+      {selected.notes ? (
+        <MarkdownContent
+          className="settings-changelog-content"
+          text={selected.notes}
+        />
+      ) : (
+        <p className="settings-changelog-empty">
+          {t("settings.about.notesUnavailable")}
+        </p>
+      )}
+    </section>
+  );
+}

@@ -1,227 +1,42 @@
-<div align="center">
+# 影游工具（浏览器版）
 
-<img src="docs/assets/banner-puteng.webp" alt="puteng game：用 AI 做游戏的开源工作室" width="100%" />
+用于创作互动影游、互动故事和网页游戏的浏览器版工具。项目文件保存在本地，可按需接入 AI 服务。
 
-**你的一人游戏工作室。** 用 AI 做游戏需要的一切，都在一个应用里。使用你自己的模型密钥。
-
-<p>
-  <a href="#实现原理"><img src="https://img.shields.io/badge/built%20on-Pi-7c3aed?style=flat-square" alt="基于 Pi 构建" /></a>
-  <a href="#任意模型自带密钥"><img src="https://img.shields.io/badge/models-40%2B%20providers%20%C2%B7%20BYOK-black?style=flat-square" alt="支持 40 多家模型服务商，自带密钥" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square" alt="Apache 2.0 许可证" /></a>
-  <a href="https://discord.gg/TkrgvGQ2Zc"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="加入 Discord" /></a>
-  <a href="https://qun.qq.com/universal-share/share?ac=1&authKey=65LzSf96ttluVSAPzPKJvrsoQ0NSQHPJnhgJImnnqIik9uK64ljVd%2FzkRWb8Xanz&busi_data=eyJncm91cENvZGUiOiI0NjA3MDY5MjMiLCJ0b2tlbiI6InNUNWR3U05OeVlMZEVCK0YxNUNKckplazliYklGRnV6ZUZGM1NlV29vYVdKNGkrR2g2c28zNG1kdDFFcHllczMiLCJ1aW4iOiIyNDUxMjQwODEifQ%3D%3D&data=CQ5T4W2Ac1NWWg56dH_HQwixT7faVMm5Xq5kZsLgx9TDBGxeqs3mwXNLVUpO83oOUobc1qXBosRKYmWnziWboA&svctype=4&tempid=h5_group_info"><img src="https://img.shields.io/badge/QQ%E7%BE%A4-460706923-12B7F5?style=flat-square&logo=qq&logoColor=white" alt="加入 QQ 群 460706923" /></a>
-</p>
-
-<p>
-  <a href="README.md">English</a> · <b>简体中文</b>
-</p>
-
-https://github.com/user-attachments/assets/4d5805fe-92a2-40b4-a232-c7452f9a796a
-
-</div>
-
-> [!NOTE]
-> 🚧 puteng game 目前处于 Beta 阶段，难免还有粗糙的地方。欢迎加入我们，一起把它做好！
-
-## 这是什么
-
-做一款游戏，需要设计文档、2D 美术、模型、视频和代码。
-现在这些工作分散在五六个不同的工具里。puteng game 把它们放进了一个应用：描述你想做的游戏，
-Agent 会协助设计、制作素材并搭建游戏，你可以在浏览器预览中试玩。
-
-它围绕两个核心设计理念：
-
-1. **一切都在画布上。** 设计文档、概念图、导入的 3D 模型和视频并排放在同一块画板上。
-   一张角色草图可以延伸出更多美术图或一段视频，而且全部可以直接用在你的游戏里。
-2. **活由 Agent 来干。** 它像你一样操作画布：起草设计文档，根据角色草图制作美术，
-   并编写游戏代码。
-
-puteng game 是开源的，通过 Pi 支持 40 多家模型服务商，从 Anthropic、OpenAI 到 DeepSeek、
-通义千问。密钥留在你自己的电脑上，没有按次计费的点数，做出来的东西归你所有。
+[English](README.md)
 
 ## 功能
 
-### 🤖 Agent：操作画布，搭建游戏
+- 按场景组织故事内容，制作带分支的互动体验。
+- 在同一项目中管理文件和媒体素材。
+- 预览互动作品和网页游戏，并导出作品。
+- 按需配置模型服务商；启动和打开应用不需要模型密钥。
 
-Agent 像你一样使用画布：起草设计文档，排布画板，并在上面生成素材。接着它阅读设计文档、
-编写代码，并在实时浏览器预览中运行游戏供你试玩。
-在这个过程中，它还可以生成图片和视频，搜索网络，并使用 MCP 服务器，
-或者你已经在用的 Codex 和 Claude Code 插件。
+## 从源码启动
 
-### 🎨 画布：设计文档、美术、视频和模型同在一块画板
+开发环境要求：Bun 1.4.2 或更高版本、Node.js 22.19 或更高版本。开发者手册以 Windows 10/11 为环境说明。
 
-每个游戏项目都有一个设计空间：一份主设计文档，加上若干画板，文档、图片、视频和导入的 3D 模型
-在画板上并排摆放。节点之间可以互相引用，所以一个角色设计可以衍生出更多图片、一段视频，
-导入的 GLB 模型可以在共享素材库（Asset Library）中检查和预览，供你的游戏使用。
-
-https://github.com/user-attachments/assets/5a35964d-87b3-4153-8b1b-fc6deced5bb3
-
-## 你可以做什么
-
-我们团队用 puteng game 做的三款游戏：
-
-<table>
-  <tr>
-    <td width="33%"><img src="docs/assets/showcase/interactive-film.webp" alt="用 puteng game 制作的互动电影：猴子武士躲开一记剑击" width="100%" /></td>
-    <td width="33%"><img src="docs/assets/showcase/island-builder.webp" alt="用 puteng game 制作的海岛建造游戏：在浮动码头上建造工坊" width="100%" /></td>
-    <td width="33%"><img src="docs/assets/showcase/deckbuilding-roguelike.webp" alt="用 puteng game 制作的卡牌构筑 Roguelike：在哥特风战斗中出牌" width="100%" /></td>
-  </tr>
-  <tr>
-    <td align="center">互动电影</td>
-    <td align="center">海岛建造</td>
-    <td align="center">卡牌构筑 Roguelike</td>
-  </tr>
-</table>
-
-### 🎮 网页游戏
-
-**最推荐的起点。** 运行在浏览器里的 2D 和 3D 游戏，使用 Three.js、React Three Fiber 或 Phaser 构建。
-Agent 会走完一整套网页游戏流程：设计文档、关键画面 mockup、正式美术、可玩的核心循环，
-以及在实时预览中试玩。做出来的游戏适配任意窗口尺寸并支持触屏。
-项目本身就是一个普通的 Web 项目，可以用任何编辑器打开。
-
-### 🎬 互动故事
-
-互动电影、视觉小说和剧情游戏。每个画面都是一个自由的网页，拥有自己的图片、视频和代码：
-主菜单、案件档案、一段对话、一个谜题。你在图上把它们连起来，运行时负责状态、存档和跳转。
-架构和创作模型见 [Playable Nodes](docs/playable-nodes/README.md)。
-
-<!-- TODO(asset): 截图或 GIF，展示节点图和两个用 puteng game 做好的画面。
-有真实素材之前先不放。 -->
-
-### 🎲 General Game：任意引擎与技术栈
-
-**General Game** 不预设引擎和技术栈。你可以从一个想法开始，导入用任何引擎做的项目，
-或者为游戏制作工具和内容。Game Studio 插件负责在不同引擎之间协调设计、正式美术、开发实现和验证。
-
-如果产出的是网页，预览和试玩都和网页游戏一样可用；原生游戏使用各自引擎的工具。
-详见 [General Game 说明](docs/runtime.md#agent-game-use)。**想做浏览器游戏？请选 Web Game**，
-它专门为浏览器调优过。
-
-## 实现原理
-
-把这一切串起来的思路是：一个 Agent 驱动工作室的每个部分。
-
-**1 · 带图形界面的完整 Pi Agent。** puteng game 运行的是
-[Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，带有完整的工具集和持久化会话，
-界面专为查看结果而设计，而不是让你读 diff。关掉应用再回来，项目、对话和上下文都还在。
-你负责描述、审阅和把控方向；随时可以手动编辑，但那不是主要的用法。
-
-**2 · 每个工作区都是文件。** 网页游戏就是一个普通的 Web 项目。设计文档是 Markdown，
-画板和素材画布（Asset Canvas）共用同一套 JSON 节点模型。互动故事是存在磁盘上的节点图。
-每种工作区都附带 `AGENTS.md` 和 JSON Schema，所以 Agent 编辑它们的方式和编辑代码一样，
-可视化编辑器读写的也是同一批文件。
-
-**3 · 游戏操作就是工具调用。** 试玩游戏（`game_use`）、生成媒体、检查故事节点，
-都是普通的 Pi 工具，和它的编程工具放在一起。所以 Agent 能把它们串起来：
-在一次对话里起草设计、制作美术、编写代码，再试玩结果。
-
-## 任意模型，自带密钥
-
-puteng game 不会把你绑定在某一个模型上，也不按次收费。
-
-- **40 多家服务商的编程模型**，通过 Pi 接入，包括 Anthropic、OpenAI、Google、DeepSeek、
-  通义千问（Qwen）、Kimi、智谱 GLM、MiniMax、xAI、Mistral、Groq、OpenRouter、
-  Amazon Bedrock 和 Vercel AI Gateway。
-- **直接登录你已有的订阅**，例如 ChatGPT Plus/Pro 或 GitHub Copilot，也可以粘贴 API 密钥。
-  <!-- TODO(legal): 列出更多订阅前，先确认各服务商的条款 -->
-- **你已经在用的编程智能体**：Claude Code、Codex 和 OpenCode 使用各自的登录来运行对话，
-  对话记录、撤销、画布、媒体工具和插件仍由 puteng game 提供。在设置中启用，并遵循原生 CLI
-  的权限边界。详见[编程智能体](docs/coding-agents.md)。
-- **媒体模型**：图片和视频生成，可通过 OpenAI、OpenRouter、火山方舟 / BytePlus ModelArk 接入。
-- **自定义服务商和模型别名**：可以选择语言、图片和视频用途，配置协议模板和生成默认值。
-  详见[自定义模型配置](docs/custom-models.md)。
-
-密钥只保存在本地守护进程里，永远不会进入 Agent 的工作区、你的游戏或渲染进程。
-
-## 快速开始
-
-### 更新日志
-
-每个版本的变化可查看[更新日志](CHANGELOG.md)，或在应用内打开
-**设置 → 关于 → 更新日志**。
-
-### 首次运行
-
-![首次运行欢迎页和服务商连接页](docs/assets/first-run-onboarding.png)
-
-puteng game 不内置模型。首次启动时，一个小小的游戏世界逐渐成形，随后变为 puteng game 标志。
-品牌名称、**你的专属游戏工作室。** 和 **下一步** 会在约五秒内依次出现。
-点击 **下一步**，在发送第一条提示词之前连接模型：
-
-1. **连接语言模型。** **选择你的服务商** 列出可用服务商及其登录或 API 密钥选项。
-   点击搜索框旁的 **+**，即可在当前窗口添加自定义或本地兼容接口。
-   有可用语言模型后，**开始创作** 按钮才会启用。也可以选择 **跳过并开始**，
-   稍后在 **设置 → 服务商与模型** 中配置。已有连接会显示 **已连接**。
-   引导会从上次离开的步骤继续；已有安装直接进入工作室。
-2. **按需添加媒体服务商。** 只用语言模型，Agent 就能设计和搭建游戏。
-   可以随时在 **设置 → 服务商与模型** 中连接图片和视频服务商，选择默认模型。
-   生成美术或视频需要另外连接对应的服务商；3D 模型可通过 GLB 文件导入：
-
-   | 想做的东西           | 需要连接                                                       |
-   | -------------------- | -------------------------------------------------------------- |
-   | 设计文档、代码、试玩 | 任意语言模型服务商                                             |
-   | 图片和精灵图         | OpenAI（API 密钥）、OpenRouter，或火山方舟 / BytePlus ModelArk |
-   | 视频                 | OpenRouter，或火山方舟 / BytePlus ModelArk                     |
-
-   用 ChatGPT 账号登录不包含图片生成。在 OpenAI 服务商的 **图像模型** 区域，
-   可以配置独立的 API 密钥和 Base URL，拉取或手动添加图像模型，启用后保存。
-   这可以与浏览器登录同时使用，也支持兼容 GPT Image 的中转服务。
-   使用 API 密钥的聊天连接也可以与图片生成共用密钥和端点。
-
-3. **选择模型，描述你的游戏。** 在首页的输入框里选择模型，然后描述你想做什么。
-
-网页搜索无需配置即可使用。使用免费云端模型等账户功能时，需要在 **Account** 里登录；在本地做游戏不需要账号。
-可在 **设置 → 关于 → 查看入门引导** 中重新打开欢迎页。
-
-### 从源码运行
-
-工具链需要 Bun 1.4.2 或更高版本，守护进程需要 Node.js 22.19 及以上。
-
-```bash
-git clone --branch main https://github.com/WhiteTowerAI/ohmygame.git
-cd ohmygame
+```powershell
+git clone https://github.com/zhangjunjie127/Hudong-Yingyou.git
+cd Hudong-Yingyou
 bun install --frozen-lockfile
-bun run dev            # 浏览器版 + 本地守护进程
+bun run dev
 ```
 
-这里用的是发布分支。如果要参与开发，请按照 [CONTRIBUTING.md](CONTRIBUTING.md#fork-and-create-a-branch)
-从 `dev` 分支开始。本地开发不需要任何云端配置即可启动；可选的集成配置见
-[CONTRIBUTING.md](CONTRIBUTING.md#configuration)。
+开发服务器启动后，在浏览器打开 `http://127.0.0.1:43120`。使用期间请保持终端窗口运行。首次启动需要网络来安装依赖并准备内置插件和示例。
 
-设计空间和素材画布共用 `canvas/` 目录下的画板、Markdown 文档和本地媒体文件。
-文件约定和离线迁移说明见 [Canvas workspace](docs/canvas-agent.md)。
+真实 AI 对话、图片或视频生成需要在应用设置中配置相应服务商。请勿将 API 密钥或个人配置提交到仓库。
 
-## 隐私
+## 开发检查
 
-你的项目和密钥都留在你自己的电脑上。提示词和生成请求直接发送给你选择的模型服务商。
-正式版会检查更新，并发送匿名使用数据（PostHog，不录制会话）和崩溃报告（Sentry，不含个人数据）。
-从源码构建的版本不发送任何遥测数据。
+```powershell
+bun run test
+bun run typecheck
+bun run build:renderer
+bun run test:node-runtime
+```
 
-## 路线图
+环境搭建和项目结构见[开发者使用手册](开发者使用手册.md)及[贡献指南](CONTRIBUTING.md)。
 
-我们正在做通俗易懂的试玩报告。
-接下来的计划见 [Issues](https://github.com/WhiteTowerAI/ohmygame/issues)，
-你可以给关心的功能点 👍 投票。想参与的话，可以看看标有
-[`help wanted`](https://github.com/WhiteTowerAI/ohmygame/labels/help%20wanted) 的 Issue。
+## 项目来源与许可
 
-## 参与贡献
-
-欢迎提交 Issue 和 PR。贡献分支请从 `dev` 拉出，普通 PR 也提交到 `dev`；`main` 用于发布。
-环境搭建、检查和评审流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，
-中文简介见[中文快速指引](docs/contributing.zh-CN.md)，各模块的说明见[文档索引](docs/README.md)。
-安全问题请按照 [SECURITY.md](SECURITY.md) 报告。
-
-## Star 历史
-
-<a href="https://www.star-history.com/?repos=whitetowerai%2Fohmygame&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=whitetowerai/ohmygame&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=whitetowerai/ohmygame&type=date&legend=top-left" />
-    <img alt="Star 历史曲线" src="https://api.star-history.com/svg?repos=whitetowerai/ohmygame&type=date&legend=top-left" />
-  </picture>
-</a>
-
-## 许可证
-
-[Apache-2.0](LICENSE)。puteng game 的名称和标志不在该许可证的授权范围内。
+本浏览器版基于 [WhiteTowerAI/ohmygame](https://github.com/WhiteTowerAI/ohmygame) 修改。源码采用 [Apache-2.0](LICENSE) 许可证分发；再分发时请保留许可证及适用的署名声明。

@@ -97,7 +97,16 @@ describe("unified custom media models", () => {
     }
     const restored = new ProviderModelSettingsStore(directory, directory);
     await restored.load();
-    expect((await restored.customProvider(id))?.models).toHaveLength(4);
+    const restoredModels = (await restored.customProvider(id))!.models;
+    expect(restoredModels.map((model) => model.id)).toEqual([
+      "same-model",
+      "my-video-alias",
+      "unassigned",
+    ]);
+    expect(restoredModels.find((model) => model.id === "same-model")?.usages)
+      .toMatchObject({ language: true, image: expect.any(Object) });
+    expect(restoredModels.find((model) => model.id === "my-video-alias")?.usages)
+      .toMatchObject({ video: expect.any(Object) });
     expect(restored.defaultImageModel()).toEqual({ provider: id, id: "same-model" });
     expect(restored.defaultVideoModel()).toEqual({ provider: id, id: "my-video-alias" });
     expect((await app.inject({ method: "DELETE", url: "/video-models/default" })).statusCode).toBe(204);

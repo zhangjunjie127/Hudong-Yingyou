@@ -2,7 +2,6 @@
 import { expect, it, vi } from "vitest";
 import {
   PLAYABLE_BUTTON_FEEDBACKS,
-  PLAYABLE_BUTTON_PRESS_EFFECTS,
   PLAYABLE_MOTION_ATTRIBUTES,
   insertPlayableButtonPreset,
   mountPlayableMotionElement,
@@ -13,6 +12,7 @@ import {
   playableElementRuntimeScale,
   playableElementTransformScale,
   removePlayableSignalAttributes,
+  stripRemovedButtonEffectAttributesFromHtml,
   setPlayableElementAttributes,
   setPlayableContinueWithoutInput,
   setPlayableNoInputMode,
@@ -53,6 +53,80 @@ it("updates only attributes on the source element and preserves its other markup
       "data-putenggame-motion": "countdown",
     }),
   ).toBeUndefined();
+});
+
+it("removes legacy button particle effects when an element is edited", () => {
+  const source =
+    '<main><button data-putenggame-motion="button-feedback" data-putenggame-motion-press-effect="green-particle-burst" data-putenggame-motion-effect-color="#00ff00" data-putenggame-motion-effect-anchor-x="25" data-putenggame-motion-effect-anchor-y="75" data-putenggame-motion-effect-offset-x="4" data-putenggame-motion-effect-offset-y="-6">Continue</button></main>';
+
+  const updated = setPlayableElementAttributes(
+    source,
+    { line: 1, column: 7 },
+    "button",
+    { "data-putenggame-motion-feedback": "hover-press" },
+  );
+
+  expect(updated).toContain('data-putenggame-motion-feedback="hover-press"');
+  expect(updated).not.toMatch(/data-putenggame-motion-(?:press-effect|effect-)/);
+});
+
+it("strips retired effect attributes from scene HTML without rewriting scripts or comments", () => {
+  const source =
+    '<main><button data-putenggame-motion-press-effect="green-particle-burst">Go</button><script>const sample = \'<button data-putenggame-motion-effect-color="#fff">\';</script><!-- <button data-putenggame-motion-effect-color="#000"> --></main>';
+
+  expect(stripRemovedButtonEffectAttributesFromHtml(source)).toBe(
+    '<main><button>Go</button><script>const sample = \'<button data-putenggame-motion-effect-color="#fff">\';</script><!-- <button data-putenggame-motion-effect-color="#000"> --></main>',
+  );
+});
+
+it("strips legacy button particle effects when an old node is mounted", () => {
+  const button = document.createElement("button");
+  for (const [name, value] of Object.entries({
+    "data-putenggame-motion": "button-feedback",
+    "data-putenggame-motion-mode": "visual",
+    "data-putenggame-motion-duration": "0.1",
+    "data-putenggame-motion-feedback": "hover-press",
+    "data-putenggame-motion-press-effect": "green-particle-burst",
+    "data-putenggame-motion-effect-color": "#00ff00",
+  }))
+    button.setAttribute(name, value);
+  const context = {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: {
+      emit: async () => {},
+      fail: async () => {},
+      back: async () => {},
+      connected: () => true,
+    },
+  };
+
+  const cleanup = mountPlayableMotionElement(button, context);
+  expect(
+    button.hasAttribute("data-putenggame-motion-press-effect"),
+  ).toBe(false);
+  expect(
+    button.hasAttribute("data-putenggame-motion-effect-color"),
+  ).toBe(false);
+  expect(parsePlayableMotionConfig(button)).toEqual(
+    expect.objectContaining({
+      kind: "button-feedback",
+      feedback: "hover-press",
+    }),
+  );
+  button.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      button: 0,
+      isPrimary: true,
+    }),
+  );
+  expect(document.body.querySelector("[data-putenggame-particle-burst]")).toBeNull();
+  cleanup();
 });
 
 it("keeps the existing button signal handler when an interactive motion is attached", () => {
@@ -3332,125 +3406,6 @@ it("inserts the ripple-hint preset without visible button text", () => {
   expect(inserted?.html).not.toContain(">扩散提示</button>");
 });
 
-it("stores a press effect and its attachment point on the button preset", () => {
-  const inserted = insertPlayableButtonPreset(
-    "<main></main>",
-    "nodes/start/index.html",
-    "putenggame-button-burst",
-    "next",
-    "继续",
-    {
-      kind: "button-feedback",
-      mode: "visual",
-      duration: 0.1,
-      feedback: "hover-press",
-      pressEffect: "green-particle-burst",
-      effectColor: "#3478f6",
-      effectAnchorX: 24,
-      effectAnchorY: 73,
-      effectOffsetX: 8,
-      effectOffsetY: -4,
-    },
-  );
-  const host = document.createElement("div");
-  host.innerHTML = inserted!.html;
-  const button = host.querySelector("button")!;
-
-  expect(button.getAttribute("data-putenggame-motion-press-effect")).toBe(
-    "green-particle-burst",
-  );
-  expect(parsePlayableMotionConfig(button)).toEqual(
-    expect.objectContaining({
-      pressEffect: "green-particle-burst",
-      effectColor: "#3478f6",
-      effectAnchorX: 24,
-      effectAnchorY: 73,
-      effectOffsetX: 8,
-      effectOffsetY: -4,
-    }),
-  );
-  button.setAttribute("data-putenggame-motion-effect-anchor-x", "101");
-  expect(parsePlayableMotionConfig(button)).toBeUndefined();
-  button.setAttribute("data-putenggame-motion-effect-anchor-x", "24");
-  button.setAttribute("data-putenggame-motion-effect-color", "blue");
-  expect(parsePlayableMotionConfig(button)).toBeUndefined();
-  button.setAttribute("data-putenggame-motion-effect-color", "#3478f6");
-  button.setAttribute("data-putenggame-motion-effect-offset-x", "501");
-  expect(parsePlayableMotionConfig(button)).toBeUndefined();
-});
-
-it.each(PLAYABLE_BUTTON_PRESS_EFFECTS)(
-  "renders the $id click effect and removes it when the node unmounts",
-  (effect) => {
-    const originalAnimate = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "animate",
-    );
-    Object.defineProperty(HTMLElement.prototype, "animate", {
-      configurable: true,
-      value: vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation),
-    });
-
-    const button = document.createElement("button");
-    for (const [name, value] of Object.entries({
-      [PLAYABLE_MOTION_ATTRIBUTES.kind]: "button-feedback",
-      [PLAYABLE_MOTION_ATTRIBUTES.mode]: "visual",
-      [PLAYABLE_MOTION_ATTRIBUTES.duration]: "0.1",
-      [PLAYABLE_MOTION_ATTRIBUTES.feedback]: "hover-press",
-      [PLAYABLE_MOTION_ATTRIBUTES.pressEffect]: effect.id,
-      [PLAYABLE_MOTION_ATTRIBUTES.effectColor]: effect.defaultColor,
-    }))
-      button.setAttribute(name, value);
-    const context = {
-      root: document.createElement("div").attachShadow({ mode: "open" }),
-      assets: { url: () => "" },
-      state: {} as never,
-      session: {} as never,
-      story: {} as never,
-      lifecycle: { signal: new AbortController().signal },
-      navigation: {
-        emit: async () => {},
-        fail: async () => {},
-        back: async () => {},
-        connected: () => true,
-      },
-    };
-
-    let cleanup = () => {};
-    try {
-      cleanup = mountPlayableMotionElement(button, context);
-      button.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          button: 0,
-          isPrimary: true,
-        }),
-      );
-      const burst = document.body.querySelector<HTMLElement>(
-        `[data-putenggame-particle-burst="${effect.id}"]`,
-      );
-      expect(burst).not.toBeNull();
-      expect(burst!.childElementCount).toBeGreaterThan(0);
-      expect(
-        [...burst!.querySelectorAll<HTMLElement>("*")].every(
-          (part) => part.style.pointerEvents === "none",
-        ),
-      ).toBe(true);
-      cleanup();
-      expect(
-        document.body.querySelector(
-          `[data-putenggame-particle-burst="${effect.id}"]`,
-        ),
-      ).toBeNull();
-    } finally {
-      cleanup();
-      if (originalAnimate)
-        Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
-      else Reflect.deleteProperty(HTMLElement.prototype, "animate");
-    }
-  },
-);
-
 it.each(
   PLAYABLE_BUTTON_FEEDBACKS.filter((feedback) =>
     [
@@ -3543,327 +3498,3 @@ it.each(
   }
 });
 
-it("plays the particle burst from the button anchor, supports repeat presses, and cleans up", () => {
-  const originalAnimate = Object.getOwnPropertyDescriptor(
-    HTMLElement.prototype,
-    "animate",
-  );
-  const animations: { cancel: ReturnType<typeof vi.fn> }[] = [];
-  Object.defineProperty(HTMLElement.prototype, "animate", {
-    configurable: true,
-    value: vi.fn(() => {
-      const animation = { cancel: vi.fn() };
-      animations.push(animation);
-      return animation as unknown as Animation;
-    }),
-  });
-
-  const button = document.createElement("button");
-  button.style.position = "absolute";
-  button.style.overflow = "hidden";
-  const originalBox = {
-    x: 40,
-    y: 20,
-    left: 40,
-    top: 20,
-    right: 160,
-    bottom: 68,
-    width: 120,
-    height: 48,
-    toJSON: () => ({}),
-  };
-  Object.assign(button, {
-    getBoundingClientRect: () => originalBox as DOMRect,
-  });
-  for (const [name, value] of Object.entries({
-    "data-putenggame-motion": "countdown",
-    "data-putenggame-motion-mode": "visual",
-    "data-putenggame-motion-duration": "5",
-    "data-putenggame-motion-press-effect": "green-particle-burst",
-    "data-putenggame-motion-effect-color": "#3478f6",
-    "data-putenggame-motion-effect-anchor-x": "24",
-    "data-putenggame-motion-effect-anchor-y": "73",
-    "data-putenggame-motion-effect-offset-x": "8",
-    "data-putenggame-motion-effect-offset-y": "-4",
-  }))
-    button.setAttribute(name, value);
-  const clickHandler = vi.fn();
-  button.addEventListener("click", clickHandler);
-  const context = {
-    root: document.createElement("div").attachShadow({ mode: "open" }),
-    assets: { url: () => "" },
-    state: {} as never,
-    session: {} as never,
-    story: {} as never,
-    lifecycle: { signal: new AbortController().signal },
-    navigation: {
-      emit: async () => {},
-      fail: async () => {},
-      back: async () => {},
-      connected: () => true,
-    },
-  };
-
-  let cleanup = () => {};
-  try {
-    cleanup = mountPlayableMotionElement(button, context);
-    const mountedStyle = button.style.cssText;
-    const mountedChildren = button.childNodes.length;
-    button.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        bubbles: true,
-        button: 0,
-        isPrimary: true,
-      }),
-    );
-    const burst = document.body.querySelector<HTMLElement>(
-      "[data-putenggame-particle-burst]",
-    )!;
-    expect(burst.style.position).toBe("fixed");
-    expect(burst.style.left).toBe("76.8px");
-    expect(burst.style.top).toBe("51.04px");
-    expect(burst.style.pointerEvents).toBe("none");
-    expect(
-      [...burst.querySelectorAll<HTMLElement>("*")].some((part) =>
-        part.style.background.replaceAll(" ", "").includes("52,120,246"),
-      ),
-    ).toBe(true);
-    expect(
-      [...burst.querySelectorAll<HTMLElement>("*")].some((part) =>
-        part.style.borderColor.replaceAll(" ", "").includes("52,120,246"),
-      ),
-    ).toBe(true);
-    expect(
-      [...burst.querySelectorAll<HTMLElement>("*")].every(
-        (part) => part.style.pointerEvents === "none",
-      ),
-    ).toBe(true);
-    expect(burst.querySelectorAll("span").length).toBeGreaterThanOrEqual(19);
-    expect(button.childNodes.length).toBe(mountedChildren);
-    expect(button.style.cssText).toBe(mountedStyle);
-    expect(button.getBoundingClientRect()).toEqual(originalBox);
-
-    button.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, detail: 1 }),
-    );
-    expect(clickHandler).toHaveBeenCalledOnce();
-    expect(
-      document.body.querySelectorAll("[data-putenggame-particle-burst]").length,
-    ).toBe(1);
-    button.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        bubbles: true,
-        button: 0,
-        isPrimary: true,
-      }),
-    );
-    expect(
-      document.body.querySelectorAll("[data-putenggame-particle-burst]").length,
-    ).toBe(2);
-
-    button.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        bubbles: true,
-        key: "Enter",
-      }),
-    );
-    button.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, detail: 0 }),
-    );
-    expect(clickHandler).toHaveBeenCalledTimes(2);
-    expect(
-      document.body.querySelectorAll("[data-putenggame-particle-burst]").length,
-    ).toBe(3);
-
-    button.disabled = true;
-    button.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        bubbles: true,
-        button: 0,
-        isPrimary: true,
-      }),
-    );
-    expect(
-      document.body.querySelectorAll("[data-putenggame-particle-burst]").length,
-    ).toBe(3);
-
-    button.style.setProperty("--unrelated-style", "kept");
-    const styleBeforeCleanup = button.style.cssText;
-    cleanup();
-    expect(
-      document.body.querySelector("[data-putenggame-particle-burst]"),
-    ).toBeNull();
-    expect(button.style.cssText).toBe(styleBeforeCleanup);
-    expect(button.style.position).toBe("absolute");
-    expect(button.style.overflow).toBe("hidden");
-    expect(animations.length).toBeGreaterThanOrEqual(60);
-    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
-  } finally {
-    cleanup();
-    if (originalAnimate)
-      Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
-    else Reflect.deleteProperty(HTMLElement.prototype, "animate");
-  }
-});
-
-it("keeps burst sprites a fixed size while larger buttons add particles and spread", () => {
-  const originalAnimate = Object.getOwnPropertyDescriptor(
-    HTMLElement.prototype,
-    "animate",
-  );
-  const animations: {
-    target: HTMLElement;
-    frames: Keyframe[];
-    cancel: ReturnType<typeof vi.fn>;
-  }[] = [];
-  Object.defineProperty(HTMLElement.prototype, "animate", {
-    configurable: true,
-    value: function (this: HTMLElement, frames: Keyframe[]) {
-      const animation = { cancel: vi.fn() };
-      animations.push({ target: this, frames, cancel: animation.cancel });
-      return animation as unknown as Animation;
-    },
-  });
-
-  let size = 48;
-  const button = document.createElement("button");
-  Object.assign(button, {
-    getBoundingClientRect: () =>
-      ({
-        left: 20,
-        top: 20,
-        width: size,
-        height: size,
-        right: 20 + size,
-        bottom: 20 + size,
-      }) as DOMRect,
-  });
-  for (const [name, value] of Object.entries({
-    "data-putenggame-motion": "countdown",
-    "data-putenggame-motion-mode": "visual",
-    "data-putenggame-motion-duration": "5",
-    "data-putenggame-motion-press-effect": "green-particle-burst",
-  }))
-    button.setAttribute(name, value);
-  const context = {
-    root: document.createElement("div").attachShadow({ mode: "open" }),
-    assets: { url: () => "" },
-    state: {} as never,
-    session: {} as never,
-    story: {} as never,
-    lifecycle: { signal: new AbortController().signal },
-    navigation: {
-      emit: async () => {},
-      fail: async () => {},
-      back: async () => {},
-      connected: () => true,
-    },
-  };
-
-  let cleanup = () => {};
-  try {
-    cleanup = mountPlayableMotionElement(button, context);
-    const press = () =>
-      button.dispatchEvent(
-        new PointerEvent("pointerdown", {
-          bubbles: true,
-          button: 0,
-          isPrimary: true,
-        }),
-      );
-    const readBurst = () => {
-      const burst = document.body.querySelector<HTMLElement>(
-        "[data-putenggame-particle-burst]",
-      )!;
-      const parts = [...burst.querySelectorAll<HTMLElement>("span")];
-      const core = parts.find((part) => part.style.clipPath)!;
-      const haze = parts.find((part) =>
-        part.style.background.includes("radial-gradient"),
-      )!;
-      const rings = parts.filter((part) => part.style.border);
-      const particles = parts.filter(
-        (part) =>
-          part.style.background &&
-          !part.style.background.includes("gradient") &&
-          !part.style.border,
-      );
-      const maxTravel = Math.max(
-        ...animations
-          .filter((entry) => particles.includes(entry.target))
-          .map((entry) => {
-            const finalTransform = String(entry.frames.at(-1)?.transform);
-            const [x, y] = finalTransform
-              .match(/-?\d+(?:\.\d+)?/g)
-              ?.map(Number) ?? [];
-            return Math.hypot(x!, y!);
-          }),
-      );
-      return {
-        coreWidth: core.style.width,
-        hazeWidth: haze.style.width,
-        ringWidths: rings.map((ring) => ring.style.width),
-        particleCount: particles.length,
-        maxTravel,
-      };
-    };
-
-    press();
-    const small = readBurst();
-    document.body
-      .querySelectorAll("[data-putenggame-particle-burst]")
-      .forEach((burst) => burst.remove());
-
-    size = 120;
-    press();
-    const large = readBurst();
-
-    expect(large.particleCount).toBeGreaterThan(small.particleCount);
-    expect(large.maxTravel).toBeGreaterThan(small.maxTravel);
-    expect(large.coreWidth).toBe(small.coreWidth);
-    expect(large.hazeWidth).toBe(small.hazeWidth);
-    expect(large.ringWidths).toEqual(small.ringWidths);
-  } finally {
-    cleanup();
-    if (originalAnimate)
-      Object.defineProperty(HTMLElement.prototype, "animate", originalAnimate);
-    else Reflect.deleteProperty(HTMLElement.prototype, "animate");
-  }
-});
-
-it("does not mount button press effects on non-button elements", () => {
-  const element = document.createElement("div");
-  for (const [name, value] of Object.entries({
-    "data-putenggame-motion": "countdown",
-    "data-putenggame-motion-mode": "visual",
-    "data-putenggame-motion-duration": "5",
-    "data-putenggame-motion-press-effect": "green-particle-burst",
-  }))
-    element.setAttribute(name, value);
-  const context = {
-    root: document.createElement("div").attachShadow({ mode: "open" }),
-    assets: { url: () => "" },
-    state: {} as never,
-    session: {} as never,
-    story: {} as never,
-    lifecycle: { signal: new AbortController().signal },
-    navigation: {
-      emit: async () => {},
-      fail: async () => {},
-      back: async () => {},
-      connected: () => true,
-    },
-  };
-
-  const cleanup = mountPlayableMotionElement(element, context);
-  element.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      bubbles: true,
-      button: 0,
-      isPrimary: true,
-    }),
-  );
-  expect(
-    document.body.querySelector("[data-putenggame-particle-burst]"),
-  ).toBeNull();
-  cleanup();
-});

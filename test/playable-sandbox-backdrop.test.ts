@@ -251,10 +251,11 @@ it("keeps the backdrop container and video when applying the same asset", async 
         contentType: "video/mp4",
         bytes: new ArrayBuffer(4),
       },
-      loop: true,
     },
   });
   const video = backdrop.querySelector("video")!;
+  backdrop.setAttribute("data-loop", "true");
+  video.loop = true;
   Object.defineProperty(video, "currentTime", {
     configurable: true,
     value: 8,
@@ -271,7 +272,6 @@ it("keeps the backdrop container and video when applying the same asset", async 
         contentType: "video/mp4",
         bytes: new ArrayBuffer(4),
       },
-      loop: false,
     },
   });
 
@@ -283,6 +283,7 @@ it("keeps the backdrop container and video when applying the same asset", async 
   expect(backdrop.querySelector("video")).toBe(video);
   expect(video.currentTime).toBe(8);
   expect(video.loop).toBe(false);
+  expect(backdrop.hasAttribute("data-loop")).toBe(false);
   expect(URL.createObjectURL).toHaveBeenCalledOnce();
 
   host.controlMedia({

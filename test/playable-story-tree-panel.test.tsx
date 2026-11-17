@@ -6,8 +6,10 @@ import * as api from "../src/renderer/api.js";
 import * as libraryAssets from "../src/renderer/library-assets.js";
 import type { PlayableStoryTree } from "../src/shared/playable-story-tree.js";
 
-const { tree } = vi.hoisted(() => ({
-  tree: {
+const { tree } = vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+  return {
+    tree: {
     version: 1,
     chapters: [
       {
@@ -91,8 +93,9 @@ const { tree } = vi.hoisted(() => ({
         status: "confirmed",
       },
     ],
-  } satisfies PlayableStoryTree,
-}));
+    } satisfies PlayableStoryTree,
+  };
+});
 
 import { PlayableStoryTreePanel } from "../src/renderer/playable-story-tree-panel.js";
 
@@ -122,6 +125,13 @@ function readyStoryTree(): PlayableStoryTree {
 let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLDivElement | undefined;
 let scrollIntoViewDescriptor: PropertyDescriptor | undefined;
+
+async function openScreenplayEditor(sectionId = "scene-1"): Promise<void> {
+  const editButton = host?.querySelector<HTMLButtonElement>(
+    `[data-scene-id="${sectionId}"] .story-tree-screenplay-edit-toggle`,
+  );
+  await act(async () => editButton?.click());
+}
 
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
@@ -167,7 +177,7 @@ it("does not render story tree search controls", async () => {
   expect(host.querySelector('button[aria-label="下一个搜索结果"]')).toBeNull();
 });
 
-it("keeps chapters and the read-only story tree visible side by side", async () => {
+it("keeps screenplay and the read-only story tree visible side by side", async () => {
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
     tree,
     revision: "revision-1",
@@ -187,7 +197,10 @@ it("keeps chapters and the read-only story tree visible side by side", async () 
   });
 
   expect(host.querySelectorAll(".story-tree-pane")).toHaveLength(2);
-  expect(host.querySelector(".story-tree-chapters-pane")).toBeTruthy();
+  const screenplayPane = host.querySelector(".story-tree-chapters-pane");
+  expect(screenplayPane).toBeTruthy();
+  expect(screenplayPane?.getAttribute("aria-label")).toBe("剧本");
+  expect(screenplayPane?.querySelector("strong")?.textContent).toBe("剧本");
   expect(host.querySelector(".story-tree-outline-pane")).toBeTruthy();
   expect(host.querySelector(".story-tree-chapters-pane")?.textContent).not.toContain("待生成");
   expect(host.querySelector(".story-tree-outline-pane")?.textContent).toContain("待生成");
@@ -195,16 +208,15 @@ it("keeps chapters and the read-only story tree visible side by side", async () 
   expect(host.querySelector(".story-tree-outline")).toBeTruthy();
   expect(host.querySelector(".story-tree-editor")).toBeNull();
   expect(host.querySelector(".story-tree-actions")).toBeNull();
-  const sectionEditor = host.querySelector<HTMLElement>(
-    '[data-testid="story-tree-section-editor"]',
-  );
-  expect(sectionEditor).not.toBeNull();
   expect(
-    sectionEditor?.parentElement?.classList.contains("story-tree-section-entry"),
-  ).toBe(true);
-  expect(sectionEditor?.querySelector(".story-tree-section-editor-header"))
-    .not.toBeNull();
-  expect(host.querySelector("textarea")).not.toBeNull();
+    [...host.querySelectorAll<HTMLElement>(".story-tree-screenplay-preview")]
+      .map((preview) => preview.closest<HTMLElement>("[data-scene-id]")?.dataset.sceneId),
+  ).toEqual(["scene-1", "scene-2", "scene-3"]);
+  expect(host.querySelector('[data-testid="story-tree-section-editor"]'))
+    .toBeNull();
+  expect(host.querySelector("textarea")).toBeNull();
+  expect(host.querySelector(".story-tree-chapter-actions")).toBeNull();
+  expect(host.textContent).not.toContain("添加篇章");
   expect(host.textContent).toContain("主角发现一封信");
   expect(host.textContent).toContain("相信来信");
   expect(host.textContent).toContain("分支后果");
@@ -213,17 +225,15 @@ it("keeps chapters and the read-only story tree visible side by side", async () 
   expect(host.textContent).toContain("缺少出线");
   expect(host.querySelector(".story-tree-sync-status")).toBeNull();
 
-  const selectedScene = host.querySelector<HTMLButtonElement>(
-    ".story-tree-section-select.is-selected",
-  );
-  expect(selectedScene).not.toBeNull();
-  await act(async () => selectedScene?.click());
-  expect(host.querySelector('[data-testid="story-tree-section-editor"]')).toBeNull();
-
   const firstScene = [...host.querySelectorAll<HTMLButtonElement>(
     ".story-tree-section-select",
   )].find((button) => button.textContent?.includes("初遇"));
   await act(async () => firstScene?.click());
+  expect(firstScene?.classList.contains("is-selected")).toBe(true);
+  expect(host.querySelector('[data-testid="story-tree-section-editor"]')).toBeNull();
+  await act(async () => firstScene?.click());
+  expect(firstScene?.classList.contains("is-selected")).toBe(false);
+  await openScreenplayEditor();
   expect(host.querySelector('[data-testid="story-tree-section-editor"]')).not.toBeNull();
 
   expect(
@@ -268,7 +278,9 @@ it("keeps chapters and the read-only story tree visible side by side", async () 
   await act(async () => episodeToggles[0]?.click());
 
   expect(episodeToggles[0]?.getAttribute("aria-expanded")).toBe("false");
-  expect(host.textContent).not.toContain("主角发现一封信");
+  expect(host.querySelector(".story-tree-outline")?.textContent).not.toContain(
+    "主角发现一封信",
+  );
   expect(host.textContent).toContain("尾声");
 
   await act(async () => episodeToggles[0]?.click());
@@ -280,6 +292,72 @@ it("keeps chapters and the read-only story tree visible side by side", async () 
   expect(branchToggle?.getAttribute("aria-expanded")).toBe("false");
   await act(async () => branchToggle?.click());
   expect(branchToggle?.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("shows every scene screenplay in order and emphasizes choices and operations", async () => {
+  const orderedTree = structuredClone(tree) as PlayableStoryTree;
+  const [opening, branch] = orderedTree.chapters[0]!.episodes[0]!.sections;
+  opening!.scriptText = [
+    "苏尘：发现一封信",
+    "【操作：长按】查看信封",
+    "选项一：拆开信件",
+    "选项二：交给九儿姐",
+  ].join("\n");
+  opening!.beats = [
+    { id: "plot-opening", kind: "plot", text: "苏尘：发现一封信" },
+    { id: "operation-opening", kind: "operation", text: "【操作：长按】查看信封" },
+    { id: "choice-opening-1", kind: "choice", text: "选项一：拆开信件" },
+    { id: "choice-opening-2", kind: "choice", text: "选项二：交给九儿姐" },
+  ];
+  branch!.scriptText = "分支正文";
+  orderedTree.chapters[0]!.episodes[1]!.sections[0]!.scriptText = "结尾正文";
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree: orderedTree,
+    revision: "revision-1",
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  const previews = [
+    ...host.querySelectorAll<HTMLElement>(".story-tree-screenplay-preview"),
+  ];
+  expect(
+    previews.map(
+      (preview) => preview.closest<HTMLElement>("[data-scene-id]")?.dataset.sceneId,
+    ),
+  ).toEqual(["scene-1", "scene-2", "scene-3"]);
+  expect(
+    previews.flatMap((preview) =>
+      [...preview.querySelectorAll(".story-tree-screenplay-line > span")].map(
+        (line) => line.textContent,
+      ),
+    ),
+  ).toEqual([
+    "苏尘：发现一封信",
+    "【操作：长按】查看信封",
+    "选项一：拆开信件",
+    "选项二：交给九儿姐",
+    "分支正文",
+    "结尾正文",
+  ]);
+  expect(previews[0]?.querySelectorAll(".story-tree-screenplay-line.is-choice"))
+    .toHaveLength(2);
+  expect(
+    previews[0]?.querySelectorAll(".story-tree-screenplay-line.is-operation"),
+  ).toHaveLength(1);
+  expect(previews[0]?.textContent?.match(/选项一：拆开信件/g)).toHaveLength(1);
+  expect(host.querySelector(".story-tree-chapter-actions")).toBeNull();
 });
 
 it("marks legacy duplicate scene names for saving without changing screenplay text", async () => {
@@ -498,6 +576,7 @@ it("shows screenplay editing and AI writing controls in the scene editor", async
     await Promise.resolve();
   });
 
+  await openScreenplayEditor();
   const editor = host.querySelector<HTMLElement>(
     '[data-testid="story-tree-section-editor"]',
   );
@@ -565,6 +644,7 @@ it("edits screenplay text and refreshes parsed beats and affection rules", async
   ).toBeNull();
   expect(host.querySelector(".story-tree-episode-affection")).toBeNull();
 
+  await openScreenplayEditor();
   const editor = host.querySelector<HTMLElement>(
     '[data-testid="story-tree-section-editor"]',
   );
@@ -630,6 +710,7 @@ it("allows unrelated edits to legacy duplicates and blocks another repeated choi
     await Promise.resolve();
   });
 
+  await openScreenplayEditor();
   const screenplay = host.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="剧本原文"]',
   )!;
@@ -684,6 +765,7 @@ it("rejects an AI draft with a newly repeated choice while preserving the draft 
     );
     await Promise.resolve();
   });
+  await openScreenplayEditor();
   const editor = host.querySelector<HTMLElement>(
     '[data-testid="story-tree-section-editor"]',
   )!;
@@ -813,6 +895,7 @@ it("keeps an AI screenplay draft separate until the author adopts it", async () 
     await Promise.resolve();
   });
 
+  await openScreenplayEditor();
   const editor = host.querySelector<HTMLElement>(
     '[data-testid="story-tree-section-editor"]',
   )!;
@@ -1009,6 +1092,7 @@ it("keeps unsaved story-tree edits when a chat refresh arrives", async () => {
     await Promise.resolve();
   });
 
+  await openScreenplayEditor();
   const screenplay = host.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="剧本原文"]',
   )!;

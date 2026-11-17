@@ -110,6 +110,9 @@ describe("playable story tree API", () => {
         ({
           getModel: () => model,
           hasConfiguredAuth: () => true,
+          listCredentials: async () => [],
+          registerProvider: () => {},
+          unregisterProvider: () => {},
           completeSimple,
         }) as never,
     });
@@ -293,6 +296,9 @@ describe("playable story tree API", () => {
         ({
           getModel: () => model,
           hasConfiguredAuth: () => true,
+          listCredentials: async () => [],
+          registerProvider: () => {},
+          unregisterProvider: () => {},
           completeSimple,
         }) as never,
     });
@@ -473,6 +479,9 @@ describe("playable story tree API", () => {
         ({
           getModel: () => model,
           hasConfiguredAuth: () => true,
+          listCredentials: async () => [],
+          registerProvider: () => {},
+          unregisterProvider: () => {},
           completeSimple,
         }) as never,
     });
@@ -562,6 +571,9 @@ describe("playable story tree API", () => {
         ({
           getModel: () => model,
           hasConfiguredAuth: () => true,
+          listCredentials: async () => [],
+          registerProvider: () => {},
+          unregisterProvider: () => {},
           completeSimple,
         }) as never,
     });

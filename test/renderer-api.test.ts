@@ -825,43 +825,30 @@ describe("renderer project API", () => {
     }));
   });
 
-  it("downloads workspace assets with desktop authorization", async () => {
-    vi.stubGlobal("window", {
-      ohMyGameDesktop: { runtime: { daemonUrl: "http://127.0.0.1:43210", token: "secret" } },
-      setTimeout,
-      clearTimeout,
-    });
+  it("downloads workspace assets through the browser API", async () => {
     const fetchMock = vi.fn(async () => new Response(new Blob(["image"], { type: "image/png" })));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(getWorkspaceAsset("project-1", "cover.png")).resolves.toBeInstanceOf(Blob);
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:43210/projects/project-1/files/raw?path=cover.png",
-      { headers: { authorization: "Bearer secret" } },
+      "/api/projects/project-1/files/raw?path=cover.png",
+      { headers: {} },
     );
   });
 
-  it("loads plugin icons through authenticated desktop requests and saves draft revisions", async () => {
-    vi.stubGlobal("window", {
-      ohMyGameDesktop: { runtime: { daemonUrl: "http://127.0.0.1:43210", token: "secret" } },
-    });
+  it("loads plugin icons through the browser API and saves draft revisions", async () => {
     const fetchMock = vi.fn(async () => new Response("icon", { headers: { "content-type": "image/png" } }));
     vi.stubGlobal("fetch", fetchMock);
     await expect(readPluginIconImage("personal:review")).resolves.toBeInstanceOf(Blob);
-    expect(fetchMock).toHaveBeenLastCalledWith("http://127.0.0.1:43210/plugins/personal%3Areview/icon", expect.objectContaining({ headers: { authorization: "Bearer secret" } }));
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/plugins/personal%3Areview/icon", { headers: {}, signal: undefined });
     await readPluginIconImage("personal:review", "workspace", undefined, "./assets/logo.png");
-    expect(fetchMock).toHaveBeenLastCalledWith("http://127.0.0.1:43210/plugins/setup-sessions/workspace/icon?path=.%2Fassets%2Flogo.png", expect.objectContaining({ headers: { authorization: "Bearer secret" } }));
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/plugins/setup-sessions/workspace/icon?path=.%2Fassets%2Flogo.png", { headers: {}, signal: undefined });
     fetchMock.mockImplementation(async () => Response.json({ errors: [], revision: "next" }));
     await updatePluginDraftIcon("workspace", { revision: "reviewed", icon: { type: "preset", id: "image" } });
-    expect(fetchMock).toHaveBeenLastCalledWith("http://127.0.0.1:43210/plugins/setup-sessions/workspace/icon", expect.objectContaining({ method: "PUT", body: JSON.stringify({ revision: "reviewed", icon: { type: "preset", id: "image" } }), headers: expect.objectContaining({ authorization: "Bearer secret" }) }));
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/plugins/setup-sessions/workspace/icon", expect.objectContaining({ method: "PUT", body: JSON.stringify({ revision: "reviewed", icon: { type: "preset", id: "image" } }) }));
   });
 
-  it("loads and stores project covers with desktop authorization", async () => {
-    vi.stubGlobal("window", {
-      ohMyGameDesktop: { runtime: { daemonUrl: "http://127.0.0.1:43210", token: "secret" } },
-      setTimeout,
-      clearTimeout,
-    });
+  it("loads and stores project covers through the browser API", async () => {
     const cover = new Blob(["cover"], { type: "image/webp" });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(cover))
@@ -870,20 +857,17 @@ describe("renderer project API", () => {
 
     await expect(getProjectCover("project-1")).resolves.toBeInstanceOf(Blob);
     await expect(setProjectCover("project-1", cover)).resolves.toBeUndefined();
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "http://127.0.0.1:43210/projects/project-1/cover", {
-      headers: { authorization: "Bearer secret" },
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/projects/project-1/cover", {
+      headers: {},
     });
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://127.0.0.1:43210/projects/project-1/cover", {
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects/project-1/cover", {
       method: "PUT",
-      headers: { "content-type": "image/webp", authorization: "Bearer secret", "x-workspace-version": "0" },
+      headers: { "content-type": "image/webp", "x-workspace-version": "0" },
       body: cover,
     });
   });
 
   it("marks automatic cover writes and switches cover mode without publishing", async () => {
-    vi.stubGlobal("window", {
-      ohMyGameDesktop: { runtime: { daemonUrl: "http://127.0.0.1:43210", token: "secret" } },
-    });
     const cover = new Blob(["cover"], { type: "image/webp" });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json({ mode: "custom" }))
@@ -895,14 +879,14 @@ describe("renderer project API", () => {
     await setProjectCover("project-1", cover, "auto");
     await setProjectCoverMode("project-1", "custom");
     await setProjectCoverMode("project-1", "auto");
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://127.0.0.1:43210/projects/project-1/cover?source=auto", {
-      method: "PUT", headers: { "content-type": "image/webp", authorization: "Bearer secret", "x-workspace-version": "0" }, body: cover,
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects/project-1/cover?source=auto", {
+      method: "PUT", headers: { "content-type": "image/webp", "x-workspace-version": "0" }, body: cover,
     });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, "http://127.0.0.1:43210/projects/project-1/cover/state", {
-      method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer secret", "x-workspace-version": "0" }, body: JSON.stringify({ mode: "custom" }),
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/projects/project-1/cover/state", {
+      method: "PUT", headers: { "content-type": "application/json", "x-workspace-version": "0" }, body: JSON.stringify({ mode: "custom" }),
     });
-    expect(fetchMock).toHaveBeenNthCalledWith(4, "http://127.0.0.1:43210/projects/project-1/cover/state", {
-      method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer secret", "x-workspace-version": "0" }, body: JSON.stringify({ mode: "auto" }),
+    expect(fetchMock).toHaveBeenNthCalledWith(4, "/api/projects/project-1/cover/state", {
+      method: "PUT", headers: { "content-type": "application/json", "x-workspace-version": "0" }, body: JSON.stringify({ mode: "auto" }),
     });
   });
 

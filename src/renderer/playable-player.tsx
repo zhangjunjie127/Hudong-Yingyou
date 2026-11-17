@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type {
@@ -95,6 +94,10 @@ export interface NodePlayerProps {
   showGameSettings?: boolean;
   /** Shows the persistent return button and pause menu in a game player. */
   showPauseMenu?: boolean;
+  /** Hides the pause-menu trigger while keeping keyboard access to the menu. */
+  showPauseMenuButton?: boolean;
+  /** Limits pause-menu entries for a specific player surface. */
+  pauseMenuItems?: readonly PauseMenuItem[];
   /** Shows the return button in an editor preview without enabling the pause menu. */
   showReturnButton?: boolean;
   /** Highlights the settings entry while it is selected in the editor. */
@@ -169,6 +172,8 @@ export function NodePlayer({
   showPlaybackControls = false,
   showGameSettings = true,
   showPauseMenu = false,
+  showPauseMenuButton = true,
+  pauseMenuItems = PAUSE_MENU_ITEMS,
   showReturnButton = false,
   settingsButtonSelected = false,
   settingsButtonSizePreview,
@@ -272,21 +277,6 @@ export function NodePlayer({
   const [playbackControlsVisible, setPlaybackControlsVisible] = useState(true);
   const playbackControlsTimer = useRef<number | undefined>(undefined);
   const [vrButtons, setVrButtons] = useState<PlayableVrButton[]>([]);
-  const buttonSoundAudio = useRef<HTMLAudioElement | undefined>(undefined);
-  const buttonSoundAssetId = definition.graph.buttonSoundAssetId;
-  const providedButtonSound = buttonSoundAssetId
-    ? assets[buttonSoundAssetId]
-    : undefined;
-  const [loadedButtonSound, setLoadedButtonSound] = useState<{
-    assetId: string;
-    blob: Blob;
-  }>();
-  const buttonSoundBlob =
-    providedButtonSound ??
-    (buttonSoundAssetId !== undefined &&
-    loadedButtonSound?.assetId === buttonSoundAssetId
-      ? loadedButtonSound.blob
-      : undefined);
   const vrRequestId = useRef("");
   const clipboardSequence = useRef(0);
   const previousDisplayMode = useRef<PlayableGameSettings["displayMode"]>("fullscreen");
@@ -370,55 +360,6 @@ export function NodePlayer({
   pauseMenuOpenRef.current = pauseMenuOpen;
   settingsButtonPositionRef.current = settingsButtonPosition;
   returnButtonPositionRef.current = returnButtonPosition;
-
-  useEffect(() => {
-    let active = true;
-    setLoadedButtonSound(undefined);
-    if (!buttonSoundAssetId || providedButtonSound || !onLoadAssets)
-      return () => {
-        active = false;
-      };
-    void onLoadAssets([buttonSoundAssetId]).then(
-      (loaded) => {
-        const blob = loaded[buttonSoundAssetId];
-        if (active && blob)
-          setLoadedButtonSound({ assetId: buttonSoundAssetId, blob });
-      },
-      (cause) => {
-        if (active)
-          onDiagnostic(
-            `Could not load the game-wide button sound: ${errorMessage(cause)}`,
-          );
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [
-    buttonSoundAssetId,
-    providedButtonSound,
-    onLoadAssets,
-    onDiagnostic,
-  ]);
-
-  useEffect(() => {
-    if (!buttonSoundBlob) {
-      buttonSoundAudio.current = undefined;
-      return;
-    }
-    const url = URL.createObjectURL(buttonSoundBlob);
-    const audio = document.createElement("audio");
-    audio.preload = "auto";
-    audio.src = url;
-    buttonSoundAudio.current = audio;
-    return () => {
-      if (buttonSoundAudio.current === audio)
-        buttonSoundAudio.current = undefined;
-      audio.pause();
-      audio.removeAttribute("src");
-      URL.revokeObjectURL(url);
-    };
-  }, [buttonSoundBlob]);
 
   useEffect(() => {
     setSettingsButtonPosition(settingsButtonPositionFromGraph);
@@ -741,20 +682,6 @@ export function NodePlayer({
     );
   };
 
-  const playButtonSound = useCallback(() => {
-    const settings = gameSettingsRef.current;
-    const audio = buttonSoundAudio.current;
-    if (
-      !audio ||
-      !settings.uiSoundEnabled ||
-      settings.uiSoundVolume <= 0
-    )
-      return;
-    audio.volume = settings.uiSoundVolume;
-    audio.currentTime = 0;
-    void audio.play().catch(() => {});
-  }, []);
-
   const sendRuntimeCommand = (
     command: "return-to-entry" | "open-story-map",
   ) => {
@@ -867,25 +794,27 @@ export function NodePlayer({
         return;
       }
       if (!pauseMenuOpen) return;
+      if (!pauseMenuItems.length) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const direction = event.key === "ArrowDown" ? 1 : -1;
         setSelectedPauseMenuItem(
           (current) =>
-            (current + direction + PAUSE_MENU_ITEMS.length) %
-            PAUSE_MENU_ITEMS.length,
+            (current + direction + pauseMenuItems.length) %
+            pauseMenuItems.length,
         );
       } else if (event.key === "Tab") {
         event.preventDefault();
         const direction = event.shiftKey ? -1 : 1;
         setSelectedPauseMenuItem(
           (current) =>
-            (current + direction + PAUSE_MENU_ITEMS.length) %
-            PAUSE_MENU_ITEMS.length,
+            (current + direction + pauseMenuItems.length) %
+            pauseMenuItems.length,
         );
       } else if (event.key === "Enter") {
         event.preventDefault();
-        activatePauseMenuItem(PAUSE_MENU_ITEMS[selectedPauseMenuItem]!);
+        const item = pauseMenuItems[selectedPauseMenuItem];
+        if (item) activatePauseMenuItem(item);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -894,6 +823,7 @@ export function NodePlayer({
     gameExited,
     gameSettingsOpen,
     pauseMenuOpen,
+    pauseMenuItems,
     selectedPauseMenuItem,
     showPauseMenu,
   ]);
@@ -1101,8 +1031,6 @@ export function NodePlayer({
         onMediaState?.(message.state);
       } else if (message.kind === "putenggame:playable:pause-menu-toggle") {
         openPauseMenu();
-      } else if (message.kind === "putenggame:playable:button-activated") {
-        playButtonSound();
       } else if (message.kind === "putenggame:playable:keyboard-shortcut") {
         if (preview !== undefined) onPreviewShortcut?.(message.shortcut);
       } else if (message.kind === "putenggame:playable:vr-scene") {
@@ -1140,7 +1068,6 @@ export function NodePlayer({
     onPreviewShortcut,
     onSnapshot,
     openPauseMenu,
-    playButtonSound,
     preview,
     saveKey,
     settingsKey,
@@ -1543,15 +1470,6 @@ export function NodePlayer({
       data-resolution={resolution}
       tabIndex={-1}
       onClick={() => setContextMenu(undefined)}
-      onClickCapture={(event: ReactMouseEvent<HTMLElement>) => {
-        if (tool !== undefined || !(event.target instanceof Element)) return;
-        const control = event.target.closest(
-          'button, a[href], [role="button"], input[type="button"], input[type="submit"]',
-        );
-        if (!control || control.matches(":disabled, [aria-disabled='true']"))
-          return;
-        playButtonSound();
-      }}
       onPointerMove={revealPlaybackControls}
       onPointerDown={revealPlaybackControls}
     >
@@ -1677,6 +1595,7 @@ export function NodePlayer({
         {(
           showReturnButton ||
           (showPauseMenu &&
+            showPauseMenuButton &&
             currentNodeId !== definition.graph.entryNodeId)
         ) &&
         ready ? (
@@ -1826,7 +1745,7 @@ export function NodePlayer({
         >
           <div className="playable-pause-menu-content">
             <div className="playable-pause-menu-items" role="listbox">
-              {PAUSE_MENU_ITEMS.map((item, index) => {
+              {pauseMenuItems.map((item, index) => {
                 const labels: Record<PauseMenuItem, string> = {
                   continue: t("pauseMenu.continueGame"),
                   "main-menu": t("pauseMenu.mainMenu"),

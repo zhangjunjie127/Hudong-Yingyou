@@ -55,7 +55,7 @@ describe("playable screenplay import", () => {
     });
 
     await expect(readPlayableNovelText(file)).rejects.toThrow(
-      "请选择 DOCX 或 TXT 文件",
+      "Choose a DOCX or TXT file",
     );
   });
 });

@@ -9,7 +9,7 @@ import { ProjectRenameDialog } from "./project-rename-dialog.js";
 import { projectDeletionConfirmation } from "./project-deletion.js";
 import { type AppNavigationTarget, type ProjectListFilters, type ProjectSort } from "./routes.js";
 import { SidebarPageHeader, SidebarPageLayout } from "./sidebar-page.js";
-import { PROJECT_TYPES } from "./project-types.js";
+import { PROJECT_FILTER_TYPES, PROJECT_TYPES } from "./project-types.js";
 import { useProjectActivity } from "./use-project-activity.js";
 import { t } from "./i18n.js";
 
@@ -97,7 +97,7 @@ export function ProjectsPage({ projectType = "all", query = "", sort = "updated"
               onFiltersChange({ ...filters, projectType: type === "all" ? undefined : type });
             }}>
               <option value="all">{t("projects.allTypes")}</option>
-              {PROJECT_TYPES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              {PROJECT_FILTER_TYPES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
             <label className="projects-search" htmlFor="projects-search-input">
               <Search size={14} aria-hidden="true" />

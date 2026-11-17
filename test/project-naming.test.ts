@@ -60,6 +60,9 @@ describe("background project naming", () => {
       getModel: () => model,
       getProvider: () => ({ name: "Fixture" }),
       hasConfiguredAuth: () => true,
+      listCredentials: async () => [],
+      registerProvider: () => {},
+      unregisterProvider: () => {},
       completeSimple,
     } as unknown as ModelRuntime;
     const app = createApp({

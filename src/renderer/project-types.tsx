@@ -11,6 +11,11 @@ export interface ProjectTypeOption {
 
 export const PROJECT_TYPES: readonly ProjectTypeOption[] = PROJECT_TYPE_IDS.map((value) => ({ value, label: projectTypeLabel(value) }));
 
+export const PROJECT_FILTER_TYPES: readonly ProjectTypeOption[] = [
+  ...PROJECT_TYPE_IDS,
+  ...LEGACY_PROJECT_TYPE_IDS,
+].map((value) => ({ value, label: projectTypeLabel(value) }));
+
 export function ProjectTypeIcon({ type, size = 14 }: { type: ProjectType; size?: number }) {
   if (type === "general") return <Gamepad2 size={size} aria-hidden="true" />;
   if (type === "web-game") return <Globe2 size={size} aria-hidden="true" />;

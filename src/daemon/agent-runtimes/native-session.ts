@@ -182,6 +182,7 @@ export class NativeCodingSession implements CodingSession {
   #readFolders: string[] = [];
   #checkpointFailure?: { cause: unknown };
   #disposed = false;
+  #disposePromise?: Promise<void>;
   #idleTimer?: ReturnType<typeof setTimeout>;
   /** An idle CLI still stopping; the next run waits so two processes never share a native session. */
   #idleStop?: Promise<void>;
@@ -406,16 +407,24 @@ export class NativeCodingSession implements CodingSession {
     return this.options.skills?.() ?? [];
   }
 
-  dispose(): void {
-    if (this.#disposed) return;
+  dispose(): Promise<void> {
+    if (this.#disposePromise) return this.#disposePromise;
     this.#disposed = true;
     clearTimeout(this.#idleTimer);
     this.#running?.controller.abort();
-    // Keep generated config/Skills until the process has actually stopped.
-    void Promise.resolve(this.#driver.dispose())
-      .finally(() => this.options.dispose?.())
-      .catch(() => {});
     this.#listeners.clear();
+    // Keep generated config and Skills until the process has actually stopped.
+    let driverDisposal: void | Promise<void>;
+    try {
+      driverDisposal = this.#driver.dispose();
+    } catch {
+      driverDisposal = undefined;
+    }
+    this.#disposePromise = Promise.resolve(driverDisposal)
+      .catch(() => {})
+      .then(() => this.options.dispose?.())
+      .catch(() => {});
+    return this.#disposePromise;
   }
 
   /** Records the usage the agent reported for its context. */

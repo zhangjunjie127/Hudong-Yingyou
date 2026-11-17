@@ -41,14 +41,14 @@ The workspace keeps the current Interactive Story layout:
 
 - The chat panel keeps its existing placement preference and collapse
   behavior.
-- On desktop, drag the dividers between Chat, Chapters, Story Tree, and the
+- On desktop, drag the dividers between Chat, Screenplay, Story Tree, and the
   canvas with the primary mouse button to adjust their widths. Default widths
   are unchanged; minimum widths keep the panes and canvas usable. Width
   preferences are stored locally, not in project data. Double-click a divider
   to reset it, or focus it and use the left/right arrow keys to adjust it.
   Dragging the Story Tree/canvas divider changes only the Story Tree and canvas:
-  Chapters keeps its width. The divider stops at the Story Tree's minimum width
-  instead of squeezing Chapters. Chapters has its own divider and saved width.
+  Screenplay keeps its width. The divider stops at the Story Tree's minimum width
+  instead of squeezing Screenplay. Screenplay has its own divider and saved width.
 - The main area shows either the **Story** tab, the flow canvas, or the
   Workbench of one Scene, with a breadcrumb (`Story › Case archive`) to
   return. The tab is named for the whole story it shows, not for one Scene.
@@ -149,7 +149,7 @@ Connecting can happen two ways, and both produce the same edges:
 ### Story tree panel
 
 On the canvas, the Story Tree panel stays beside the Agent chat, with the
-**Chapters** and **Story Tree** panes visible side by side. The Chapters pane
+**Screenplay** and **Story Tree** panes visible side by side. The Screenplay pane
 owns chapter, episode, and scene organization. Import a screenplay or novel as
 `.docx` or `.txt`.
 The editor groups recognizable chapter, episode, and numbered
@@ -177,8 +177,8 @@ not generate or update canvas Scenes; review the Story Tree first.
 
 The **Story Tree** pane is a read-only view of the story flow: chapter, episode,
 and scene order, scene metadata, and branch destinations. Pending-generation
-badges appear here, not beside scene names in the Chapters pane. It does not repeat
-the content and structure editors from the Chapters pane. Choose **Analyze
+badges appear here, not beside scene names in the Screenplay pane. It does not repeat
+the content and structure editors from the Screenplay pane. Choose **Analyze
 with AI** to analyze scenes whose screenplay inputs changed; inspect the
 preview and apply it to update only changed scene metadata and routes. The
 analysis keeps screenplay text, chapter, episode, and scene order, and leaves
@@ -202,7 +202,7 @@ new order; manually edited routes remain available for review.
 
 Choose **Generate nodes** to add every missing Scene without a setup preview or
 replacing existing canvas Scenes. Generated nodes contain the Scene title and
-interactive controls, not screenplay prose; screenplay text remains in Chapters
+interactive controls, not screenplay prose; screenplay text remains in the Screenplay pane
 and the Story Tree. The editor automatically recommends Blank, Choice, or Ending
 from the Scene's story-tree content. Node generation does not scan or assign
 Library media. When generating story nodes, if no Main menu
@@ -282,7 +282,7 @@ block the other exits.
 
 ### Writing and exporting a screenplay
 
-In **Chapters**, select a scene to open its screenplay editor. Enter a writing
+In **Screenplay**, select a scene to open its screenplay editor. Enter a writing
 instruction and choose **Draft this scene**, **Continue this scene**, or
 **Revise as requested**. The built-in screenplay writer receives the selected
 scene, its chapter and episode names, nearby scene context, and its current
@@ -477,11 +477,6 @@ always returns to **Play**.
   as other selected buttons to resize it independently. Resizing preserves its
   position; moving or changing its icon does not restart the preview or its
   background video.
-- **Game-wide button sound** in **Media** selects one audio Asset for all
-  placed buttons and the player-owned Game settings and Return controls. It
-  follows the game's UI sound toggle and volume. Choose another Asset to replace
-  it, or remove it to silence button clicks. Audio uploads currently support
-  MP3 and WAV.
 - **Return** is a player control shared by every Scene. It stays hidden on the
   Entry Scene while the game is at its home screen, then appears after the
   player enters another Scene. In the Workbench, switch to **Select** to edit
@@ -492,26 +487,21 @@ always returns to **Play**.
   The default position is opposite the game settings control so both remain
   reachable. Its icon stays proportional inside the configured frame when
   replaced.
+- **Game-wide button sound** in **Media** selects one audio Asset for all
+  placed buttons and the player-owned Game settings and Return controls. It
+  follows the game's UI sound toggle and volume. Choose another Asset to replace
+  it, or remove it to silence button clicks. Audio uploads currently support
+  MP3 and WAV.
 - **Button settings** can replace a charge button's progress image without
   removing its timing or hold behavior. The image replaces the built-in rail,
   and its layer can be moved above or below the button label. Button presets
   keep normal and pressed images proportional within the current button frame
-  when those images are replaced. Button presets can also select a press effect
-  from the built-in effect library and place its
-  attachment point with horizontal and vertical percentages, and choose its
-  color. The effect plays on button press in both the editor preview and the
-  game. Optional X/Y pixel offsets fine-tune its position without changing the
-  button's layout or hit area.
+  when those images are replaced.
 - **Button motion library** adds gentle floating, breathing glow, hover lift,
   success-check and error-shake click feedback, and a click-to-toggle selected
   highlight. Success-check and error-shake are explicit visual reactions on the
   configured button; the Runtime does not infer whether a story choice was
-  correct or incorrect. The **Click effect library** adds ripple, star,
-  electric, glow-ring, confetti, heart, and rune effects alongside the existing
-  particle burst. Click effects share the same color, attachment point, and
-  pixel-offset controls, and remain decorative: they do not change navigation
-  or the button's hit area. Reduced-motion preferences suppress animated
-  feedback.
+  correct or incorrect. Reduced-motion preferences suppress animated feedback.
 - Built-in button presets are grouped by behavior. Rectangle and circle
   variants share one preset and use **Button shape**; click presets share one
   entry with selectable press, idle-hint, bounce, float, glow, hover-lift,
@@ -878,10 +868,9 @@ the exported Player.
 
 "Advance when the video ends" is normally Scene content. The Project Style
 includes a small `playScene()` component that shows the Scene's background
-and emits a given Signal when a single-play video ends. Clicking a single-play
-video cannot skip it. Looping videos, images, and empty backgrounds can be
-clicked to continue; clicks on controls do not trigger the Scene-level action.
-Blank uses it.
+and emits a given Signal when a video ends. Clicking a video cannot skip it.
+Images and empty backgrounds can be clicked to continue; clicks on controls do
+not trigger the Scene-level action. Blank uses it.
 
 Every Scene has one background: a `.backdrop` element
 (`data-media="backdrop"`) whose `data-asset` and `data-type` say what it
@@ -893,12 +882,12 @@ everywhere: a video plays once with sound and stops on its last frame, an
 image stays still. Exits decide when to move on.
 
 For a Scene with one connected story Exit, **Automatically continue when the
-video ends** is an optional Scene setting. When enabled with a single-play
-background video, player input cannot trigger the Exit; the Runtime takes that
-sole Exit when the video ends. It is off by default and does not change other
-Scenes. The setting is unavailable for looping videos, navigation-only Exits,
-or Scenes with multiple connected Exits. Without this setting, existing
-button-driven navigation remains unchanged.
+video ends** is an optional Scene setting. When enabled with a background
+video, player input cannot trigger the Exit; the Runtime takes that sole Exit
+when the video ends. It is off by default and does not change other Scenes.
+The setting is unavailable for navigation-only Exits or Scenes with multiple
+connected Exits. Without this setting, existing button-driven navigation
+remains unchanged.
 
 ### Multi-node Agent changes
 

@@ -60,6 +60,14 @@ export function ChangelogPanel({
       ) : (
         <p className="settings-changelog-empty">
           {t("settings.about.notesUnavailable")}
+          {" "}
+          <a
+            href={`https://github.com/WhiteTowerAI/ohmygame/releases/tag/v${encodeURIComponent(selected.version)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t("settings.about.viewRelease")}
+          </a>
         </p>
       )}
     </section>

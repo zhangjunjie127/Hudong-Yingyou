@@ -61,11 +61,6 @@ it("tests manual drafts without saving and reopens with the saved mode selected"
     httpsProxy: "http://127.0.0.1:7890",
     noProxy: "",
   };
-  const restartApp = vi.fn(async () => {});
-  Object.defineProperty(window, "ohMyGameDesktop", {
-    configurable: true,
-    value: { restartApp },
-  });
   let state = directState;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/test")) {
@@ -122,7 +117,9 @@ it("tests manual drafts without saving and reopens with the saved mode selected"
   expect(button("Test connection").title).toContain("without saving");
 
   await act(async () => button("Save").click());
-  expect(container.textContent).toContain("Saved. Restart to apply.");
+  expect(container.textContent).toContain(
+    "Saved. Restart the local service to apply.",
+  );
   expect(container.textContent).not.toContain("Unsaved changes.");
   expect(container.textContent).not.toContain("api.openai.com reachable");
   expect(button("Save").disabled).toBe(true);
@@ -138,14 +135,13 @@ it("tests manual drafts without saving and reopens with the saved mode selected"
   expect(container.textContent).not.toContain("After restart");
   await enterProxy("http://127.0.0.1:7891");
   expect(container.textContent).toContain("Unsaved changes.");
-  await act(async () => button("Restart now").click());
-  expect(restartApp).toHaveBeenCalledOnce();
+  expect([...container.querySelectorAll("button")].some((item) => item.textContent === "Restart now")).toBe(false);
   expect(
     fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT"),
   ).toHaveLength(1);
 });
 
-it("keeps Automatic selected when detecting a proxy requires a restart", async () => {
+it("keeps Automatic selected while the local service restart is pending", async () => {
   const originalProxy = {
     source: "system" as const,
     httpProxy: "http://127.0.0.1:7890",
@@ -158,35 +154,19 @@ it("keeps Automatic selected when detecting a proxy requires a restart", async (
     active: originalProxy,
     detected: originalProxy,
   };
-  const fetchMock = vi.fn(async (url: string) =>
-    Response.json(
-      url.endsWith("/detect")
-        ? {
-            ...state,
-            detected: {
-              ...originalProxy,
-              httpProxy: "http://127.0.0.1:7891",
-              httpsProxy: "http://127.0.0.1:7891",
-            },
-            requiresRestart: true,
-          }
-        : state,
-    ),
-  );
+  const fetchMock = vi.fn(async () => Response.json({
+    ...state,
+    requiresRestart: true,
+  }));
   vi.stubGlobal("fetch", fetchMock);
   await act(async () => root.render(<NetworkSettingsPanel />));
-  expect(container.textContent).toContain(
-    "Use environment proxy settings first",
-  );
-  await act(async () => {
-    container.querySelector("summary")!.click();
-    button("Detect system proxy").click();
-  });
   expect(
     container.querySelector<HTMLInputElement>('input[value="auto"]')!.checked,
   ).toBe(true);
-  expect(container.textContent).not.toContain("Current connection");
-  expect(container.textContent).not.toContain("After restart");
+  expect(container.textContent).toContain(
+    "Use environment proxy settings first",
+  );
+  expect(button("Detect system proxy")).toBeUndefined();
   expect(container.textContent).toContain(
     "Restart the local service to apply.",
   );

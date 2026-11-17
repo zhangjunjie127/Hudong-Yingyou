@@ -274,16 +274,16 @@ it("projects real edit/write diffs before the turn ends and restores them from d
         : [],
     );
   expect(live).toHaveLength(2);
-  expect(live[0]).toMatchObject({
+  const editResult = live.find((item) => item.tool === "edit");
+  const writeResult = live.find((item) => item.tool === "write");
+  expect(editResult).toMatchObject({
     tool: "edit",
     status: "completed",
     output: "Successfully replaced 2 block(s) in src/render.ts.",
     lineChanges: { added: 3, removed: 2 },
   });
-  expect(live[0]?.fileDiff?.hunks.flat().map((line) => line.text)).toContain(
-    "const color = 'green';",
-  );
-  expect(live[1]).toMatchObject({
+  expect(editResult?.fileDiff?.hunks.flat().map((line) => line.text)).toContain("const color = 'green';");
+  expect(writeResult).toMatchObject({
     tool: "write",
     lineChanges: { added: 2, removed: 0 },
     fileDiff: {
@@ -319,11 +319,13 @@ it("projects real edit/write diffs before the turn ends and restores them from d
   const restored = conversationItems(
     SessionManager.open(sessionManager.getSessionFile()!).getBranch(),
   ).filter((item) => item.type === "dynamicToolCall");
-  expect(
-    restored.map(({ lineChanges, fileDiff }) => ({ lineChanges, fileDiff })),
-  ).toEqual(
-    live.map(({ lineChanges, fileDiff }) => ({ lineChanges, fileDiff })),
-  );
+  for (const tool of ["edit", "write"]) {
+    const liveItem = live.find((item) => item.tool === tool);
+    const savedItem = restored.find((item) => item.tool === tool);
+    expect(savedItem && { lineChanges: savedItem.lineChanges, fileDiff: savedItem.fileDiff }).toEqual(
+      liveItem && { lineChanges: liveItem.lineChanges, fileDiff: liveItem.fileDiff },
+    );
+  }
   const olderEntries = SessionManager.open(
     sessionManager.getSessionFile()!,
   ).getBranch();

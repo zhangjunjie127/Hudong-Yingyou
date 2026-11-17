@@ -10,7 +10,10 @@ import { deleteAssetMetadata, readAssetMetadata, renameAssetMetadata, writeAsset
 import { getWorkspaceMedia, resolveWorkspaceDirectory, resolveWorkspaceEntry, WorkspaceError } from "./workspace.js";
 import type { AssetLibrary } from "./asset-library.js";
 import { isProjectPackageManager } from "./package-manager.js";
-import { validateNodeGraph } from "../shared/playable-graph-validation.js";
+import {
+  removeRetiredPlayableGraphSettings,
+  validateNodeGraph,
+} from "../shared/playable-graph-validation.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import { removePlayableAssetReferences } from "../shared/playable-editor.js";
 import { changeNodeCodebase } from "./playable-codebase.js";
@@ -1069,6 +1072,7 @@ async function readNodeGraphForReferences(workspacePath: string): Promise<NodeGr
     if (cause instanceof SyntaxError) throw new Error("graph.json is not valid JSON.");
     throw cause;
   }
+  value = removeRetiredPlayableGraphSettings(value);
   const validation = validateNodeGraph(value, { mode: "draft" });
   if (!validation.ok) {
     const issue = validation.issues[0]!;

@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlayableProjectSettingsDialog } from "../src/renderer/playable-project-settings-dialog.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 
+vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+});
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 

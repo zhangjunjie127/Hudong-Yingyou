@@ -6,13 +6,18 @@ import { menuPlacement } from "./popover-placement.js";
 import type { ProjectAssetFilters, BrowsableAsset } from "./asset-browser.js";
 import { t } from "./i18n.js";
 
-export function LibraryCollectionFilters({ assets, filters, onChange, defaultIncludeReferences = false }: {
+export function LibraryCollectionFilters({ assets, filters, onChange, currentProject, defaultIncludeReferences = false }: {
   assets: readonly LibraryAsset[];
   filters: LibraryAssetFilters;
   onChange: (filters: LibraryAssetFilters) => void;
+  currentProject?: { id: string; name: string };
   defaultIncludeReferences?: boolean;
 }) {
-  const projects = libraryAssetProjects(assets);
+  const projects: Array<{ id: string; name: string }> = libraryAssetProjects(assets);
+  if (currentProject && !projects.some((project) => project.id === currentProject.id)) {
+    projects.push(currentProject);
+    projects.sort((left, right) => left.name.localeCompare(right.name));
+  }
   const active = (filters.origin ?? "saved") !== "saved" || Boolean(filters.projectId) || (filters.includeReferences ?? false) !== defaultIncludeReferences;
   return <AssetFilterPopover active={active} onReset={() => onChange({ includeReferences: defaultIncludeReferences })}>
     <label>{t("libraryFilters.source")}<select value={filters.origin ?? "saved"} onChange={(event) => onChange({ ...filters, origin: event.target.value as LibraryAssetFilters["origin"] })}>

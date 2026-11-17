@@ -5,6 +5,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectActivitySnapshot, ProjectAgentActivity, ProjectState } from "../src/shared/contracts.js";
 
+vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+});
+
 let activity: ProjectAgentActivity[] = [];
 let names: ProjectActivitySnapshot["names"] = [];
 const listActivity = vi.fn(async (_signal?: AbortSignal): Promise<ProjectActivitySnapshot> => ({ activity, names }));

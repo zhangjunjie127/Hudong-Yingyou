@@ -3691,9 +3691,10 @@ export function createApp(options: AppOptions = {}) {
         const statusCode = cause instanceof AssetLibraryError ? cause.statusCode : 400;
         return reply.code(statusCode).send({ error: cause instanceof Error ? cause.message : String(cause) });
       }
-      await projects.touch(project.id);
       let turn;
       try {
+        await checkpoints.assertUsable(project);
+        await projects.touch(project.id);
         turn = agents.prompt(
           project,
           conversation,

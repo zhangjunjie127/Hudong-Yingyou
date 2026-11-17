@@ -94,7 +94,7 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.history.replaceState(null, "", "#/general");
+  window.history.replaceState(null, "", "#/interactive-story");
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -125,8 +125,8 @@ describe("project return flow", () => {
       expect(window.location.hash).toBe(
         "#/projects/garden/conversations/second/design",
       );
-      await click("Back to General Game");
-      expect(window.location.hash).toBe("#/general");
+      await click("Back to Interactive Story");
+      expect(window.location.hash).toBe("#/interactive-story");
     },
   );
 

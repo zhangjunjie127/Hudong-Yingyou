@@ -8,7 +8,6 @@ import {
 } from "./playable-graph.js";
 import {
   playableBackdropAsset,
-  playableBackdropLoops,
   playableHtmlHasInteractiveContent,
 } from "./playable-backdrop.js";
 import {
@@ -659,7 +658,6 @@ export class NodeRuntime {
     const backdropAsset = playableBackdropAsset(surface.html);
     const automaticallyAdvanceSingleVideo =
       backdropAsset?.type === "video" &&
-      !playableBackdropLoops(surface.html) &&
       !playableHtmlHasInteractiveContent(surface.html);
     const soleStoryExit =
       (node.videoEndAutoAdvance || automaticallyAdvanceSingleVideo) &&
@@ -667,8 +665,7 @@ export class NodeRuntime {
       node.signals.find(
         (signal) => signal.id === outgoingEdges[0]!.source.signal,
       )?.role !== "navigation" &&
-      backdropAsset?.type === "video" &&
-      !playableBackdropLoops(surface.html)
+      backdropAsset?.type === "video"
         ? outgoingEdges[0]!.source.signal
         : undefined;
     let backdropVideoEnded = false;

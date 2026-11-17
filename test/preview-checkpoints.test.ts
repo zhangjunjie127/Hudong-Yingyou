@@ -20,6 +20,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+function nodePreviewCommand(script: string): string {
+  return process.platform === "win32"
+    ? `"${process.execPath}" ${script}`
+    : `'${process.execPath.replaceAll("'", "'\\''")}' ${script}`;
+}
+
 function reply(content: AssistantMessage["content"], toolUse = false) {
   const output = createAssistantMessageEventStream();
   queueMicrotask(() =>
@@ -148,7 +154,7 @@ it.each(["static", "command"] as const)(
         previewPath: "/",
         previewViewport: "fit",
         previewMode,
-        previewCommand: `'${process.execPath.replaceAll("'", "'\\''")}' server.mjs`,
+        previewCommand: nodePreviewCommand("server.mjs"),
       },
     });
     expect(settings.statusCode, settings.body).toBe(200);
@@ -227,7 +233,7 @@ it("lets a preview finish starting while a text-only turn takes snapshots", asyn
       previewPath: "/",
       previewViewport: "fit",
       previewMode: "command",
-      previewCommand: `'${process.execPath.replaceAll("'", "'\\''")}' server.mjs`,
+      previewCommand: nodePreviewCommand("server.mjs"),
     },
   });
   expect(settings.statusCode, settings.body).toBe(200);

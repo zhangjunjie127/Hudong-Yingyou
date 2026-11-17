@@ -17,6 +17,7 @@ import type {
   NodeSource,
 } from "../shared/playable-nodes.js";
 import { annotatePlayableSourceLocations } from "../shared/playable-source-locations.js";
+import { stripRemovedButtonEffectAttributesFromHtml } from "../shared/playable-motion.js";
 
 export type NodeCompilerErrorCode =
   | "invalid-graph"
@@ -120,7 +121,9 @@ async function compileSurface(
 
   try {
     const [html, buildResult] = await Promise.all([
-      readLimitedText(htmlPath, surfaceId),
+      readLimitedText(htmlPath, surfaceId).then(
+        stripRemovedButtonEffectAttributesFromHtml,
+      ),
       bundleSurface(
         workspaceRoot,
         cssPath,

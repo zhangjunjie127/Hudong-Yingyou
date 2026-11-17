@@ -77,7 +77,7 @@ function hold(method: "snapshot" | "undo" | "restore", nth = 1) {
 
 type Step =
   | { write: Record<string, string> }
-  | { run: string }
+  | { remove: string[] }
   | { say: string; delayMs?: number }
   | { fail: number }
   | { hang: true };
@@ -87,13 +87,13 @@ interface ModelRequest {
 }
 
 /**
- * A model that answers each request with the next scripted step: files to
- * write with the `write` tool, a command for the `bash` tool, a final reply,
- * an HTTP error, or no answer at all, which keeps the turn open until it is
- * stopped. It keeps what it was sent.
+ * A model that answers each request with the next scripted file change, final
+ * reply, HTTP error, or no answer at all, which keeps the turn open until it
+ * is stopped. It keeps what it was sent.
  */
 async function scriptedModel(steps: Step[]) {
   let calls = 0;
+  let workspacePath: string | undefined;
   const requests: ModelRequest[] = [];
   const server = createServer(async (request, response) => {
     const body: Buffer[] = [];
@@ -110,17 +110,25 @@ async function scriptedModel(steps: Step[]) {
       );
       return;
     }
+    if ("remove" in step) {
+      if (!workspacePath) throw new Error("Scripted model workspace is not set");
+      // Change the isolated workspace between snapshots without requiring Bash on Windows.
+      await Promise.all(
+        step.remove.map((file) =>
+          rm(path.join(workspacePath!, file), { force: true }),
+        ),
+      );
+    }
     if ("delayMs" in step && step.delayMs)
       await new Promise((resolve) => setTimeout(resolve, step.delayMs));
-    const tools =
-      "say" in step
-        ? []
-        : "write" in step
-          ? Object.entries(step.write).map(([file, content]) => ({
-              name: "write",
-              arguments: { path: file, content },
-            }))
-          : [{ name: "bash", arguments: { command: step.run } }];
+    const tools = "write" in step
+      ? Object.entries(step.write).map(([file, content]) => ({
+          name: "write",
+          arguments: { path: file, content },
+        }))
+      : "remove" in step
+        ? [{ name: "read", arguments: { path: "notes.txt" } }]
+        : [];
     const delta =
       "say" in step
         ? { role: "assistant", content: step.say }
@@ -159,6 +167,9 @@ async function scriptedModel(steps: Step[]) {
   return {
     baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
     requests,
+    setWorkspacePath(value: string) {
+      workspacePath = value;
+    },
   };
 }
 
@@ -168,7 +179,8 @@ async function studio(steps: Step[], type = "web-game") {
     path.join(tmpdir(), "ohmygame-agent-checkpoints-"),
   );
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
-  const { baseUrl, requests } = await scriptedModel(steps);
+  const model = await scriptedModel(steps);
+  const { baseUrl, requests } = model;
   // A model request that fails is not tried again, so a step that fails ends the turn at once.
   await writeFile(
     path.join(directory, "settings.json"),
@@ -244,6 +256,7 @@ async function studio(steps: Step[], type = "web-game") {
       payload: { name: "Checkpoints", type },
     })
   ).json();
+  model.setWorkspacePath(project.workspacePath);
   const converse = async () =>
     (
       await app.inject({
@@ -941,7 +954,7 @@ describe("Agent turn changes", () => {
   it("lists what each turn changed", async () => {
     const { project, send, ended, changes, published } = await studio([
       { write: { "notes.txt": "first", "player.txt": "changed by the Agent" } },
-      { run: "rm old.txt" },
+      { remove: ["old.txt"] },
       { say: "Wrote the notes." },
       { write: { "notes.txt": "second", "extra/added.txt": "added" } },
       { say: "Changed the notes." },
@@ -1193,7 +1206,7 @@ describe("Agent turn changes", () => {
   it("says so when a file can never be put back", async () => {
     const { project, send, file, missing, ended, undo } = await studio([
       { write: { "notes.txt": "first" } },
-      { run: "rm old.txt" },
+      { remove: ["old.txt"] },
       { say: "Wrote the notes." },
     ]);
     await writeFile(
@@ -1484,7 +1497,9 @@ describe("Agent turn changes", () => {
           "art/hero.png": "not really a picture",
         },
       },
-      { run: "rm old.txt long.txt story.txt" },
+      {
+        remove: ["old.txt", "long.txt", "story.txt"],
+      },
       { say: "Changed the notes." },
     ]);
     // Three bytes a character, so the cut after 256 KB falls inside one.

@@ -39,6 +39,7 @@ import type {
 import { playableOriginalText } from "./playable-text-source.js";
 import {
   PLAYABLE_BUTTON_PRESET_STYLE,
+  clearRemovedButtonEffectAttributes,
   mountPlayableMotionElement,
   PLAYABLE_MOTION_ATTRIBUTES,
   PLAYABLE_EDITOR_FEEDBACK_ANIMATION_ID,
@@ -314,17 +315,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       const currentAssetId = backdrop.getAttribute("data-asset");
       const currentType = backdrop.getAttribute("data-type");
       const nextAsset = command.asset;
+      backdrop.removeAttribute("data-loop");
       if (
         nextAsset &&
         currentAssetId === nextAsset.assetId &&
         currentType === nextAsset.type
       ) {
-        if (nextAsset.type === "video") {
-          const video = backdrop.querySelector("video");
-          if (video) video.loop = nextAsset.loop ?? false;
-        }
-        if (nextAsset.loop) backdrop.setAttribute("data-loop", "true");
-        else backdrop.removeAttribute("data-loop");
+        const video = backdrop.querySelector("video");
+        if (video) video.loop = false;
         return;
       }
       const previousVideo = backdrop.querySelector<HTMLVideoElement>("video");
@@ -338,7 +336,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       if (!nextAsset) {
         backdrop.removeAttribute("data-asset");
         backdrop.removeAttribute("data-type");
-        backdrop.removeAttribute("data-loop");
         backdrop.replaceChildren();
         this.#syncMedia();
         return;
@@ -352,8 +349,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       backdrop.dataset.putenggameBackdropUrl = url;
       backdrop.setAttribute("data-asset", nextAsset.assetId);
       backdrop.setAttribute("data-type", nextAsset.type);
-      if (nextAsset.loop) backdrop.setAttribute("data-loop", "true");
-      else backdrop.removeAttribute("data-loop");
       if (nextAsset.type === "image") {
         const image = this.#document.createElement("img");
         image.src = url;
@@ -363,7 +358,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         const video = this.#document.createElement("video");
         video.src = url;
         video.playsInline = true;
-        video.loop = nextAsset.loop ?? false;
+        video.loop = false;
         backdrop.replaceChildren(video);
         void video.play?.().catch(() => {
           video.muted = true;
@@ -473,17 +468,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         });
       this.#updateTimedVisibility();
       this.#picking?.refresh();
-      return;
-    }
-    if (command.command === "backdrop-loop") {
-      for (const host of this.#nodeLayer.querySelectorAll<HTMLElement>(
-        "[data-playable-surface]",
-      )) {
-        const video = host.shadowRoot?.querySelector<HTMLVideoElement>(
-          '[data-media="backdrop"] video',
-        );
-        if (video) video.loop = command.loop;
-      }
       return;
     }
     if (command.command === "continue-without-input") {
@@ -2362,6 +2346,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       else if (command.buttonText) element.append(command.buttonText);
       for (const textNode of textNodes.slice(1)) textNode.remove();
     }
+    clearRemovedButtonEffectAttributes(element);
     for (const [name, value] of Object.entries({
       [PLAYABLE_MOTION_ATTRIBUTES.kind]: command.config?.kind,
       [PLAYABLE_MOTION_ATTRIBUTES.mode]: command.config?.mode,
@@ -2406,24 +2391,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         command.config?.swipeBehavior,
       [PLAYABLE_MOTION_ATTRIBUTES.ringFill]: command.config?.ringFill,
       [PLAYABLE_MOTION_ATTRIBUTES.ringRotation]: command.config?.ringRotation,
-      [PLAYABLE_MOTION_ATTRIBUTES.pressEffect]: command.config?.pressEffect,
-      [PLAYABLE_MOTION_ATTRIBUTES.effectColor]: command.config?.effectColor,
-      [PLAYABLE_MOTION_ATTRIBUTES.effectAnchorX]:
-        command.config?.effectAnchorX === undefined
-          ? undefined
-          : String(command.config.effectAnchorX),
-      [PLAYABLE_MOTION_ATTRIBUTES.effectAnchorY]:
-        command.config?.effectAnchorY === undefined
-          ? undefined
-          : String(command.config.effectAnchorY),
-      [PLAYABLE_MOTION_ATTRIBUTES.effectOffsetX]:
-        command.config?.effectOffsetX === undefined
-          ? undefined
-          : String(command.config.effectOffsetX),
-      [PLAYABLE_MOTION_ATTRIBUTES.effectOffsetY]:
-        command.config?.effectOffsetY === undefined
-          ? undefined
-          : String(command.config.effectOffsetY),
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: command.config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]:
         command.config?.buttonShape,

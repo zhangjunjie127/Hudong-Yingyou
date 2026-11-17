@@ -157,7 +157,7 @@ it("runs the Main menu button preset actions without template click handlers", a
   );
 });
 
-it("updates a selected button's effect color in the live surface without replacing it", async () => {
+it("strips legacy button particle effects without replacing the live surface", async () => {
   Object.defineProperty(window, "origin", {
     configurable: true,
     value: "null",
@@ -174,7 +174,7 @@ it("updates a selected button's effect color in the live surface without replaci
   await host.mountNode(
     {
       id: "start",
-      html: `<main><button id="choice" ${PLAYABLE_SOURCE_ATTRIBUTE}="${source}" ${PLAYABLE_MOTION_ATTRIBUTES.kind}="button-feedback" ${PLAYABLE_MOTION_ATTRIBUTES.mode}="visual" ${PLAYABLE_MOTION_ATTRIBUTES.duration}="0.1" ${PLAYABLE_MOTION_ATTRIBUTES.feedback}="hover-press" ${PLAYABLE_MOTION_ATTRIBUTES.pressEffect}="green-particle-burst" ${PLAYABLE_MOTION_ATTRIBUTES.effectColor}="#00ff00">Continue</button></main>`,
+      html: `<main><button id="choice" ${PLAYABLE_SOURCE_ATTRIBUTE}="${source}" ${PLAYABLE_MOTION_ATTRIBUTES.kind}="button-feedback" ${PLAYABLE_MOTION_ATTRIBUTES.mode}="visual" ${PLAYABLE_MOTION_ATTRIBUTES.duration}="0.1" ${PLAYABLE_MOTION_ATTRIBUTES.feedback}="hover-press" data-putenggame-motion-press-effect="green-particle-burst" data-putenggame-motion-effect-color="#00ff00">Continue</button></main>`,
       css: "",
       javascript: "",
       inputs: [],
@@ -216,8 +216,6 @@ it("updates a selected button's effect color in the live surface without replaci
     mode: "visual",
     duration: 0.1,
     feedback: "hover-press",
-    pressEffect: "green-particle-burst",
-    effectColor: "#fe4120",
   };
   host.updateMotion({
     sequence: 1,
@@ -239,9 +237,8 @@ it("updates a selected button's effect color in the live surface without replaci
     surface,
   );
   expect(surface.shadowRoot!.querySelector("#choice")).toBe(button);
-  expect(
-    button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.effectColor),
-  ).toBe("#fe4120");
+  expect(button.hasAttribute("data-putenggame-motion-press-effect")).toBe(false);
+  expect(button.hasAttribute("data-putenggame-motion-effect-color")).toBe(false);
 });
 
 it("shows the back preset after the backdrop video ends and returns to the prior scene", async () => {

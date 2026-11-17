@@ -15,7 +15,6 @@ export interface NodeGraphValidationIssue {
     | "missing-asset"
     | "invalid-settings-button-asset"
     | "invalid-return-button-asset"
-    | "invalid-button-sound-asset"
     | "missing-file"
     | "file-list-required"
     | "unconnected-signal"
@@ -42,7 +41,8 @@ export function validateNodeGraph(
   value: unknown,
   options: NodeGraphValidationOptions = {},
 ): NodeGraphValidationResult {
-  const [valid, schemaErrors] = Errors(PLAYABLE_GRAPH_SCHEMA, value);
+  const normalizedValue = removeRetiredPlayableGraphSettings(value);
+  const [valid, schemaErrors] = Errors(PLAYABLE_GRAPH_SCHEMA, normalizedValue);
   if (!valid) {
     return {
       ok: false,
@@ -65,7 +65,7 @@ export function validateNodeGraph(
     };
   }
 
-  const graph = value as NodeGraph;
+  const graph = normalizedValue as NodeGraph;
   const issues: NodeGraphValidationIssue[] = [];
   if (options.mode === "export" && !options.availableFiles) {
     issue(
@@ -174,18 +174,6 @@ export function validateNodeGraph(
       );
     }
   }
-  if (graph.buttonSoundAssetId) {
-    const sound = graph.assets[graph.buttonSoundAssetId];
-    if (!sound || sound.type !== "audio") {
-      issue(
-        issues,
-        "invalid-button-sound-asset",
-        "/buttonSoundAssetId",
-        `Button sound Asset "${graph.buttonSoundAssetId}" must reference an audio file in graph.assets.`,
-      );
-    }
-  }
-
   const routedSignals = new Set<string>();
   for (const [edgeIndex, edge] of graph.edges.entries()) {
     const sourceSignals = sources.get(edge.source.nodeId);
@@ -242,6 +230,50 @@ export function validateNodeGraph(
   }
 
   return { ok: issues.length === 0, issues };
+}
+
+/** Drops a setting removed from the graph contract while reading older projects. */
+export function removeRetiredPlayableGraphSettings(value: unknown): unknown {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, "buttonSoundAssetId")
+  )
+    return value;
+  const graph = { ...value } as Record<string, unknown>;
+  const soundAssetId = graph.buttonSoundAssetId;
+  delete graph.buttonSoundAssetId;
+  if (
+    typeof soundAssetId === "string" &&
+    graph.assets !== null &&
+    typeof graph.assets === "object" &&
+    !Array.isArray(graph.assets)
+  ) {
+    const isReferencedByNode =
+      Array.isArray(graph.nodes) &&
+      graph.nodes.some(
+        (node) =>
+          node !== null &&
+          typeof node === "object" &&
+          Array.isArray((node as Record<string, unknown>).assets) &&
+          ((node as Record<string, unknown>).assets as unknown[]).includes(
+            soundAssetId,
+          ),
+      );
+    const isReferencedByPlayerButton = [graph.settingsButton, graph.returnButton].some(
+      (button) =>
+        button !== null &&
+        typeof button === "object" &&
+        (button as Record<string, unknown>).iconAssetId === soundAssetId,
+    );
+    if (!isReferencedByNode && !isReferencedByPlayerButton) {
+      const assets = { ...(graph.assets as Record<string, unknown>) };
+      delete assets[soundAssetId];
+      graph.assets = assets;
+    }
+  }
+  return graph;
 }
 
 function uniqueIndex<T>(

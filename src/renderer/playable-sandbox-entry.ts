@@ -49,29 +49,6 @@ for (const type of ["pointermove", "pointerdown", "click", "keydown", "touchstar
   document.addEventListener(type, reportPlayerActivity, true);
 
 document.addEventListener(
-  "click",
-  (event) => {
-    const current = session;
-    if (!current || current.host.isPicking) return;
-    const interactive = event.composedPath().some((target) => {
-      if (!(target instanceof Element)) return false;
-      const control = target.closest(
-        'button, a[href], [role="button"], input[type="button"], input[type="submit"], [data-signal], [data-putenggame-button-preset], [data-putenggame-motion-mode="interactive"]',
-      );
-      return Boolean(
-        control && !control.matches(":disabled, [aria-disabled='true']"),
-      );
-    });
-    if (!interactive) return;
-    post({
-      kind: "putenggame:playable:button-activated",
-      instanceId: current.instanceId,
-    });
-  },
-  true,
-);
-
-document.addEventListener(
   "keydown",
   (event) => {
     const current = session;

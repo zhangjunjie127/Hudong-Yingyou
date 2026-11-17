@@ -11,6 +11,10 @@ import type {
 } from "../src/shared/playable-player-protocol.js";
 import type { LibraryAsset } from "../src/renderer/library-assets.js";
 
+vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+});
+
 function LanguageProvider({ children }: { children: ReactNode }) {
   return children;
 }
@@ -131,7 +135,6 @@ it("localizes motion controls in Chinese while keeping English source labels", (
   expect(translateText("Add reference video/image", "zh-CN")).toBe(
     "添加参考视频/图片",
   );
-  expect(translateText("Loop", "zh-CN")).toBe("循环播放");
   expect(translateText("Tools", "zh-CN")).toBe("工具");
   expect(translateText("Adjustments", "zh-CN")).toBe("调整");
   expect(translateText("Tools", "en")).toBe("Tools");
@@ -213,7 +216,6 @@ it("opens button appearance assets in Custom and chooses useful default categori
   expect(defaultPickerCategory("motion-base")).toBe("custom");
   expect(defaultPickerCategory("button-pressed")).toBe("custom");
   expect(defaultPickerCategory("motion-ring")).toBe("custom");
-  expect(defaultPickerCategory("button-sound")).toBe("audio");
   expect(defaultPickerCategory("backdrop")).toBe("video");
   expect(defaultPickerCategory("chat")).toBe("image");
 });
@@ -339,15 +341,12 @@ it("falls back to a single-video input and keeps general media targets in the Li
   expect(container.querySelector(".story-video-picker")).not.toBeNull();
 });
 
-it("opens a direct local file picker for button images, icons, and sound", async () => {
+it("opens a direct local file picker for button images and icons", async () => {
   loadLibraryAssets.mockResolvedValue([]);
 
   const targets = [
     ["button", ".png,.jpg,.jpeg,.webp"],
     ["button-pressed", ".png,.jpg,.jpeg,.webp"],
-    ["settings-button", ".png,.jpg,.jpeg,.webp"],
-    ["return-button", ".png,.jpg,.jpeg,.webp"],
-    ["button-sound", ".mp3,.wav"],
   ] as const;
 
   function Probe() {
@@ -406,51 +405,6 @@ it("opens a direct local file picker for button images, icons, and sound", async
     expect(loadLibraryAssets).not.toHaveBeenCalled();
     expect(container.querySelector(".story-video-picker")).toBeNull();
   }
-});
-
-it("selects a local audio file for the game-wide button sound", async () => {
-  const file = new File(["sound"], "click.wav", { type: "audio/wav" });
-  const onAsset = vi.fn();
-
-  function Probe() {
-    const chooser = useMediaChooser(onAsset, vi.fn());
-    return (
-      <>
-        <button type="button" onClick={() => chooser.choose("button-sound")}>
-          Choose button sound
-        </button>
-        {chooser.fileInputs}
-        {chooser.elements}
-      </>
-    );
-  }
-
-  await act(async () => root.render(<Probe />));
-  await act(async () => container.querySelector("button")?.click());
-  const input = container.querySelector<HTMLInputElement>(
-    'input[data-media-target="direct"]',
-  );
-  expect(input?.accept).toBe(".mp3,.wav");
-  expect(input?.multiple).toBe(false);
-  expect(loadLibraryAssets).not.toHaveBeenCalled();
-
-  Object.defineProperty(input, "files", {
-    configurable: true,
-    value: [file],
-  });
-  await act(async () => {
-    input?.dispatchEvent(new Event("change", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-
-  expect(uploadLibraryAsset).toHaveBeenCalledWith(file, "audio/wav", 1);
-  expect(onAsset).toHaveBeenCalledWith(
-    expect.objectContaining({
-      type: "audio",
-      source: { kind: "library", assetId: "click.wav" },
-    }),
-    "button-sound",
-  );
 });
 
 const definition: NodePlayerDefinition = {
@@ -1187,154 +1141,6 @@ it("does not duplicate settings button controls in the preview toolbar", async (
   ).toBeNull();
 });
 
-it("uses the shared proportional scale control for the return button", async () => {
-  const onPreviewFunctionButtonSize = vi.fn();
-  const onCommitFunctionButtonSize = vi.fn(async () => true);
-  await act(async () =>
-    root.render(
-      <PreviewToolbar
-        tool="select"
-        disabled={false}
-        strokes={0}
-        redoStrokes={0}
-        picks={0}
-        motionSignals={[]}
-        functionButtonScaleSelection={{
-          kind: "return",
-          key: "return-button",
-          label: t("playableWorkbench.returnButton"),
-          size: 42,
-        }}
-        onPreviewFunctionButtonSize={onPreviewFunctionButtonSize}
-        onCommitFunctionButtonSize={onCommitFunctionButtonSize}
-        mediaState={{ currentTime: 0, duration: 0, paused: true }}
-        onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
-        onInteractionTiming={vi.fn()}
-        onApplyMotion={vi.fn(async () => {})}
-        onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onRedoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
-      />,
-    ),
-  );
-
-  expect(
-    container.querySelector(
-      `button[aria-label="${t("playableWorkbench.chooseReturnButtonIcon")}"]`,
-    ),
-  ).toBeNull();
-  expect(
-    container.querySelector(
-      `button[aria-label="${t("playableWorkbench.confirmReturnButtonIcon")}"]`,
-    ),
-  ).toBeNull();
-  const slider = container.querySelector<HTMLInputElement>(
-    `input[type="range"][aria-label="${t("playableWorkbench.elementScale")}"]`,
-  )!;
-  expect(slider.min).toBe("-100");
-  expect(slider.max).toBe("100");
-  expect(slider.value).toBe("0");
-  expect(
-    container.querySelector<HTMLInputElement>(
-      `input[type="number"][aria-label="${t("playableWorkbench.returnButtonSize")}"]`,
-    ),
-  ).toBeNull();
-  await act(async () => {
-    Object.defineProperty(slider, "value", {
-      configurable: true,
-      get: () => "37",
-    });
-    slider.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  expect(onPreviewFunctionButtonSize).toHaveBeenCalledWith("return", 74);
-  await act(async () => {
-    slider.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-  });
-  expect(onCommitFunctionButtonSize).toHaveBeenCalledWith("return", 74);
-
-  const scaleInput = container.querySelector<HTMLInputElement>(
-    `input[type="number"][aria-label="${t("playableWorkbench.elementScale")}"]`,
-  )!;
-  onPreviewFunctionButtonSize.mockClear();
-  onCommitFunctionButtonSize.mockClear();
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )!.set!.call(scaleInput, "220");
-    scaleInput.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(onPreviewFunctionButtonSize).toHaveBeenCalledWith("return", 92);
-  await act(async () => {
-    scaleInput.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-  });
-  expect(onCommitFunctionButtonSize).toHaveBeenCalledWith("return", 92);
-
-  expect(
-    container.querySelector(".playable-preview-element-scale-stepper"),
-  ).toBeNull();
-});
-
-it("uses the same proportional scale control for the settings button", async () => {
-  const onPreviewFunctionButtonSize = vi.fn();
-  const onCommitFunctionButtonSize = vi.fn(async () => true);
-  await act(async () =>
-    root.render(
-      <PreviewToolbar
-        tool="select"
-        disabled={false}
-        strokes={0}
-        redoStrokes={0}
-        picks={0}
-        motionSignals={[]}
-        functionButtonScaleSelection={{
-          kind: "settings",
-          key: "settings-button",
-          label: t("playableWorkbench.settingsButton"),
-          size: 42,
-        }}
-        onPreviewFunctionButtonSize={onPreviewFunctionButtonSize}
-        onCommitFunctionButtonSize={onCommitFunctionButtonSize}
-        mediaState={{ currentTime: 0, duration: 0, paused: true }}
-        onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
-        onInteractionTiming={vi.fn()}
-        onApplyMotion={vi.fn(async () => {})}
-        onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onRedoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
-      />,
-    ),
-  );
-
-  const slider = container.querySelector<HTMLInputElement>(
-    `input[type="range"][aria-label="${t("playableWorkbench.elementScale")}"]`,
-  )!;
-  expect(slider.value).toBe("0");
-  expect(
-    container.querySelector(
-      ".playable-preview-selected-element-name",
-    )?.textContent,
-  ).toBe(t("playableWorkbench.settingsButton"));
-  await act(async () => {
-    Object.defineProperty(slider, "value", {
-      configurable: true,
-      get: () => "25",
-    });
-    slider.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  expect(onPreviewFunctionButtonSize).toHaveBeenCalledWith("settings", 63);
-  await act(async () => {
-    slider.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-  });
-  expect(onCommitFunctionButtonSize).toHaveBeenCalledWith("settings", 63);
-});
-
 it("groups selected text style controls in a separate settings panel", async () => {
   const onAddFontDirectory = vi.fn(async () => {});
   await act(async () =>
@@ -1721,16 +1527,9 @@ it("offers motion presets and applies the chosen interaction mode", async () => 
   );
 });
 
-it("keeps scene settings and button presets visible outside the Select tool", async () => {
+it("keeps global font controls while removing node return and settings controls", async () => {
   const onScanSystemFonts = vi.fn(async () => {});
   const onAddFontDirectory = vi.fn(async () => {});
-  const onChooseSettingsButtonIcon = vi.fn();
-  const onConfirmSettingsButtonIcon = vi.fn();
-  const onChooseReturnButtonIcon = vi.fn();
-  const onConfirmReturnButtonIcon = vi.fn();
-  const onChooseButtonSound = vi.fn();
-  const onRemoveButtonSound = vi.fn();
-  const onBackdropLoopChange = vi.fn();
   const onNoInputModeChange = vi.fn();
   await act(async () =>
     root.render(
@@ -1752,17 +1551,6 @@ it("keeps scene settings and button presets visible outside the Select tool", as
             onChangeGlobalFontFamily={vi.fn()}
             onScanSystemFonts={onScanSystemFonts}
             onAddFontDirectory={onAddFontDirectory}
-            onChooseSettingsButtonIcon={onChooseSettingsButtonIcon}
-            settingsButtonIconPending
-            settingsButtonIconApplying={false}
-            onConfirmSettingsButtonIcon={onConfirmSettingsButtonIcon}
-            returnButtonIconPending
-            returnButtonIconApplying={false}
-            onChooseReturnButtonIcon={onChooseReturnButtonIcon}
-            onConfirmReturnButtonIcon={onConfirmReturnButtonIcon}
-            buttonSoundSelected
-            onChooseButtonSound={onChooseButtonSound}
-            onRemoveButtonSound={onRemoveButtonSound}
           />
         }
         onDeleteSelected={vi.fn()}
@@ -1779,12 +1567,9 @@ it("keeps scene settings and button presets visible outside the Select tool", as
             uploading={false}
             canSetBackdrop
             canRemoveBackdrop
-            canSetBackdropLoop
-            backdropLoop={false}
             noInputMode={undefined}
             onChoose={vi.fn()}
             onRemoveBackdrop={vi.fn()}
-            onBackdropLoopChange={onBackdropLoopChange}
             onNoInputModeChange={onNoInputModeChange}
           />
         }
@@ -1839,58 +1624,11 @@ it("keeps scene settings and button presets visible outside the Select tool", as
   expect(sceneSettings?.open).toBe(false);
   await act(async () => sceneSettings?.querySelector("summary")?.click());
   expect(sceneSettings?.open).toBe(true);
-  const chooseSettingsButtonIcon = [
-    ...container.querySelectorAll<HTMLButtonElement>(".playable-preview-game-function-settings button"),
-  ].find((button) => button.textContent?.includes("选择设置按钮图标"));
-  expect(chooseSettingsButtonIcon).toBeDefined();
-  const confirmSettingsButtonIcon = container.querySelector<HTMLButtonElement>(
-    `.playable-preview-game-function-settings button[aria-label="${t(
-      "playableWorkbench.confirmSettingsButtonIcon",
-    )}"]`,
+  const gameFunctionSettings = container.querySelector(
+    ".playable-preview-game-function-settings",
   );
-  expect(confirmSettingsButtonIcon).toBeDefined();
-  expect(chooseSettingsButtonIcon?.parentElement).toBe(
-    confirmSettingsButtonIcon?.parentElement,
-  );
-  expect(confirmSettingsButtonIcon?.textContent).toBe("确认应用");
-  expect(confirmSettingsButtonIcon?.getAttribute("title")).toBe(
-    "确认应用",
-  );
-  await act(async () => chooseSettingsButtonIcon?.click());
-  expect(onChooseSettingsButtonIcon).toHaveBeenCalledOnce();
-  await act(async () => confirmSettingsButtonIcon?.click());
-  expect(onConfirmSettingsButtonIcon).toHaveBeenCalledOnce();
-  const chooseReturnButtonIcon = [
-    ...container.querySelectorAll<HTMLButtonElement>(".playable-preview-game-function-settings button"),
-  ].find((button) => button.textContent?.includes("选择返回按钮图标"));
-  expect(chooseReturnButtonIcon).toBeDefined();
-  const returnButtonActions = chooseReturnButtonIcon?.parentElement;
-  const confirmReturnButtonIcon =
-    returnButtonActions?.querySelector<HTMLButtonElement>(
-      ".playable-preview-media-button-confirm",
-    );
-  expect(confirmReturnButtonIcon).toBeDefined();
-  expect(confirmReturnButtonIcon?.textContent).toBe("确认应用");
-  expect(returnButtonActions?.children).toHaveLength(2);
-  await act(async () => chooseReturnButtonIcon?.click());
-  expect(onChooseReturnButtonIcon).toHaveBeenCalledOnce();
-  await act(async () => confirmReturnButtonIcon?.click());
-  expect(onConfirmReturnButtonIcon).toHaveBeenCalledOnce();
-  const replaceButtonSound = [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      ".playable-preview-game-function-settings button",
-    ),
-  ].find((button) => button.textContent?.includes("更换全局按键音效"));
-  expect(replaceButtonSound).toBeDefined();
-  await act(async () => replaceButtonSound?.click());
-  expect(onChooseButtonSound).toHaveBeenCalledOnce();
-  const removeButtonSound = [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      ".playable-preview-game-function-settings button",
-    ),
-  ].find((button) => button.textContent?.includes("移除全局按键音效"));
-  await act(async () => removeButtonSound?.click());
-  expect(onRemoveButtonSound).toHaveBeenCalledOnce();
+  expect(gameFunctionSettings?.textContent).not.toContain("游戏设置按钮");
+  expect(gameFunctionSettings?.textContent).not.toContain("返回按钮");
   expect(
     [...container.querySelectorAll(".playable-preview-secondary-text")].map(
       (item) => item.textContent,
@@ -1898,9 +1636,8 @@ it("keeps scene settings and button presets visible outside the Select tool", as
   ).toEqual(["（背景视频）", "（秒）"]);
   expect(container.querySelector('[aria-label="互动方式"]')?.textContent).toContain("无需操作播放");
   expect(container.querySelector('[aria-label="互动方式"]')?.textContent).toContain("等待操作播放");
-  expect(
-    container.querySelector('[aria-label="背景视频播放"]'),
-  ).not.toBeNull();
+  expect(container.textContent).not.toContain("全局按键音效");
+  expect(container.querySelector('[aria-label="背景视频播放"]')).toBeNull();
   expect(container.querySelector('.playable-video-end-auto-advance')).toBeNull();
   expect(container.querySelector('.playable-scene-advance-advanced')).toBeNull();
   expect(container.querySelector(".playable-preview-motion-library")?.getAttribute("aria-label")).toBe("游戏功能设置");
@@ -1911,12 +1648,6 @@ it("keeps scene settings and button presets visible outside the Select tool", as
   expect(container.querySelector(".playable-preview-shortcut-hint")).toBeNull();
   expect(container.textContent).not.toContain("添加参考视频/图片");
   expect(container.textContent).not.toContain("画中画");
-  const playbackGroups = [
-    ...container.querySelectorAll<HTMLElement>(
-      ".playable-preview-media-playback",
-    ),
-  ];
-  expect(playbackGroups).toHaveLength(1);
   const mediaPopover = container.querySelector(
     ".playable-preview-popover.is-media",
   );
@@ -1934,9 +1665,6 @@ it("keeps scene settings and button presets visible outside the Select tool", as
         )?.textContent,
     ),
   ).toEqual(["背景视频"]);
-  const gameFunctionSettings = container.querySelector(
-    ".playable-preview-game-function-settings",
-  );
   const buttonSettings = container.querySelector(
     ".playable-preview-motion-library",
   );
@@ -1950,34 +1678,9 @@ it("keeps scene settings and button presets visible outside the Select tool", as
   expect(removeBackgroundButton?.parentElement).toBe(mediaGroups[0]);
   const backgroundVideoButton =
     mediaGroups[0].querySelector<HTMLButtonElement>("button");
-  const backgroundPlaybackHeading = backgroundVideoButton?.nextElementSibling;
-  expect(backgroundPlaybackHeading?.textContent).toContain("背景视频播放");
-  expect(
-    backgroundPlaybackHeading?.nextElementSibling?.classList.contains(
-      "playable-preview-media-playback",
-    ),
-  ).toBe(true);
-  expect(
-    backgroundPlaybackHeading?.nextElementSibling?.nextElementSibling
-      ?.textContent,
-  ).toBe("互动方式");
-  expect(gameFunctionSettings?.textContent).toContain("游戏设置按钮");
-  expect(gameFunctionSettings?.textContent).toContain("返回按钮");
-  expect(gameFunctionSettings?.textContent).toContain("全局按键音效");
-  expect(
-    playbackGroups[0].querySelectorAll('input[type="radio"]'),
-  ).toHaveLength(2);
-  expect(
-    playbackGroups[0].querySelector<HTMLInputElement>(
-      'input[type="radio"]:checked',
-    )?.parentElement?.textContent,
-  ).toContain("单次播放");
-  await act(async () =>
-    playbackGroups[0]
-      .querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]
-      .click(),
+  expect(backgroundVideoButton?.nextElementSibling?.textContent).toBe(
+    "互动方式",
   );
-  expect(onBackdropLoopChange).toHaveBeenCalledWith(true);
   const noInputOptions = [
     ...container.querySelectorAll<HTMLInputElement>(
       ".playable-no-input-options input[type=radio]",
@@ -1989,7 +1692,7 @@ it("keeps scene settings and button presets visible outside the Select tool", as
   expect(onNoInputModeChange).toHaveBeenCalledWith("wait");
 });
 
-it("keeps background playback controls visible when no background video is set", async () => {
+it("keeps scene interaction settings visible without a background video", async () => {
   await act(async () =>
     root.render(
       <MediaMenu
@@ -1997,30 +1700,16 @@ it("keeps background playback controls visible when no background video is set",
         uploading={false}
         canSetBackdrop
         canRemoveBackdrop={false}
-        canSetBackdropLoop={false}
-        backdropLoop={false}
         noInputMode="continue"
         onChoose={vi.fn()}
         onRemoveBackdrop={vi.fn()}
-        onBackdropLoopChange={vi.fn()}
         onNoInputModeChange={vi.fn()}
       />,
     ),
   );
 
-  const backgroundPlayback = container.querySelector<HTMLElement>(
-    '[aria-label="背景视频播放"]',
-  );
-  expect(backgroundPlayback).not.toBeNull();
-  expect(backgroundPlayback?.classList.contains("is-unavailable")).toBe(true);
-  expect(
-    [...(backgroundPlayback?.querySelectorAll<HTMLInputElement>(
-      'input[type="radio"]',
-    ) ?? [])].every((input) => input.disabled),
-  ).toBe(true);
-  expect(
-    backgroundPlayback?.querySelector('input[type="radio"]:checked'),
-  ).toBeNull();
+  expect(container.querySelector('[aria-label="背景视频播放"]')).toBeNull();
+  expect(container.querySelector('[aria-label="互动方式"]')).not.toBeNull();
   expect(
     container.querySelector(".playable-no-input-hint")?.classList.contains(
       "is-placeholder",
@@ -2238,11 +1927,7 @@ it("stages a button feedback preset until it is applied to the selection", async
       'select[aria-label="按钮动效库"] option[value^="idle-"], select[aria-label="按钮动效库"] option[value="hover-lift"], select[aria-label="按钮动效库"] option[value="success-check"], select[aria-label="按钮动效库"] option[value="error-shake"], select[aria-label="按钮动效库"] option[value="selected-toggle"]',
     ),
   ).toHaveLength(7);
-  expect(
-    container.querySelectorAll(
-      'select[aria-label="点击特效库"] option[value]',
-    ),
-  ).toHaveLength(10);
+  expect(container.querySelector('select[aria-label="点击特效库"]')).toBeNull();
   const apply = container.querySelector<HTMLButtonElement>(
     ".playable-preview-motion-apply-button",
   )!;
@@ -2437,7 +2122,7 @@ it("passes the edited progress image placement to its replacement picker", async
 });
 
 it("edits a selected button's label without overriding its preset shape", async () => {
-  const onApplyMotion = vi.fn(async () => {});
+  const onApplyMotion = vi.fn(async (..._args: unknown[]) => {});
   const onAddFontDirectory = vi.fn(async () => {});
   const onEditButtonLabel = vi.fn(async () => true);
   const onWriteButtonSignal = vi.fn(async () => true);
@@ -2455,6 +2140,12 @@ it("edits a selected button's label without overriding its preset shape", async 
       duration: 0.1,
       buttonShape: "circle" as const,
       feedback: "hover-press" as const,
+      pressEffect: "green-particle-burst" as const,
+      effectColor: "#00ff00",
+      effectAnchorX: 25,
+      effectAnchorY: 75,
+      effectOffsetX: 4,
+      effectOffsetY: -6,
     },
     box: { x: 0, y: 0, width: 120, height: 48 },
   };
@@ -2488,6 +2179,8 @@ it("edits a selected button's label without overriding its preset shape", async 
   );
 
   expect(container.querySelector('[aria-label="按键形状"]')).toBeNull();
+  expect(container.querySelector('[aria-label="点击特效库"]')).toBeNull();
+  expect(container.querySelector('[aria-label="特效颜色"]')).toBeNull();
   expect(container.textContent).toContain("更换按键样式与动效");
   expect(container.textContent).not.toContain("移除动效");
   expect(container.textContent).not.toContain("删除按键");
@@ -2538,22 +2231,6 @@ it("edits a selected button's label without overriding its preset shape", async 
     route.dispatchEvent(new Event("change", { bubbles: true }));
   });
   expect(onWriteButtonSignal).not.toHaveBeenCalled();
-  const pressEffect = container.querySelector<HTMLSelectElement>(
-    'select[aria-label="点击特效库"]',
-  )!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
-      .set!.call(pressEffect, "green-particle-burst");
-    pressEffect.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  const effectColor = container.querySelector<HTMLInputElement>(
-    'input[type="color"][aria-label="特效颜色"]',
-  )!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
-      .set!.call(effectColor, "#fe4120");
-    effectColor.dispatchEvent(new Event("change", { bubbles: true }));
-  });
   const applyButton = container.querySelector<HTMLButtonElement>(
     ".playable-preview-motion-apply-button",
   )!;
@@ -2565,12 +2242,19 @@ it("edits a selected button's label without overriding its preset shape", async 
     expect.objectContaining({
       kind: "button-feedback",
       buttonShape: "circle",
-      pressEffect: "green-particle-burst",
-      effectColor: "#fe4120",
     }),
     true,
     "Start",
   );
+  for (const field of [
+    "pressEffect",
+    "effectColor",
+    "effectAnchorX",
+    "effectAnchorY",
+    "effectOffsetX",
+    "effectOffsetY",
+  ])
+    expect(onApplyMotion.mock.calls[0]![0]).not.toHaveProperty(field);
 
   onEditButtonLabel.mockClear();
   onApplyMotion.mockClear();
@@ -3771,7 +3455,7 @@ it("keeps the selected element's proportional scale visible and commits it", asy
   expect(onPreviewElementScale).toHaveBeenCalledWith(pick, 0.53);
 });
 
-it("adds a button with a library press effect at the configured attachment point", async () => {
+it("adds a button without click effect preset controls", async () => {
   const onAddButtonPreset = vi.fn(async () => {});
   await act(async () =>
     root.render(
@@ -3804,65 +3488,8 @@ it("adds a button with a library press effect at the configured attachment point
     preset.dispatchEvent(new Event("change", { bubbles: true }));
   });
   expect(container.querySelector('[aria-label="按键形状"]')).toBeNull();
-  const effect = container.querySelector<HTMLSelectElement>(
-    'select[aria-label="点击特效库"]',
-  )!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
-      .set!.call(effect, "green-particle-burst");
-    effect.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  const color = container.querySelector<HTMLInputElement>(
-    'input[type="color"][aria-label="特效颜色"]',
-  )!;
-  expect(color.value).toBe("#a2ff32");
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
-      .set!.call(effect, "electric-spark");
-    effect.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(color.value).toBe("#53b8ff");
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
-      .set!.call(effect, "green-particle-burst");
-    effect.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-
-  const setAnchor = async (label: string, value: string) => {
-    const input = container.querySelector<HTMLInputElement>(
-      `input[type="range"][aria-label="${label}"]`,
-    )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
-        .set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  await setAnchor("挂点 X (%)", "24");
-  await setAnchor("挂点 Y (%)", "73");
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
-      .set!.call(color, "#3478f6");
-    color.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(color.value).toBe("#3478f6");
-  expect(
-    container.querySelector<HTMLInputElement>(
-      'input[aria-label="挂点 X (%)"]',
-    )?.value,
-  ).toBe("24");
-  const setOffset = async (label: string, value: string) => {
-    const input = container.querySelector<HTMLInputElement>(
-      `input[type="number"][aria-label="${label}"]`,
-    )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
-        .set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  await setOffset("偏移 X (px)", "12");
-  await setOffset("偏移 Y (px)", "-8");
+  expect(container.querySelector('[aria-label="点击特效库"]')).toBeNull();
+  expect(container.querySelector('[aria-label="特效颜色"]')).toBeNull();
 
   await act(async () =>
     [...container.querySelectorAll<HTMLButtonElement>("button")]
@@ -3870,14 +3497,7 @@ it("adds a button with a library press effect at the configured attachment point
       ?.click(),
   );
   expect(onAddButtonPreset).toHaveBeenCalledWith(
-    expect.objectContaining({
-      pressEffect: "green-particle-burst",
-      effectColor: "#3478f6",
-      effectAnchorX: 24,
-      effectAnchorY: 73,
-      effectOffsetX: 12,
-      effectOffsetY: -8,
-    }),
+    expect.not.objectContaining({ pressEffect: expect.any(String) }),
     undefined,
     false,
     undefined,

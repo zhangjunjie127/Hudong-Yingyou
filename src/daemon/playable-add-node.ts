@@ -38,6 +38,7 @@ import {
   playableNoInputMode,
   setPlayableNoInputMode,
   motionAttributes,
+  stripRemovedButtonEffectAttributesFromTag,
   type PlayableMotionConfig,
 } from "../shared/playable-motion.js";
 import {
@@ -1868,6 +1869,7 @@ function updateManagedStoryButton(
   const button = findManagedStoryButtonBounds(html, signalId);
   if (!button) return undefined;
   let openingTag = html.slice(button.start, button.openEnd);
+  openingTag = stripRemovedButtonEffectAttributesFromTag(openingTag);
   const operationAttributes = [
     PLAYABLE_MOTION_ATTRIBUTES.kind,
     PLAYABLE_MOTION_ATTRIBUTES.mode,

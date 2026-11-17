@@ -12,7 +12,6 @@ import {
   ArrowLeft,
   ArrowUp,
   Brush,
-  Check,
   Film,
   FolderOpen,
   Image,
@@ -126,20 +125,11 @@ import {
   type PlayableAffectionConfig,
 } from "../shared/playable-affection.js";
 import {
-  PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR,
-  PLAYABLE_BUTTON_PRESS_EFFECTS,
-  type PlayableButtonPressEffect,
   type PlayableMotionConfig,
   type PlayableMotionKind,
 } from "../shared/playable-motion.js";
 import { interactionTimingEditsAreUnchanged } from "../shared/playable-move.js";
 import { parsePlayableSourceLocation } from "../shared/playable-text-edit.js";
-import { PLAYABLE_RETURN_BUTTON_SIZE } from "../shared/playable-return-button.js";
-import {
-  MAX_PLAYABLE_FUNCTION_BUTTON_SIZE,
-  MIN_PLAYABLE_FUNCTION_BUTTON_SIZE,
-  PLAYABLE_FUNCTION_BUTTON_SIZE,
-} from "../shared/playable-function-button.js";
 import { readLanguage, t, translateText } from "./i18n.js";
 
 const ASSET_UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm";
@@ -159,6 +149,7 @@ const TOAST_LIMIT = 3;
 const TOAST_MS = 3500;
 const TOAST_LONG_MS = 6000;
 const PICK_LIMIT = 8;
+const NODE_PREVIEW_PAUSE_MENU_ITEMS = ["continue", "story-map", "exit"] as const;
 const FALLBACK_SYSTEM_FONTS = [
   "Microsoft YaHei",
   "SimSun",
@@ -261,22 +252,11 @@ export function PlayableNodeWorkbench({
   onWriteDelete,
   onWriteAffection,
   onAddAsset,
-  onSetSettingsButtonIcon,
-  onWriteSettingsButtonPosition,
-  onWriteSettingsButtonSize,
-  onSetReturnButtonIcon,
-  onWriteReturnButtonPosition,
-  onWriteReturnButtonSize,
-  onSetButtonSound,
-  onRemoveButtonSound,
   onWriteGlobalFontFamily,
   onSetBackdrop,
   onRemoveBackdrop,
-  onWriteBackdropLoop,
   onWriteNoInputMode,
   backdrop,
-  backdropType,
-  backdropLoop,
   noInputMode,
   onPlayFromHere,
   onChatContextChange,
@@ -368,18 +348,6 @@ export function PlayableNodeWorkbench({
   onWriteAffection: (config: PlayableAffectionConfig) => Promise<void>;
   /** Declares an asset on the Scene and resolves with its ID once saved. */
   onAddAsset: (asset: PlayableAssetRequest) => Promise<string>;
-  onSetSettingsButtonIcon: (
-    asset: PlayableAssetRequest,
-  ) => Promise<string | undefined>;
-  onWriteSettingsButtonPosition: (position: { x: number; y: number }) => Promise<boolean>;
-  onWriteSettingsButtonSize: (size: number) => Promise<boolean>;
-  onSetReturnButtonIcon: (
-    asset: PlayableAssetRequest,
-  ) => Promise<string | undefined>;
-  onWriteReturnButtonPosition: (position: { x: number; y: number }) => Promise<boolean>;
-  onWriteReturnButtonSize: (size: number) => Promise<boolean>;
-  onSetButtonSound: (asset: PlayableAssetRequest) => Promise<void>;
-  onRemoveButtonSound: () => Promise<void>;
   onWriteGlobalFontFamily: (fontFamily: string) => Promise<void>;
   /**
    * Shows the asset as the Scene's background, as a step the editor's Undo
@@ -391,15 +359,11 @@ export function PlayableNodeWorkbench({
    * takes back; resolves false when there is no background to clear.
    */
   onRemoveBackdrop?: () => Promise<boolean>;
-  /** Persists this Node's background-video loop preference. */
-  onWriteBackdropLoop: (loop: boolean) => Promise<boolean>;
   onWriteNoInputMode: (
     mode: PlayableNoInputMode | undefined,
   ) => Promise<boolean>;
   /** Whether the Scene's background shows anything yet; unset when the editor cannot set it. */
   backdrop?: "missing" | "set";
-  backdropType?: "image" | "video";
-  backdropLoop: boolean;
   noInputMode: PlayableNoInputMode | undefined;
   /** Opens a Playtest that starts at this Scene. */
   onPlayFromHere?: (start: PlaytestStart) => void;
@@ -502,32 +466,6 @@ export function PlayableNodeWorkbench({
     { message: string; at: string }[]
   >([]);
   const [tool, setTool] = useState<PreviewTool>("play");
-  const [settingsButtonSelected, setSettingsButtonSelected] = useState(false);
-  const [returnButtonSelected, setReturnButtonSelected] = useState(false);
-  const [settingsButtonSizePreview, setSettingsButtonSizePreview] =
-    useState<number>();
-  const [pendingSettingsButtonIcon, setPendingSettingsButtonIcon] = useState<{
-    asset: PlayableAssetRequest;
-    blob: Blob;
-    committed: boolean;
-    synced?: boolean;
-    assetId?: string;
-  }>();
-  const [settingsButtonIconApplying, setSettingsButtonIconApplying] =
-    useState(false);
-  const settingsButtonIconRequest = useRef(0);
-  const [pendingReturnButtonIcon, setPendingReturnButtonIcon] = useState<{
-    asset: PlayableAssetRequest;
-    blob: Blob;
-    committed: boolean;
-    synced?: boolean;
-    assetId?: string;
-  }>();
-  const [returnButtonIconApplying, setReturnButtonIconApplying] =
-    useState(false);
-  const returnButtonIconRequest = useRef(0);
-  const [returnButtonSizePreview, setReturnButtonSizePreview] =
-    useState<number>();
   const moveWriteQueue = useRef(Promise.resolve());
   const [textSelection, setTextSelection] = useState<PlayableTextSelection>();
   const [interactionSelections, setInteractionSelections] = useState<
@@ -593,16 +531,6 @@ export function PlayableNodeWorkbench({
 
   useEffect(() => {
     setTool("play");
-    setSettingsButtonSelected(false);
-    setReturnButtonSelected(false);
-    setSettingsButtonSizePreview(undefined);
-    settingsButtonIconRequest.current += 1;
-    setPendingSettingsButtonIcon(undefined);
-    setSettingsButtonIconApplying(false);
-    returnButtonIconRequest.current += 1;
-    setPendingReturnButtonIcon(undefined);
-    setReturnButtonIconApplying(false);
-    setReturnButtonSizePreview(undefined);
     setTextSelection(undefined);
     setInteractionSelections([]);
     setPicks([]);
@@ -621,59 +549,6 @@ export function PlayableNodeWorkbench({
   }, [node.id]);
 
   useEffect(() => {
-    if (
-      !pendingSettingsButtonIcon?.committed ||
-      !pendingSettingsButtonIcon.assetId
-    )
-      return;
-    if (!runtime.definition) return;
-    const currentAssetId =
-      runtime.definition?.graph.settingsButton?.iconAssetId;
-    if (currentAssetId === pendingSettingsButtonIcon.assetId) {
-      if (!pendingSettingsButtonIcon.synced)
-        setPendingSettingsButtonIcon((current) =>
-          current?.asset === pendingSettingsButtonIcon.asset
-            ? { ...current, synced: true }
-            : current,
-        );
-    } else if (pendingSettingsButtonIcon.synced) {
-      setPendingSettingsButtonIcon(undefined);
-    }
-  }, [
-    pendingSettingsButtonIcon?.assetId,
-    pendingSettingsButtonIcon?.asset,
-    pendingSettingsButtonIcon?.committed,
-    pendingSettingsButtonIcon?.synced,
-    runtime.definition?.graph.settingsButton?.iconAssetId,
-  ]);
-
-  useEffect(() => {
-    if (
-      !pendingReturnButtonIcon?.committed ||
-      !pendingReturnButtonIcon.assetId
-    )
-      return;
-    if (!runtime.definition) return;
-    const currentAssetId = runtime.definition.graph.returnButton?.iconAssetId;
-    if (currentAssetId === pendingReturnButtonIcon.assetId) {
-      if (!pendingReturnButtonIcon.synced)
-        setPendingReturnButtonIcon((current) =>
-          current?.asset === pendingReturnButtonIcon.asset
-            ? { ...current, synced: true }
-            : current,
-        );
-    } else if (pendingReturnButtonIcon.synced) {
-      setPendingReturnButtonIcon(undefined);
-    }
-  }, [
-    pendingReturnButtonIcon?.assetId,
-    pendingReturnButtonIcon?.asset,
-    pendingReturnButtonIcon?.committed,
-    pendingReturnButtonIcon?.synced,
-    runtime.definition?.graph.returnButton?.iconAssetId,
-  ]);
-
-  useEffect(() => {
     setMotionRingAsset(undefined);
     setMotionBarAsset(undefined);
     setMotionSwipeAsset(undefined);
@@ -686,8 +561,6 @@ export function PlayableNodeWorkbench({
     if (tool !== "text") setTextSelection(undefined);
     if (tool !== "select") setInteractionSelections([]);
     if (tool !== "select") setPicks([]);
-    if (tool !== "select") setSettingsButtonSelected(false);
-    if (tool !== "select") setReturnButtonSelected(false);
   }, [tool]);
 
   // Esc puts the pointer back to playing. The preview frame reports its own Esc.
@@ -752,8 +625,6 @@ export function PlayableNodeWorkbench({
     ]);
   }, []);
   const onPick = useCallback((pick: PlayablePickResult, additive: boolean) => {
-    setSettingsButtonSelected(false);
-    setReturnButtonSelected(false);
     const key = playablePickKey(pick);
     if (!additive) setInteractionSelections([]);
     setPicks((current) => {
@@ -765,20 +636,6 @@ export function PlayableNodeWorkbench({
         ? current.filter((candidate) => playablePickKey(candidate) !== key)
         : [...current, pick].slice(-PICK_LIMIT);
     });
-  }, []);
-  const onSelectSettingsButton = useCallback(() => {
-    setSettingsButtonSelected(true);
-    setReturnButtonSelected(false);
-    setTextSelection(undefined);
-    setInteractionSelections([]);
-    setPicks([]);
-  }, []);
-  const onSelectReturnButton = useCallback(() => {
-    setReturnButtonSelected(true);
-    setSettingsButtonSelected(false);
-    setTextSelection(undefined);
-    setInteractionSelections([]);
-    setPicks([]);
   }, []);
   const onPickCancel = useCallback(() => setTool("play"), []);
   const onPreviewHistoryCommand = useCallback(
@@ -1818,73 +1675,6 @@ export function PlayableNodeWorkbench({
     })();
   }, [onWriteDelete, picks, reserveRuntimeRefreshSkip, showToast]);
 
-  const confirmSettingsButtonIcon = async () => {
-    const pending = pendingSettingsButtonIcon;
-    if (!pending || pending.committed || settingsButtonIconApplying) return;
-    setSettingsButtonIconApplying(true);
-    try {
-      const assetId = await onSetSettingsButtonIcon(pending.asset);
-      if (!assetId) {
-        showToast({
-          tone: "error",
-          text: t("playableWorkbench.errorSettingsButtonIcon"),
-        });
-        return;
-      }
-      setPendingSettingsButtonIcon((current) =>
-        current?.asset === pending.asset
-          ? { ...current, committed: true, assetId }
-          : current,
-      );
-    } catch (cause) {
-      showToast({
-        tone: "error",
-        text: `${t("playableWorkbench.errorSettingsButtonIcon")}: ${errorMessage(cause)}`,
-      });
-    } finally {
-      setSettingsButtonIconApplying(false);
-    }
-  };
-
-  const confirmReturnButtonIcon = async () => {
-    const pending = pendingReturnButtonIcon;
-    if (!pending || pending.committed || returnButtonIconApplying) return;
-    setReturnButtonIconApplying(true);
-    try {
-      const assetId = await onSetReturnButtonIcon(pending.asset);
-      if (!assetId) {
-        showToast({
-          tone: "error",
-          text: t("playableWorkbench.errorReturnButtonIcon"),
-        });
-        return;
-      }
-      setPendingReturnButtonIcon((current) =>
-        current?.asset === pending.asset
-          ? { ...current, committed: true, assetId }
-          : current,
-      );
-    } catch (cause) {
-      showToast({
-        tone: "error",
-        text: `${t("playableWorkbench.errorReturnButtonIcon")}: ${errorMessage(cause)}`,
-      });
-    } finally {
-      setReturnButtonIconApplying(false);
-    }
-  };
-
-  const removeButtonSound = async () => {
-    try {
-      await onRemoveButtonSound();
-    } catch (cause) {
-      showToast({
-        tone: "error",
-        text: `${t("playableWorkbench.errorButtonSound")}: ${errorMessage(cause)}`,
-      });
-    }
-  };
-
   /**
    * As background, the editor sets the Scene's background. Otherwise the
    * media goes into the chat, declared on the Scene, for the message to say
@@ -1893,35 +1683,6 @@ export function PlayableNodeWorkbench({
   const addMedia = useCallback(
     async (asset: PlayableAssetRequest, target: MediaTarget) => {
       try {
-        if (target === "button-sound") {
-          if (asset.type !== "audio") return;
-          await onSetButtonSound(asset);
-          return;
-        }
-        if (target === "settings-button") {
-          if (asset.type !== "image") return;
-          const requestId = ++settingsButtonIconRequest.current;
-          const blob = await getLibraryAsset(
-            asset.source.kind === "library"
-              ? asset.source.assetId
-              : asset.name,
-          );
-          if (requestId !== settingsButtonIconRequest.current) return;
-          setPendingSettingsButtonIcon({ asset, blob, committed: false });
-          return;
-        }
-        if (target === "return-button") {
-          if (asset.type !== "image") return;
-          const requestId = ++returnButtonIconRequest.current;
-          const blob = await getLibraryAsset(
-            asset.source.kind === "library"
-              ? asset.source.assetId
-              : asset.name,
-          );
-          if (requestId !== returnButtonIconRequest.current) return;
-          setPendingReturnButtonIcon({ asset, blob, committed: false });
-          return;
-        }
         if (target === "motion-ring") {
           if (asset.type !== "image") return;
           const id = await onAddAsset(asset);
@@ -2056,7 +1817,6 @@ export function PlayableNodeWorkbench({
                   contentType: blob.type || "application/octet-stream",
                   bytes: await blob.arrayBuffer(),
                 },
-                loop: backdropLoop,
               },
             });
             setPicks((current) =>
@@ -2085,8 +1845,6 @@ export function PlayableNodeWorkbench({
     [
       node.id,
       onAddAsset,
-      onSetButtonSound,
-      backdropLoop,
       onReplaceSelectedButton,
       onSetBackdrop,
       onSetSelectedButtonPressedAsset,
@@ -2122,30 +1880,6 @@ export function PlayableNodeWorkbench({
       });
     }
   }, [node.id, onRemoveBackdrop, reserveRuntimeRefreshSkip, showToast]);
-
-  const writeBackdropLoop = useCallback(
-    async (loop: boolean) => {
-      const releaseRefreshSkip = reserveRuntimeRefreshSkip();
-      try {
-        if (!(await onWriteBackdropLoop(loop))) {
-          releaseRefreshSkip();
-          showToast({
-            tone: "error",
-            text: t("playableWorkbench.errorBackgroundPlayback"),
-          });
-          return;
-        }
-        setMediaCommand({ command: "backdrop-loop", loop });
-      } catch (cause) {
-        releaseRefreshSkip();
-        showToast({
-          tone: "error",
-          text: `${t("playableWorkbench.errorBackgroundPlayback")}: ${errorMessage(cause)}`,
-        });
-      }
-    },
-    [onWriteBackdropLoop, reserveRuntimeRefreshSkip, showToast],
-  );
 
   const writeNoInputMode = useCallback(
     async (mode: PlayableNoInputMode) => {
@@ -2281,59 +2015,6 @@ export function PlayableNodeWorkbench({
             strokes={strokes.length}
             redoStrokes={redoStrokes.length}
             picks={picks.length}
-            functionButtonScaleSelection={
-              tool === "select" && settingsButtonSelected
-                ? {
-                    kind: "settings",
-                    key: "settings-button",
-                    label: t("playableWorkbench.settingsButton"),
-                    size:
-                      runtime.definition?.graph.settingsButton?.size ??
-                      PLAYABLE_FUNCTION_BUTTON_SIZE,
-                  }
-                : tool === "select" && returnButtonSelected
-                  ? {
-                      kind: "return",
-                      key: "return-button",
-                      label: t("playableWorkbench.returnButton"),
-                      size:
-                        runtime.definition?.graph.returnButton?.size ??
-                        PLAYABLE_RETURN_BUTTON_SIZE,
-                    }
-                  : undefined
-            }
-            onPreviewFunctionButtonSize={(kind, size) => {
-              if (kind === "settings") setSettingsButtonSizePreview(size);
-              else setReturnButtonSizePreview(size);
-            }}
-            onCommitFunctionButtonSize={async (kind, size) => {
-              try {
-                const saved =
-                  kind === "settings"
-                    ? await onWriteSettingsButtonSize(size)
-                    : await onWriteReturnButtonSize(size);
-                if (!saved) {
-                  showToast({
-                    tone: "error",
-                    text: t("playableWorkbench.errorFunctionButtonSize"),
-                  });
-                } else if (kind === "settings") {
-                  setSettingsButtonSizePreview(undefined);
-                } else {
-                  setReturnButtonSizePreview(undefined);
-                }
-                return saved;
-              } catch (cause) {
-                if (kind === "settings")
-                  setSettingsButtonSizePreview(undefined);
-                else setReturnButtonSizePreview(undefined);
-                showToast({
-                  tone: "error",
-                  text: `${t("playableWorkbench.errorFunctionButtonSize")}: ${errorMessage(cause)}`,
-                });
-                return false;
-              }
-            }}
             textSelection={textSelection}
             interactionSelection={interactionSelection}
             motionSelection={picks.at(-1)}
@@ -2423,31 +2104,6 @@ export function PlayableNodeWorkbench({
                 }
                 onScanSystemFonts={scanSystemFonts}
                 onAddFontDirectory={addFontDirectory}
-                onChooseSettingsButtonIcon={() =>
-                  chooser.choose("settings-button")
-                }
-                settingsButtonIconPending={
-                  Boolean(pendingSettingsButtonIcon) &&
-                  !pendingSettingsButtonIcon?.committed
-                }
-                settingsButtonIconApplying={settingsButtonIconApplying}
-                onConfirmSettingsButtonIcon={() =>
-                  void confirmSettingsButtonIcon()
-                }
-                returnButtonIconPending={
-                  Boolean(pendingReturnButtonIcon) &&
-                  !pendingReturnButtonIcon?.committed
-                }
-                returnButtonIconApplying={returnButtonIconApplying}
-                onChooseReturnButtonIcon={() =>
-                  chooser.choose("return-button")
-                }
-                onConfirmReturnButtonIcon={() =>
-                  void confirmReturnButtonIcon()
-                }
-                buttonSoundSelected={Boolean(graph.buttonSoundAssetId)}
-                onChooseButtonSound={() => chooser.choose("button-sound")}
-                onRemoveButtonSound={() => void removeButtonSound()}
               />
             }
             onPreviewShortcut={(shortcut) =>
@@ -2466,14 +2122,9 @@ export function PlayableNodeWorkbench({
                 uploading={chooser.uploading}
                 canSetBackdrop={canSetBackdrop}
                 canRemoveBackdrop={canRemoveBackdrop}
-                canSetBackdropLoop={
-                  backdrop === "set" && backdropType === "video"
-                }
-                backdropLoop={backdropLoop}
                 noInputMode={noInputMode}
                 onChoose={chooser.choose}
                 onRemoveBackdrop={() => void removeBackdrop()}
-                onBackdropLoopChange={(loop) => void writeBackdropLoop(loop)}
                 onNoInputModeChange={(mode) =>
                   void writeNoInputMode(mode)
                 }
@@ -2509,51 +2160,10 @@ export function PlayableNodeWorkbench({
           saveKey={`putenggame:playable:preview:${projectId}`}
           storage={storage}
           preview={preview}
-          showGameSettings
+          showGameSettings={false}
           showPauseMenu={tool === "play"}
-          showReturnButton={tool !== "play"}
-          settingsButtonSelected={settingsButtonSelected}
-          settingsButtonSizePreview={settingsButtonSizePreview}
-          settingsButtonIconPreview={pendingSettingsButtonIcon?.blob}
-          onSelectSettingsButton={onSelectSettingsButton}
-          onSettingsButtonPositionChange={async (position) => {
-            try {
-              const saved = await onWriteSettingsButtonPosition(position);
-              if (!saved)
-                showToast({
-                  tone: "error",
-                  text: t("playableWorkbench.errorSettingsButtonPosition"),
-                });
-              return saved;
-            } catch (cause) {
-              showToast({
-                tone: "error",
-                text: `${t("playableWorkbench.errorSettingsButtonPosition")}: ${errorMessage(cause)}`,
-              });
-              return false;
-            }
-          }}
-          returnButtonSelected={returnButtonSelected}
-          returnButtonIconPreview={pendingReturnButtonIcon?.blob}
-          returnButtonSizePreview={returnButtonSizePreview}
-          onSelectReturnButton={onSelectReturnButton}
-          onReturnButtonPositionChange={async (position) => {
-            try {
-              const saved = await onWriteReturnButtonPosition(position);
-              if (!saved)
-                showToast({
-                  tone: "error",
-                  text: t("playableWorkbench.errorReturnButtonPosition"),
-                });
-              return saved;
-            } catch (cause) {
-              showToast({
-                tone: "error",
-                text: `${t("playableWorkbench.errorReturnButtonPosition")}: ${errorMessage(cause)}`,
-              });
-              return false;
-            }
-          }}
+          showPauseMenuButton={false}
+          pauseMenuItems={NODE_PREVIEW_PAUSE_MENU_ITEMS}
           preserveMediaState={mediaState}
           deleteCommand={deleteCommand}
           appearanceTimingCommand={appearanceTimingCommand}
@@ -2748,13 +2358,6 @@ function previewShortcutForKey(
   }
 }
 
-type FunctionButtonScaleSelection = {
-  kind: "settings" | "return";
-  key: string;
-  label: string;
-  size: number;
-};
-
 /** Floats over the bottom of the preview. */
 export function PreviewToolbar({
   tool,
@@ -2798,9 +2401,6 @@ export function PreviewToolbar({
   buttonSignals = [],
   onPreviewElementScale,
   onCommitElementScale,
-  functionButtonScaleSelection,
-  onPreviewFunctionButtonSize,
-  onCommitFunctionButtonSize,
   onPreviewMotionBarScale,
   onCommitButtonAssetScale,
   onTool,
@@ -2900,15 +2500,6 @@ export function PreviewToolbar({
   onCommitElementScale?: (
     pick: PlayablePickResult,
     scale: number,
-  ) => Promise<boolean>;
-  functionButtonScaleSelection?: FunctionButtonScaleSelection;
-  onPreviewFunctionButtonSize?: (
-    kind: FunctionButtonScaleSelection["kind"],
-    size: number | undefined,
-  ) => void;
-  onCommitFunctionButtonSize?: (
-    kind: FunctionButtonScaleSelection["kind"],
-    size: number,
   ) => Promise<boolean>;
   redoStrokes?: number;
   onPreviewMotionBarScale?: (
@@ -3013,22 +2604,7 @@ export function PreviewToolbar({
   const [assetScaleXDraft, setAssetScaleXDraft] = useState(savedAssetScaleX);
   const [assetScaleYDraft, setAssetScaleYDraft] = useState(savedAssetScaleY);
   const scaleSelection =
-    tool === "select" && functionButtonScaleSelection
-      ? {
-          ...functionButtonScaleSelection,
-          scale: functionButtonScaleSelection.size / PLAYABLE_FUNCTION_BUTTON_SIZE,
-          min: Math.round(
-            (MIN_PLAYABLE_FUNCTION_BUTTON_SIZE /
-              PLAYABLE_FUNCTION_BUTTON_SIZE) *
-              100,
-          ),
-          max: Math.round(
-            (MAX_PLAYABLE_FUNCTION_BUTTON_SIZE /
-              PLAYABLE_FUNCTION_BUTTON_SIZE) *
-              100,
-          ),
-        }
-      : tool === "select" && motionSelection?.source
+    tool === "select" && motionSelection?.source
         ? {
             kind: "element" as const,
             key: playablePickKey(motionSelection),
@@ -3075,19 +2651,8 @@ export function PreviewToolbar({
     const scale = Math.max(scaleSelection.min, Math.min(scaleSelection.max, Math.round(value)));
     setScaleDraft(scale);
     setScaleInputDraft(String(scale));
-    if (scaleSelection.kind === "element" && motionSelection)
+    if (motionSelection)
       onPreviewElementScale?.(motionSelection, scale / 100);
-    else if (scaleSelection.kind !== "element")
-      onPreviewFunctionButtonSize?.(
-        scaleSelection.kind,
-        Math.min(
-          MAX_PLAYABLE_FUNCTION_BUTTON_SIZE,
-          Math.max(
-            MIN_PLAYABLE_FUNCTION_BUTTON_SIZE,
-            Math.round((PLAYABLE_FUNCTION_BUTTON_SIZE * scale) / 100),
-          ),
-        ),
-      );
   };
   const commitScaleDraft = async (value = scaleDraft) => {
     if (!scaleSelection) return;
@@ -3104,21 +2669,9 @@ export function PreviewToolbar({
       return;
     scaleCommitPending.current = commitKey;
     let saved = false;
-    if (scaleSelection.kind === "element" && motionSelection?.source)
+    if (motionSelection?.source)
       saved =
         (await onCommitElementScale?.(motionSelection, scale / 100)) ?? false;
-    else if (scaleSelection.kind !== "element")
-      saved =
-        (await onCommitFunctionButtonSize?.(
-          scaleSelection.kind,
-          Math.min(
-            MAX_PLAYABLE_FUNCTION_BUTTON_SIZE,
-            Math.max(
-              MIN_PLAYABLE_FUNCTION_BUTTON_SIZE,
-              Math.round((PLAYABLE_FUNCTION_BUTTON_SIZE * scale) / 100),
-            ),
-          ),
-        )) ?? false;
     if (saved) scaleCommitted.current = scale;
     else previewScaleDraft(scaleCommitted.current);
     scaleCommitPending.current = undefined;
@@ -3824,16 +3377,6 @@ function MotionLibraryPopover({
   const [buttonLabel, setButtonLabel] = useState(selection?.text ?? "");
   const [buttonLabelEdited, setButtonLabelEdited] = useState(false);
   const [buttonAction, setButtonAction] = useState<PlayableButtonAction>();
-  const [pressEffect, setPressEffect] = useState<
-    PlayableButtonPressEffect | "none"
-  >("none");
-  const [effectColor, setEffectColor] = useState(
-    PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR,
-  );
-  const [effectAnchorX, setEffectAnchorX] = useState(50);
-  const [effectAnchorY, setEffectAnchorY] = useState(50);
-  const [effectOffsetX, setEffectOffsetX] = useState("0");
-  const [effectOffsetY, setEffectOffsetY] = useState("0");
   const [selectedButtonSignal, setSelectedButtonSignal] = useState(
     selection?.signal ?? "",
   );
@@ -3936,14 +3479,6 @@ function MotionLibraryPopover({
       setBarLayer(config.barLayer ?? "top");
       setSwipeBehavior(config.swipeBehavior ?? "one-way");
       setDisappearAfterSwipe(config.disappearAfterSwipe ?? false);
-      setPressEffect(config.pressEffect ?? "none");
-      setEffectColor(
-        config.effectColor ?? PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR,
-      );
-      setEffectAnchorX(config.effectAnchorX ?? 50);
-      setEffectAnchorY(config.effectAnchorY ?? 50);
-      setEffectOffsetX(String(config.effectOffsetX ?? 0));
-      setEffectOffsetY(String(config.effectOffsetY ?? 0));
       setFeedback(
         config.feedback ??
           (config.kind === "hold-charge"
@@ -3984,10 +3519,6 @@ function MotionLibraryPopover({
       setBarLayer("top");
       setSwipeBehavior("one-way");
       setDisappearAfterSwipe(false);
-      setPressEffect("none");
-      setEffectColor(PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR);
-      setEffectAnchorX(50);
-      setEffectAnchorY(50);
       setFeedback(selection.tag === "button" ? "hover-press" : "none");
       const successSignal = connected(selection.signal) || signals[0]?.id || "";
       setSignal(successSignal);
@@ -4009,10 +3540,6 @@ function MotionLibraryPopover({
       setBarLayer("top");
       setSwipeBehavior("one-way");
       setDisappearAfterSwipe(false);
-      setPressEffect("none");
-      setEffectColor(PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR);
-      setEffectAnchorX(50);
-      setEffectAnchorY(50);
       setFeedback("none");
       setSignal(signals[0]?.id ?? "");
       setTimeoutSignal(signals[1]?.id ?? signals[0]?.id ?? "");
@@ -4022,17 +3549,6 @@ function MotionLibraryPopover({
 
   const isBounceClickPreset =
     kind === "button-feedback" && feedback === "bounce-hover-press";
-  const canAttachPressEffect = selection
-    ? selection.tag.toLowerCase() === "button"
-    : Boolean(onAddButtonPreset);
-  const offsetValue = (value: string) => {
-    const number = Number(value);
-    return Number.isFinite(number)
-      ? Math.max(-500, Math.min(500, Math.round(number)))
-      : 0;
-  };
-  const effectOffsetXValue = offsetValue(effectOffsetX);
-  const effectOffsetYValue = offsetValue(effectOffsetY);
   const config: PlayableMotionConfig = {
     kind,
     ...(buttonAction === "back" ? {} : { buttonShape }),
@@ -4121,20 +3637,6 @@ function MotionLibraryPopover({
     mode === "interactive" &&
     timeoutSignal
       ? { timeoutSignal }
-      : {}),
-    ...(canAttachPressEffect && pressEffect !== "none"
-      ? {
-          pressEffect,
-          effectColor,
-          effectAnchorX,
-          effectAnchorY,
-          ...(effectOffsetXValue
-            ? { effectOffsetX: effectOffsetXValue }
-            : {}),
-          ...(effectOffsetYValue
-            ? { effectOffsetY: effectOffsetYValue }
-            : {}),
-        }
       : {}),
   };
   const clearProgressAsset = (target: "ring" | "bar") => {
@@ -4778,121 +4280,6 @@ function MotionLibraryPopover({
                 <span>{t("playableWorkbench.disappearAfterSwipe")}</span>
               </label>
             </>
-          ) : null}
-        </div>
-      ) : null}
-      {canAttachPressEffect ? (
-        <div className="playable-preview-motion-effect-library">
-          <label>
-            <span>{t("playableWorkbench.pressEffectLibrary")}</span>
-            <select
-              aria-label={t("playableWorkbench.pressEffectLibrary")}
-              value={pressEffect}
-              onChange={(event) => {
-                const value = event.target.value as
-                  | PlayableButtonPressEffect
-                  | "none";
-                setPressEffect(value);
-                if (value !== "none") {
-                  setEffectColor(
-                    PLAYABLE_BUTTON_PRESS_EFFECTS.find(
-                      (effect) => effect.id === value,
-                    )?.defaultColor ??
-                      PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR,
-                  );
-                }
-              }}
-            >
-              <option value="none">{t("playableWorkbench.noPressEffect")}</option>
-              {PLAYABLE_BUTTON_PRESS_EFFECTS.map((effect) => (
-                <option key={effect.id} value={effect.id}>
-                  {t(effect.labelKey)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {pressEffect !== "none" ? (
-            <div className="playable-preview-motion-effect-anchor">
-              <label className="playable-preview-motion-effect-color">
-                <span>{t("playableWorkbench.effectColor")}</span>
-                <span className="playable-preview-motion-effect-color-value">
-                  <input
-                    type="color"
-                    value={effectColor}
-                    aria-label={t("playableWorkbench.effectColor")}
-                    onChange={(event) => setEffectColor(event.target.value)}
-                  />
-                  <output>{effectColor.toUpperCase()}</output>
-                </span>
-              </label>
-              <strong>{t("playableWorkbench.effectAttachmentPoint")}</strong>
-              <label>
-                <span>{t("playableWorkbench.effectAnchorX")}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={effectAnchorX}
-                  style={{ accentColor: effectColor }}
-                  aria-label={t("playableWorkbench.effectAnchorX")}
-                  aria-valuetext={`${effectAnchorX}%`}
-                  onChange={(event) =>
-                    setEffectAnchorX(Number(event.target.value))
-                  }
-                />
-                <output>{effectAnchorX}%</output>
-              </label>
-              <label>
-                <span>{t("playableWorkbench.effectAnchorY")}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={effectAnchorY}
-                  style={{ accentColor: effectColor }}
-                  aria-label={t("playableWorkbench.effectAnchorY")}
-                  aria-valuetext={`${effectAnchorY}%`}
-                  onChange={(event) =>
-                    setEffectAnchorY(Number(event.target.value))
-                  }
-                />
-                <output>{effectAnchorY}%</output>
-              </label>
-              <div className="playable-preview-motion-effect-offset">
-                <label>
-                  <span>{t("playableWorkbench.effectOffsetX")}</span>
-                  <input
-                    type="number"
-                    min="-500"
-                    max="500"
-                    step="1"
-                    value={effectOffsetX}
-                    aria-label={t("playableWorkbench.effectOffsetX")}
-                    onChange={(event) => setEffectOffsetX(event.target.value)}
-                    onBlur={(event) =>
-                      setEffectOffsetX(String(offsetValue(event.target.value)))
-                    }
-                  />
-                </label>
-                <label>
-                  <span>{t("playableWorkbench.effectOffsetY")}</span>
-                  <input
-                    type="number"
-                    min="-500"
-                    max="500"
-                    step="1"
-                    value={effectOffsetY}
-                    aria-label={t("playableWorkbench.effectOffsetY")}
-                    onChange={(event) => setEffectOffsetY(event.target.value)}
-                    onBlur={(event) =>
-                      setEffectOffsetY(String(offsetValue(event.target.value)))
-                    }
-                  />
-                </label>
-              </div>
-            </div>
           ) : null}
         </div>
       ) : null}
@@ -5645,10 +5032,7 @@ type MediaTarget =
   | "motion-bar"
   | "motion-swipe"
   | "motion-base"
-  | "motion-pressed"
-  | "settings-button"
-  | "return-button"
-  | "button-sound";
+  | "motion-pressed";
 
 /**
  * Chooses an image or a video from the Library, or uploads a new one.
@@ -5671,14 +5055,9 @@ export function useMediaChooser(
   const backdropFileInput = useRef<HTMLInputElement>(null);
   const target = useRef<MediaTarget>("chat");
   const imageOnlyTarget = isImageOnlyTarget(target.current);
-  const audioOnlyTarget = isAudioOnlyTarget(target.current);
-  const categories = audioOnlyTarget
-    ? PICKER_CATEGORIES.filter(({ id }) => id === "audio" || id === "custom")
-    : imageOnlyTarget
-      ? PICKER_CATEGORIES.filter(
-          ({ id }) => id !== "video" && id !== "audio",
-        )
-      : PICKER_CATEGORIES;
+  const categories = imageOnlyTarget
+    ? PICKER_CATEGORIES.filter(({ id }) => id !== "video" && id !== "audio")
+    : PICKER_CATEGORIES;
   const pickerOpen = library !== undefined;
 
   useEffect(() => {
@@ -5722,18 +5101,12 @@ export function useMediaChooser(
 
   const use = (asset: LibraryAsset, selectedTarget = target.current) => {
     const type = playableAssetType(asset.mediaType);
-    if (
-      type !== "image" &&
-      type !== "video" &&
-      !(isAudioOnlyTarget(selectedTarget) && type === "audio")
-    )
+    if (type !== "image" && type !== "video")
       return onError(
         t("sceneWorkbench.notMedia", { name: asset.name }),
       );
     if (isImageOnlyTarget(selectedTarget) && type !== "image")
       return onError(`${asset.name} is not an image`);
-    if (isAudioOnlyTarget(selectedTarget) && type !== "audio")
-      return onError(`${asset.name} is not audio`);
     onAsset(
       {
         name: asset.name,
@@ -5844,9 +5217,7 @@ export function useMediaChooser(
       const input = directFileInput.current;
       if (!input) return;
       target.current = to;
-      input.accept = isAudioOnlyTarget(to)
-        ? ".mp3,.wav"
-        : ".png,.jpg,.jpeg,.webp";
+      input.accept = ".png,.jpg,.jpeg,.webp";
       setLibrary(undefined);
       input.click();
       return;
@@ -5909,9 +5280,7 @@ export function useMediaChooser(
           target.current === "button" ||
           isImageOnlyTarget(target.current)
             ? ".png,.jpg,.jpeg,.webp"
-            : isAudioOnlyTarget(target.current)
-              ? ".mp3,.wav"
-              : ASSET_UPLOAD_ACCEPT
+            : ASSET_UPLOAD_ACCEPT
         }
         hidden
         onChange={(event) => {
@@ -5970,9 +5339,7 @@ export function useMediaChooser(
                       ? translateText("Choose a button base image", readLanguage())
                       : target.current === "motion-pressed"
                         ? translateText("Choose a pressed-state image", readLanguage())
-                        : target.current === "button-sound"
-                          ? t("playableWorkbench.chooseButtonSound")
-                          : translateText("Add reference video/image", readLanguage())
+                        : translateText("Add reference video/image", readLanguage())
       }
       categoryFilter={category}
       uploadLabel={t(
@@ -6047,8 +5414,7 @@ export function useMediaChooser(
 
 export function defaultPickerCategory(
   target: MediaTarget,
-): "video" | "image" | "audio" | "custom" {
-  if (isAudioOnlyTarget(target)) return "audio";
+): "video" | "image" | "custom" {
   if (isImageOnlyTarget(target)) return "custom";
   return target === "backdrop" ? "video" : "image";
 }
@@ -6060,21 +5426,12 @@ function isImageOnlyTarget(target: MediaTarget): boolean {
     target === "motion-bar" ||
     target === "motion-swipe" ||
     target === "motion-base" ||
-    target === "motion-pressed" ||
-    target === "settings-button" ||
-    target === "return-button";
+    target === "motion-pressed";
 }
 
 function isDirectFileTarget(target: MediaTarget): boolean {
   return target === "button" ||
-    target === "button-pressed" ||
-    target === "settings-button" ||
-    target === "return-button" ||
-    target === "button-sound";
-}
-
-function isAudioOnlyTarget(target: MediaTarget): boolean {
-  return target === "button-sound";
+    target === "button-pressed";
 }
 
 /** Scene media controls in the inspector. */
@@ -6083,24 +5440,18 @@ export function MediaMenu({
   uploading,
   canSetBackdrop,
   canRemoveBackdrop,
-  canSetBackdropLoop,
-  backdropLoop,
   noInputMode,
   onChoose,
   onRemoveBackdrop,
-  onBackdropLoopChange,
   onNoInputModeChange,
 }: {
   disabled: boolean;
   uploading: boolean;
   canSetBackdrop: boolean;
   canRemoveBackdrop: boolean;
-  canSetBackdropLoop: boolean;
-  backdropLoop: boolean;
   noInputMode: PlayableNoInputMode | undefined;
   onChoose: (to: MediaTarget) => void;
   onRemoveBackdrop: () => void;
-  onBackdropLoopChange: (loop: boolean) => void;
   onNoInputModeChange: (mode: PlayableNoInputMode) => void;
 }) {
   const language = readLanguage();
@@ -6144,13 +5495,6 @@ export function MediaMenu({
               )}
             </span>
           </button>
-          <PlaybackModeOptions
-            label={translateText("Background video playback", language)}
-            loop={backdropLoop}
-            available={canSetBackdropLoop}
-            disabled={unavailable}
-            onChange={onBackdropLoopChange}
-          />
           <div className="playable-preview-media-heading">
             {translateText("Interaction mode", language)}
           </div>
@@ -6217,17 +5561,6 @@ export function GameFunctionSettings({
   onChangeGlobalFontFamily,
   onScanSystemFonts,
   onAddFontDirectory,
-  onChooseSettingsButtonIcon,
-  settingsButtonIconPending,
-  settingsButtonIconApplying,
-  onConfirmSettingsButtonIcon,
-  returnButtonIconPending,
-  returnButtonIconApplying,
-  onChooseReturnButtonIcon,
-  onConfirmReturnButtonIcon,
-  buttonSoundSelected,
-  onChooseButtonSound,
-  onRemoveButtonSound,
 }: {
   disabled: boolean;
   uploading: boolean;
@@ -6237,20 +5570,8 @@ export function GameFunctionSettings({
   onChangeGlobalFontFamily: (fontFamily: string) => void;
   onScanSystemFonts: () => Promise<void>;
   onAddFontDirectory: () => Promise<void>;
-  onChooseSettingsButtonIcon: () => void;
-  settingsButtonIconPending: boolean;
-  settingsButtonIconApplying: boolean;
-  onConfirmSettingsButtonIcon: () => void;
-  returnButtonIconPending: boolean;
-  returnButtonIconApplying: boolean;
-  onChooseReturnButtonIcon: () => void;
-  onConfirmReturnButtonIcon: () => void;
-  buttonSoundSelected: boolean;
-  onChooseButtonSound: () => void;
-  onRemoveButtonSound: () => void;
 }) {
   const unavailable = disabled || uploading;
-  const language = readLanguage();
   const [fontAction, setFontAction] = useState<"scan" | "folder">();
   const [fontError, setFontError] = useState("");
   const runFontAction = async (
@@ -6348,159 +5669,7 @@ export function GameFunctionSettings({
           {fontError}
         </small>
       ) : null}
-      <div className="playable-preview-media-heading">
-        {translateText("Game settings button", language)}
-      </div>
-      <div className="playable-preview-media-button-actions">
-        <button
-          type="button"
-          className="playable-preview-media-button-choice"
-          disabled={unavailable}
-          onClick={onChooseSettingsButtonIcon}
-        >
-          <Image size={13} />
-          <span>{t("playableWorkbench.chooseSettingsButtonIcon")}</span>
-        </button>
-        {settingsButtonIconPending ? (
-          <button
-            type="button"
-            className="playable-preview-media-button-confirm"
-            aria-label={t("playableWorkbench.confirmSettingsButtonIcon")}
-            title={t(
-              settingsButtonIconApplying
-                ? "playableWorkbench.applyingSettingsButtonIcon"
-                : "playableWorkbench.confirmSettingsButtonIcon",
-            )}
-            disabled={unavailable || settingsButtonIconApplying}
-            aria-busy={settingsButtonIconApplying}
-            onClick={onConfirmSettingsButtonIcon}
-          >
-            {settingsButtonIconApplying ? (
-              <LoaderCircle className="spin" size={13} />
-            ) : null}
-            <span>
-              {t(
-                settingsButtonIconApplying
-                  ? "playableWorkbench.applyingSettingsButtonIcon"
-                  : "playableWorkbench.confirmSettingsButtonIcon",
-              )}
-            </span>
-          </button>
-        ) : null}
-      </div>
-      <div className="playable-preview-media-heading">
-        {t("playableWorkbench.returnButton")}
-      </div>
-      <div className="playable-preview-media-button-actions">
-        <button
-          type="button"
-          className="playable-preview-media-button-choice"
-          disabled={unavailable}
-          onClick={onChooseReturnButtonIcon}
-        >
-          <Image size={13} />
-          <span>{t("playableWorkbench.chooseReturnButtonIcon")}</span>
-        </button>
-        {returnButtonIconPending ? (
-          <button
-            type="button"
-            className="playable-preview-media-button-confirm"
-            aria-label={t("playableWorkbench.confirmReturnButtonIcon")}
-            title={t(
-              returnButtonIconApplying
-                ? "playableWorkbench.applyingReturnButtonIcon"
-                : "playableWorkbench.confirmReturnButtonIcon",
-            )}
-            disabled={unavailable || returnButtonIconApplying}
-            aria-busy={returnButtonIconApplying}
-            onClick={onConfirmReturnButtonIcon}
-          >
-            {returnButtonIconApplying ? (
-              <LoaderCircle className="spin" size={13} />
-            ) : (
-              <Check size={13} />
-            )}
-            <span>
-              {t(
-                returnButtonIconApplying
-                  ? "playableWorkbench.applyingReturnButtonIcon"
-                  : "playableWorkbench.confirmReturnButtonIcon",
-              )}
-            </span>
-          </button>
-        ) : null}
-      </div>
-      <div className="playable-preview-media-heading">
-        {t("playableWorkbench.buttonSound")}
-      </div>
-      <button
-        type="button"
-        disabled={unavailable}
-        onClick={onChooseButtonSound}
-      >
-        <Music2 size={13} />
-        <span>
-          {t(
-            buttonSoundSelected
-              ? "playableWorkbench.replaceButtonSound"
-              : "playableWorkbench.chooseButtonSound",
-          )}
-        </span>
-      </button>
-      {buttonSoundSelected ? (
-        <button
-          type="button"
-          disabled={unavailable}
-          onClick={onRemoveButtonSound}
-        >
-          <X size={13} />
-          <span>{t("playableWorkbench.removeButtonSound")}</span>
-        </button>
-      ) : null}
     </section>
-  );
-}
-
-function PlaybackModeOptions({
-  label,
-  loop,
-  available = true,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  loop: boolean;
-  available?: boolean;
-  disabled: boolean;
-  onChange: (loop: boolean) => void;
-}) {
-  const unavailable = disabled || !available;
-  return (
-    <>
-      <div className="playable-preview-media-heading">{label}</div>
-      <div
-        className={`playable-preview-media-playback${
-          available ? "" : " is-unavailable"
-        }`}
-        role="radiogroup"
-        aria-label={label}
-      >
-        {[false, true].map((value) => (
-          <label key={String(value)}>
-            <input
-              type="radio"
-              name={label}
-              checked={available && loop === value}
-              disabled={unavailable}
-              onChange={() => onChange(value)}
-            />
-            <span>
-              {translateText(value ? "Loop" : "Play once", readLanguage())}
-            </span>
-          </label>
-        ))}
-      </div>
-    </>
   );
 }
 

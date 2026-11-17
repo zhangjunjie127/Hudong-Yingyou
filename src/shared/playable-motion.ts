@@ -39,56 +39,14 @@ export type PlayableMotionInteraction =
   | "swipe-any"
   | "hold";
 
-export const PLAYABLE_BUTTON_PRESS_EFFECTS = [
-  {
-    id: "green-particle-burst",
-    labelKey: "playableWorkbench.greenParticleBurst",
-    defaultColor: "#a2ff32",
-  },
-  {
-    id: "click-ripple",
-    labelKey: "playableWorkbench.clickRipple",
-    defaultColor: "#ffffff",
-  },
-  {
-    id: "star-twinkle",
-    labelKey: "playableWorkbench.starTwinkle",
-    defaultColor: "#fff2a6",
-  },
-  {
-    id: "gold-star-burst",
-    labelKey: "playableWorkbench.goldStarBurst",
-    defaultColor: "#ffd166",
-  },
-  {
-    id: "electric-spark",
-    labelKey: "playableWorkbench.electricSpark",
-    defaultColor: "#53b8ff",
-  },
-  {
-    id: "soft-glow-ring",
-    labelKey: "playableWorkbench.softGlowRing",
-    defaultColor: "#a9dcff",
-  },
-  {
-    id: "confetti-burst",
-    labelKey: "playableWorkbench.confettiBurst",
-    defaultColor: "#ff6f91",
-  },
-  {
-    id: "heart-burst",
-    labelKey: "playableWorkbench.heartBurst",
-    defaultColor: "#ff6b9a",
-  },
-  {
-    id: "magic-rune",
-    labelKey: "playableWorkbench.magicRune",
-    defaultColor: "#b99aff",
-  },
+const REMOVED_BUTTON_EFFECT_ATTRIBUTES = [
+  "data-putenggame-motion-press-effect",
+  "data-putenggame-motion-effect-color",
+  "data-putenggame-motion-effect-anchor-x",
+  "data-putenggame-motion-effect-anchor-y",
+  "data-putenggame-motion-effect-offset-x",
+  "data-putenggame-motion-effect-offset-y",
 ] as const;
-export type PlayableButtonPressEffect =
-  (typeof PLAYABLE_BUTTON_PRESS_EFFECTS)[number]["id"];
-export const PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR = "#a2ff32";
 export const PLAYABLE_BUTTON_FEEDBACKS = [
   "hover-press",
   "idle-pulse-hover-press",
@@ -136,12 +94,6 @@ export interface PlayableMotionConfig {
   disappearAfterSwipe?: boolean;
   ringFill?: "deplete" | "reveal";
   ringRotation?: "clockwise" | "counterclockwise" | "none";
-  pressEffect?: PlayableButtonPressEffect;
-  effectColor?: string;
-  effectAnchorX?: number;
-  effectAnchorY?: number;
-  effectOffsetX?: number;
-  effectOffsetY?: number;
   feedback?: PlayableButtonFeedback;
 }
 
@@ -167,12 +119,6 @@ export const PLAYABLE_MOTION_ATTRIBUTES = {
   disappearAfterSwipe: "data-putenggame-motion-disappear-after-swipe",
   ringFill: "data-putenggame-motion-ring-fill",
   ringRotation: "data-putenggame-motion-ring-rotation",
-  pressEffect: "data-putenggame-motion-press-effect",
-  effectColor: "data-putenggame-motion-effect-color",
-  effectAnchorX: "data-putenggame-motion-effect-anchor-x",
-  effectAnchorY: "data-putenggame-motion-effect-anchor-y",
-  effectOffsetX: "data-putenggame-motion-effect-offset-x",
-  effectOffsetY: "data-putenggame-motion-effect-offset-y",
   feedback: "data-putenggame-motion-feedback",
   buttonShape: "data-putenggame-button-shape",
   continueWithoutInput: "data-putenggame-continue-without-input",
@@ -186,6 +132,23 @@ export const PLAYABLE_MOTION_ATTRIBUTES = {
   buttonAction: "data-putenggame-button-action",
   showAfterVideoEnd: "data-putenggame-show-after-video-end",
 } as const;
+
+export function clearRemovedButtonEffectAttributes(
+  element: Pick<Element, "removeAttribute">,
+): void {
+  for (const attribute of REMOVED_BUTTON_EFFECT_ATTRIBUTES)
+    element.removeAttribute(attribute);
+}
+
+export function stripRemovedButtonEffectAttributesFromTag(tag: string): string {
+  return REMOVED_BUTTON_EFFECT_ATTRIBUTES.reduce((result, attribute) => {
+    const escaped = attribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return result.replace(
+      new RegExp(`\\s${escaped}(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+))?`, "gi"),
+      "",
+    );
+  }, tag);
+}
 
 const PLAYABLE_MOTION_PAUSE_EVENT = "putenggame:motion-pause";
 const PLAYABLE_MOTION_RESUME_EVENT = "putenggame:motion-resume";
@@ -344,32 +307,6 @@ export function parsePlayableMotionConfig(
   const ringRotation = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.ringRotation,
   );
-  const pressEffect = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.pressEffect,
-  );
-  const effectColor = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.effectColor,
-  );
-  const effectAnchorXValue = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.effectAnchorX,
-  );
-  const effectAnchorYValue = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.effectAnchorY,
-  );
-  const effectAnchorX =
-    effectAnchorXValue === null ? undefined : Number(effectAnchorXValue);
-  const effectAnchorY =
-    effectAnchorYValue === null ? undefined : Number(effectAnchorYValue);
-  const effectOffsetXValue = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.effectOffsetX,
-  );
-  const effectOffsetYValue = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.effectOffsetY,
-  );
-  const effectOffsetX =
-    effectOffsetXValue === null ? undefined : Number(effectOffsetXValue);
-  const effectOffsetY =
-    effectOffsetYValue === null ? undefined : Number(effectOffsetYValue);
   const feedback = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.feedback,
   );
@@ -424,27 +361,6 @@ export function parsePlayableMotionConfig(
       ringRotation !== "clockwise" &&
       ringRotation !== "counterclockwise" &&
       ringRotation !== "none") ||
-    (pressEffect !== null &&
-      !PLAYABLE_BUTTON_PRESS_EFFECTS.some(
-        (effect) => effect.id === pressEffect,
-      )) ||
-    (effectColor !== null && !/^#[\da-f]{6}$/i.test(effectColor)) ||
-    (effectAnchorXValue !== null &&
-      (!Number.isInteger(effectAnchorX) ||
-        effectAnchorX! < 0 ||
-        effectAnchorX! > 100)) ||
-    (effectAnchorYValue !== null &&
-      (!Number.isInteger(effectAnchorY) ||
-        effectAnchorY! < 0 ||
-        effectAnchorY! > 100)) ||
-    (effectOffsetXValue !== null &&
-      (!Number.isInteger(effectOffsetX) ||
-        effectOffsetX! < -500 ||
-        effectOffsetX! > 500)) ||
-    (effectOffsetYValue !== null &&
-      (!Number.isInteger(effectOffsetY) ||
-        effectOffsetY! < -500 ||
-        effectOffsetY! > 500)) ||
     (feedback !== null &&
       !PLAYABLE_BUTTON_FEEDBACKS.includes(
         feedback as PlayableButtonFeedback,
@@ -521,14 +437,6 @@ export function parsePlayableMotionConfig(
             | "none",
         }
       : {}),
-    ...(pressEffect
-      ? { pressEffect: pressEffect as PlayableButtonPressEffect }
-      : {}),
-    ...(effectColor ? { effectColor: effectColor.toLowerCase() } : {}),
-    ...(effectAnchorX === undefined ? {} : { effectAnchorX }),
-    ...(effectAnchorY === undefined ? {} : { effectAnchorY }),
-    ...(effectOffsetX === undefined ? {} : { effectOffsetX }),
-    ...(effectOffsetY === undefined ? {} : { effectOffsetY }),
     ...(feedback
       ? {
           feedback: feedback as PlayableButtonFeedback,
@@ -616,7 +524,7 @@ export function setPlayableElementAttributes(
   if (end === undefined) return undefined;
 
   let next = html.slice(start, end);
-  for (const [attribute, value] of Object.entries(updates)) {
+  const removeOrSetAttribute = (attribute: string, value: string | undefined) => {
     if (!/^data-[a-z0-9-]+$/.test(attribute)) return undefined;
     const escapedName = attribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const expression = new RegExp(
@@ -632,7 +540,12 @@ export function setPlayableElementAttributes(
         : next.length - 1;
       next = `${next.slice(0, insertAt)} ${attribute}="${escapeAttribute(value)}"${next.slice(insertAt)}`;
     }
+    return true;
+  };
+  for (const [attribute, value] of Object.entries(updates)) {
+    if (!removeOrSetAttribute(attribute, value)) return undefined;
   }
+  next = stripRemovedButtonEffectAttributesFromTag(next);
   return `${html.slice(0, start)}${next}${html.slice(end)}`;
 }
 
@@ -649,6 +562,53 @@ function playableTagEnd(html: string, from: number): number | undefined {
     }
   }
   return undefined;
+}
+
+export function stripRemovedButtonEffectAttributesFromHtml(
+  html: string,
+): string {
+  let output = "";
+  let copied = 0;
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open === -1) break;
+    if (html.startsWith("<!--", open)) {
+      const end = html.indexOf("-->", open + 4);
+      index = end === -1 ? html.length : end + 3;
+      continue;
+    }
+    if (/^<\/|^<!|^<\?/.test(html.slice(open, open + 3))) {
+      const end = playableTagEnd(html, open);
+      index = end ?? html.length;
+      continue;
+    }
+    if (!/[A-Za-z]/.test(html[open + 1] ?? "")) {
+      index = open + 1;
+      continue;
+    }
+
+    const end = playableTagEnd(html, open);
+    if (end === undefined) break;
+    const tag = html.slice(open, end);
+    const cleaned = stripRemovedButtonEffectAttributesFromTag(tag);
+    if (cleaned !== tag) {
+      output += html.slice(copied, open) + cleaned;
+      copied = end;
+    }
+    index = end;
+    const tagName = /^<[A-Za-z][\w-]*/.exec(tag)?.[0].slice(1).toLowerCase();
+    if (
+      tagName === "script" ||
+      tagName === "style" ||
+      tagName === "textarea" ||
+      tagName === "title"
+    ) {
+      const close = html.toLowerCase().indexOf(`</${tagName}`, index);
+      index = close === -1 ? html.length : close;
+    }
+  }
+  return copied ? output + html.slice(copied) : html;
 }
 
 export function removePlayableSignalAttributes(
@@ -831,6 +791,7 @@ export function mountPlayableMotionElement(
   _swipeAssetUrl?: string,
 ): () => void {
   const cleanups: (() => void)[] = [];
+  clearRemovedButtonEffectAttributes(element);
   const config = parsePlayableMotionConfig(element);
   if (config?.buttonShape && config.feedback !== "ripple-hint") {
     Object.assign(
@@ -888,8 +849,6 @@ export function mountPlayableMotionElement(
     }
   }
   if (config) {
-    if (config.pressEffect && element.tagName.toLowerCase() === "button")
-      cleanups.push(mountPlayableButtonPressEffect(element, config));
     if (
       config.kind === "button-feedback" &&
       PLAYABLE_EXTENDED_BUTTON_FEEDBACKS.has(
@@ -990,517 +949,6 @@ function mountPlayableRippleHint(element: HTMLElement): () => void {
     animations.forEach((animation) => animation.cancel());
     element.querySelectorAll("[data-putenggame-ripple-hint]").forEach((ring) => ring.remove());
     element.style.position = previousPosition;
-  };
-}
-
-function mountPlayableButtonPressEffect(
-  element: HTMLElement,
-  config: PlayableMotionConfig,
-): () => void {
-  const view = element.ownerDocument.defaultView;
-  const host = element.ownerDocument.body;
-  if (!view || !host || !config.pressEffect) return () => {};
-
-  const bursts = new Set<HTMLElement>();
-  const animations = new Set<Animation>();
-  const timers = new Set<number>();
-  let currentBurstAnimations: Animation[] | undefined;
-  const now = () => view.performance.now();
-  let lastPointerAt = Number.NEGATIVE_INFINITY;
-  let lastKeyboardAt = Number.NEGATIVE_INFINITY;
-
-  const animate = (
-    target: HTMLElement,
-    frames: Keyframe[],
-    options: KeyframeAnimationOptions,
-  ) => {
-    const animation = target.animate(frames, options);
-    animations.add(animation);
-    currentBurstAnimations?.push(animation);
-  };
-
-  const play = () => {
-    if (
-      view.matchMedia?.("(prefers-reduced-motion: reduce)").matches ||
-      (element instanceof view.HTMLButtonElement && element.disabled) ||
-      element.getAttribute("aria-disabled") === "true"
-    )
-      return;
-
-    const anchorX = config.effectAnchorX ?? 50;
-    const anchorY = config.effectAnchorY ?? 50;
-    const effectColor =
-      config.effectColor ??
-      PLAYABLE_BUTTON_PRESS_EFFECTS.find(
-        (effect) => effect.id === config.pressEffect,
-      )?.defaultColor ??
-      PLAYABLE_BUTTON_PRESS_EFFECT_DEFAULT_COLOR;
-    const colorWithAlpha = (alpha: number) => {
-      const red = Number.parseInt(effectColor.slice(1, 3), 16);
-      const green = Number.parseInt(effectColor.slice(3, 5), 16);
-      const blue = Number.parseInt(effectColor.slice(5, 7), 16);
-      return `rgba(${red},${green},${blue},${alpha})`;
-    };
-    const rect = element.getBoundingClientRect();
-    const size = Math.max(rect.width, rect.height, 48);
-    const radius = Math.min(Math.max(size * 1.3, 58), 320);
-    const particleCount = Math.min(
-      64,
-      Math.max(16, Math.round((16 * size) / 48)),
-    );
-    const burst = element.ownerDocument.createElement("span");
-    burst.dataset.putenggameParticleBurst = config.pressEffect!;
-    burst.setAttribute("aria-hidden", "true");
-    Object.assign(burst.style, {
-      position: "fixed",
-      left: `${rect.left + (rect.width * anchorX) / 100 + (config.effectOffsetX ?? 0)}px`,
-      top: `${rect.top + (rect.height * anchorY) / 100 + (config.effectOffsetY ?? 0)}px`,
-      width: "0",
-      height: "0",
-      overflow: "visible",
-      pointerEvents: "none",
-      zIndex: "2147483647",
-      contain: "layout style",
-    });
-    host.append(burst);
-    bursts.add(burst);
-    const burstAnimations: Animation[] = [];
-    currentBurstAnimations = burstAnimations;
-
-    const addPart = (styles: Partial<CSSStyleDeclaration>) => {
-      const part = element.ownerDocument.createElement("span");
-      Object.assign(part.style, {
-        position: "absolute",
-        left: "0",
-        top: "0",
-        display: "block",
-        pointerEvents: "none",
-        ...styles,
-      });
-      burst.append(part);
-      return part;
-    };
-
-    const makeRing = (delay: number, color: string, width: number) => {
-      const ringSize = 24;
-      const ring = addPart({
-        width: `${ringSize}px`,
-        height: `${ringSize}px`,
-        marginLeft: `${-ringSize / 2}px`,
-        marginTop: `${-ringSize / 2}px`,
-        boxSizing: "border-box",
-        border: `${width}px solid ${color}`,
-        borderRadius: "50%",
-        boxShadow: `0 0 ${width * 5}px ${color}`,
-        opacity: "0",
-      });
-      animate(
-        ring,
-        [
-          { opacity: 0, transform: "scale(.18)" },
-          { opacity: 0.92, offset: 0.14, transform: "scale(.46)" },
-          { opacity: 0.48, offset: 0.46, transform: "scale(1.55)" },
-          { opacity: 0, transform: "scale(3.2)" },
-        ],
-        {
-          duration: 690,
-          delay,
-          easing: "cubic-bezier(.12,.72,.24,1)",
-          fill: "both",
-        },
-      );
-    };
-
-    const scheduleCleanup = (duration: number) => {
-      currentBurstAnimations = undefined;
-      const timer = view.setTimeout(() => {
-        burst.remove();
-        bursts.delete(burst);
-        timers.delete(timer);
-        for (const animation of burstAnimations) animations.delete(animation);
-      }, duration);
-      timers.add(timer);
-    };
-    const starClip =
-      "polygon(50% 0,61% 36%,100% 50%,61% 64%,50% 100%,39% 64%,0 50%,39% 36%)";
-
-    if (config.pressEffect !== "green-particle-burst") {
-      if (config.pressEffect === "click-ripple") {
-        makeRing(0, effectColor, 2);
-        makeRing(90, colorWithAlpha(0.55), 1);
-      } else if (
-        config.pressEffect === "star-twinkle" ||
-        config.pressEffect === "gold-star-burst"
-      ) {
-        const count = config.pressEffect === "star-twinkle" ? 8 : 12;
-        for (let index = 0; index < count; index += 1) {
-          const angle = (Math.PI * 2 * index) / count;
-          const distance =
-            config.pressEffect === "star-twinkle"
-              ? radius * 0.58
-              : radius * (0.68 + (index % 3) * 0.12);
-          const star = addPart({
-            width: `${config.pressEffect === "star-twinkle" ? 8 : 11}px`,
-            height: `${config.pressEffect === "star-twinkle" ? 8 : 11}px`,
-            marginLeft: "-5px",
-            marginTop: "-5px",
-            background: effectColor,
-            clipPath: starClip,
-            filter: `drop-shadow(0 0 5px ${colorWithAlpha(0.9)})`,
-            opacity: "0",
-          });
-          animate(
-            star,
-            config.pressEffect === "star-twinkle"
-              ? [
-                  {
-                    opacity: 0,
-                    transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px) scale(.2) rotate(-25deg)`,
-                  },
-                  {
-                    opacity: 1,
-                    offset: 0.38,
-                    transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px) scale(1) rotate(0deg)`,
-                  },
-                  {
-                    opacity: 0,
-                    transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px) scale(.2) rotate(25deg)`,
-                  },
-                ]
-              : [
-                  { opacity: 0, transform: "translate(0,0) scale(.2)" },
-                  {
-                    opacity: 1,
-                    offset: 0.18,
-                    transform: `translate(${Math.cos(angle) * distance * 0.24}px,${Math.sin(angle) * distance * 0.24}px) scale(1.25)`,
-                  },
-                  {
-                    opacity: 0,
-                    transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px) scale(.15) rotate(45deg)`,
-                  },
-                ],
-            {
-              duration: config.pressEffect === "star-twinkle" ? 620 : 690,
-              delay: (index % 4) * 35,
-              easing: "cubic-bezier(.16,.78,.24,1)",
-              fill: "both",
-            },
-          );
-        }
-      } else if (config.pressEffect === "electric-spark") {
-        for (let index = 0; index < 12; index += 1) {
-          const angle = (Math.PI * 2 * index) / 12;
-          const length = 14 + (index % 3) * 5;
-          const spark = addPart({
-            width: `${length}px`,
-            height: "2px",
-            marginTop: "-1px",
-            borderRadius: "2px",
-            background: effectColor,
-            boxShadow: `0 0 7px 2px ${colorWithAlpha(0.85)}`,
-            transformOrigin: "left center",
-            opacity: "0",
-          });
-          animate(
-            spark,
-            [
-              { opacity: 0, transform: `rotate(${angle}rad) scaleX(.1)` },
-              {
-                opacity: 1,
-                offset: 0.2,
-                transform: `rotate(${angle}rad) translateX(5px) scaleX(1)`,
-              },
-              {
-                opacity: 0,
-                transform: `rotate(${angle}rad) translateX(${radius * 0.62}px) scaleX(.35)`,
-              },
-            ],
-            {
-              duration: 450 + (index % 4) * 40,
-              delay: (index % 5) * 12,
-              easing: "cubic-bezier(.15,.72,.22,1)",
-              fill: "both",
-            },
-          );
-        }
-      } else if (config.pressEffect === "soft-glow-ring") {
-        makeRing(0, colorWithAlpha(0.8), 3);
-        const glow = addPart({
-          width: "64px",
-          height: "64px",
-          marginLeft: "-32px",
-          marginTop: "-32px",
-          borderRadius: "50%",
-          background: `radial-gradient(circle, ${colorWithAlpha(0.32)} 0%, ${colorWithAlpha(0.13)} 42%, transparent 72%)`,
-          filter: "blur(3px)",
-          opacity: "0",
-        });
-        animate(
-          glow,
-          [
-            { opacity: 0, transform: "scale(.3)" },
-            { opacity: 0.9, offset: 0.25, transform: "scale(1)" },
-            { opacity: 0, transform: "scale(2.3)" },
-          ],
-          { duration: 760, easing: "ease-out", fill: "both" },
-        );
-      } else if (config.pressEffect === "confetti-burst") {
-        for (let index = 0; index < 18; index += 1) {
-          const angle = (Math.PI * 2 * index) / 18;
-          const distance = radius * (0.55 + (index % 4) * 0.12);
-          const size = 4 + (index % 3) * 2;
-          const confetti = addPart({
-            width: `${size}px`,
-            height: `${size * 1.55}px`,
-            marginLeft: `${-size / 2}px`,
-            marginTop: `${-size / 2}px`,
-            borderRadius: "1px",
-            background: index % 4 === 0 ? "#fff" : effectColor,
-            boxShadow: `0 0 4px ${colorWithAlpha(0.65)}`,
-            opacity: "0",
-          });
-          animate(
-            confetti,
-            [
-              {
-                opacity: 0,
-                transform: "translate(0,0) rotate(0deg) scale(.3)",
-              },
-              {
-                opacity: 1,
-                offset: 0.18,
-                transform: `translate(${Math.cos(angle) * distance * 0.3}px,${Math.sin(angle) * distance * 0.25}px) rotate(100deg) scale(1)`,
-              },
-              {
-                opacity: 0,
-                transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance + 28}px) rotate(${250 + index * 17}deg) scale(.6)`,
-              },
-            ],
-            {
-              duration: 760 + (index % 4) * 35,
-              delay: (index % 6) * 15,
-              easing: "cubic-bezier(.15,.72,.22,1)",
-              fill: "both",
-            },
-          );
-        }
-      } else if (config.pressEffect === "heart-burst") {
-        const heartClip =
-          "polygon(50% 92%,43% 86%,15% 61%,5% 48%,3% 35%,8% 22%,19% 15%,31% 16%,40% 24%,50% 35%,60% 24%,69% 16%,81% 15%,92% 22%,97% 35%,95% 48%,85% 61%,57% 86%)";
-        for (let index = 0; index < 9; index += 1) {
-          const angle = (Math.PI * 2 * index) / 9 - Math.PI / 2;
-          const distance = radius * (0.62 + (index % 3) * 0.1);
-          const heart = addPart({
-            width: `${9 + (index % 3) * 2}px`,
-            height: `${10 + (index % 3) * 2}px`,
-            marginLeft: "-5px",
-            marginTop: "-5px",
-            background: effectColor,
-            clipPath: heartClip,
-            filter: `drop-shadow(0 0 4px ${colorWithAlpha(0.8)})`,
-            opacity: "0",
-          });
-          animate(
-            heart,
-            [
-              { opacity: 0, transform: "translate(0,0) scale(.3)" },
-              {
-                opacity: 1,
-                offset: 0.2,
-                transform: `translate(${Math.cos(angle) * 8}px,${Math.sin(angle) * 8}px) scale(1)`,
-              },
-              {
-                opacity: 0,
-                transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px) scale(.35) rotate(${(index % 2 ? 1 : -1) * 35}deg)`,
-              },
-            ],
-            {
-              duration: 680 + (index % 3) * 40,
-              delay: (index % 3) * 22,
-              easing: "cubic-bezier(.14,.76,.22,1)",
-              fill: "both",
-            },
-          );
-        }
-      } else if (config.pressEffect === "magic-rune") {
-        const rune = addPart({
-          width: "48px",
-          height: "48px",
-          marginLeft: "-24px",
-          marginTop: "-24px",
-          border: `1px solid ${effectColor}`,
-          borderRadius: "50%",
-          boxShadow: `0 0 9px ${colorWithAlpha(0.7)}, inset 0 0 8px ${colorWithAlpha(0.45)}`,
-          opacity: "0",
-        });
-        animate(
-          rune,
-          [
-            { opacity: 0, transform: "scale(.4) rotate(-30deg)" },
-            { opacity: 0.95, offset: 0.2, transform: "scale(1) rotate(0deg)" },
-            { opacity: 0, transform: "scale(1.8) rotate(80deg)" },
-          ],
-          { duration: 760, easing: "ease-out", fill: "both" },
-        );
-        for (let index = 0; index < 8; index += 1) {
-          const tick = addPart({
-            width: "2px",
-            height: `${8 + (index % 2) * 3}px`,
-            marginLeft: "-1px",
-            marginTop: "-23px",
-            background: effectColor,
-            boxShadow: `0 0 5px ${colorWithAlpha(0.8)}`,
-            transformOrigin: "center 23px",
-            opacity: "0",
-          });
-          const angle = (360 / 8) * index;
-          animate(
-            tick,
-            [
-              { opacity: 0, transform: `rotate(${angle}deg) scale(.3)` },
-              {
-                opacity: 1,
-                offset: 0.22,
-                transform: `rotate(${angle}deg) scale(1)`,
-              },
-              {
-                opacity: 0,
-                transform: `rotate(${angle + 25}deg) scale(.4)`,
-              },
-            ],
-            {
-              duration: 690,
-              delay: index * 12,
-              easing: "ease-out",
-              fill: "both",
-            },
-          );
-        }
-      }
-      scheduleCleanup(1100);
-      return;
-    }
-
-    makeRing(0, effectColor, 2);
-    makeRing(75, colorWithAlpha(0.92), 1.5);
-
-    const hazeSize = 52;
-    const haze = addPart({
-      width: `${hazeSize}px`,
-      height: `${hazeSize}px`,
-      marginLeft: `${-hazeSize / 2}px`,
-      marginTop: `${-hazeSize / 2}px`,
-      borderRadius: "50%",
-      background: `radial-gradient(circle, rgba(255,255,255,.9) 0%, ${colorWithAlpha(0.48)} 22%, ${colorWithAlpha(0.12)} 48%, transparent 72%)`,
-      filter: "blur(2px)",
-      opacity: "0",
-    });
-    animate(
-      haze,
-      [
-        { opacity: 0, transform: "scale(.24)" },
-        { opacity: 0.86, offset: 0.13, transform: "scale(.7)" },
-        { opacity: 0, transform: "scale(2.65)" },
-      ],
-      { duration: 570, easing: "ease-out", fill: "both" },
-    );
-
-    for (let index = 0; index < particleCount; index += 1) {
-      const angle =
-        (Math.PI * 2 * index) / particleCount + (index % 3) * 0.045;
-      const distance = radius * (0.75 + ((index * 11) % 17) / 22);
-      const particleSize = 2 + (index % 4) * 1.2;
-      const particle = addPart({
-        width: `${particleSize}px`,
-        height: `${particleSize}px`,
-        marginLeft: `${-particleSize / 2}px`,
-        marginTop: `${-particleSize / 2}px`,
-        borderRadius: index % 5 === 0 ? "1px" : "50%",
-        background: index % 4 === 0 ? "#fff" : effectColor,
-        boxShadow: `0 0 7px 2px ${colorWithAlpha(0.72)}`,
-      });
-      const travelX = Math.cos(angle) * distance;
-      const travelY = Math.sin(angle) * distance;
-      animate(
-        particle,
-        [
-          {
-            opacity: 0,
-            transform: `translate(0,0) scale(.25) rotate(0deg)`,
-          },
-          {
-            opacity: 1,
-            offset: 0.16,
-            transform: `translate(${travelX * 0.18}px,${travelY * 0.18}px) scale(1) rotate(45deg)`,
-          },
-          {
-            opacity: 0,
-            transform: `translate(${travelX}px,${travelY}px) scale(.08) rotate(190deg)`,
-          },
-        ],
-        {
-          duration: 520 + (index % 6) * 55,
-          delay: (index % 7) * 8,
-          easing: "cubic-bezier(.12,.76,.21,1)",
-          fill: "both",
-        },
-      );
-    }
-
-    const coreSize = 16;
-    const core = addPart({
-      width: `${coreSize}px`,
-      height: `${coreSize}px`,
-      marginLeft: `${-coreSize / 2}px`,
-      marginTop: `${-coreSize / 2}px`,
-      background: `radial-gradient(circle, #fff 0%, ${colorWithAlpha(0.85)} 34%, ${colorWithAlpha(0.95)} 62%, transparent 76%)`,
-      filter: `drop-shadow(0 0 7px ${effectColor}) drop-shadow(0 0 18px ${colorWithAlpha(0.8)})`,
-      clipPath:
-        "polygon(50% 0,61% 38%,100% 50%,61% 62%,50% 100%,39% 62%,0 50%,39% 38%)",
-    });
-    animate(
-      core,
-      [
-        { opacity: 0, transform: "scale(.15) rotate(-20deg)" },
-        { opacity: 1, offset: 0.18, transform: "scale(1.25) rotate(0deg)" },
-        { opacity: 0, transform: "scale(2.2) rotate(28deg)" },
-      ],
-      { duration: 390, easing: "cubic-bezier(.16,.8,.24,1)", fill: "both" },
-    );
-
-    scheduleCleanup(900);
-  };
-
-  const onPointerDown = (event: PointerEvent) => {
-    if (event.isPrimary === false || event.button !== 0) return;
-    lastPointerAt = now();
-    play();
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
-    lastKeyboardAt = now();
-    play();
-  };
-  const onClick = (event: MouseEvent) => {
-    if (
-      event.detail !== 0 ||
-      now() - lastPointerAt < 1000 ||
-      now() - lastKeyboardAt < 300
-    )
-      return;
-    play();
-  };
-  element.addEventListener("pointerdown", onPointerDown, true);
-  element.addEventListener("keydown", onKeyDown, true);
-  element.addEventListener("click", onClick, true);
-
-  return () => {
-    element.removeEventListener("pointerdown", onPointerDown, true);
-    element.removeEventListener("keydown", onKeyDown, true);
-    element.removeEventListener("click", onClick, true);
-    for (const timer of timers) view.clearTimeout(timer);
-    for (const animation of animations) animation.cancel();
-    for (const burst of bursts) burst.remove();
   };
 }
 
@@ -3504,36 +2952,6 @@ export function motionAttributes(config: PlayableMotionConfig): string {
     ...(config.ringRotation
       ? [
           `${PLAYABLE_MOTION_ATTRIBUTES.ringRotation}="${config.ringRotation}"`,
-        ]
-      : []),
-    ...(config.pressEffect
-      ? [
-          `${PLAYABLE_MOTION_ATTRIBUTES.pressEffect}="${config.pressEffect}"`,
-        ]
-      : []),
-    ...(config.effectColor
-      ? [
-          `${PLAYABLE_MOTION_ATTRIBUTES.effectColor}="${config.effectColor}"`,
-        ]
-      : []),
-    ...(config.effectAnchorX === undefined
-      ? []
-      : [
-          `${PLAYABLE_MOTION_ATTRIBUTES.effectAnchorX}="${config.effectAnchorX}"`,
-        ]),
-    ...(config.effectAnchorY === undefined
-      ? []
-      : [
-          `${PLAYABLE_MOTION_ATTRIBUTES.effectAnchorY}="${config.effectAnchorY}"`,
-        ]),
-    ...(config.effectOffsetX
-      ? [
-          `${PLAYABLE_MOTION_ATTRIBUTES.effectOffsetX}="${config.effectOffsetX}"`,
-        ]
-      : []),
-    ...(config.effectOffsetY
-      ? [
-          `${PLAYABLE_MOTION_ATTRIBUTES.effectOffsetY}="${config.effectOffsetY}"`,
         ]
       : []),
     ...(config.feedback

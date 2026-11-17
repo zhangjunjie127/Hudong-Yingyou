@@ -1587,6 +1587,8 @@ describe("daemon", () => {
   });
 
   it("never sends a ChatGPT sign-in through the custom OpenAI endpoint", async () => {
+    const previousAnthropicBaseUrl = process.env.ANTHROPIC_BASE_URL;
+    delete process.env.ANTHROPIC_BASE_URL;
     const registerProvider = vi.fn();
     const unregisterProvider = vi.fn();
     const runtime = {
@@ -1601,14 +1603,19 @@ describe("daemon", () => {
     });
     apps.push(app);
 
-    await app.inject({
-      method: "PUT",
-      url: "/settings/models/providers/openai/endpoint",
-      payload: { baseUrl: "https://relay.example/v1" },
-    });
+    try {
+      await app.inject({
+        method: "PUT",
+        url: "/settings/models/providers/openai/endpoint",
+        payload: { baseUrl: "https://relay.example/v1" },
+      });
 
-    expect(registerProvider).not.toHaveBeenCalled();
-    expect(unregisterProvider).not.toHaveBeenCalled();
+      expect(registerProvider).not.toHaveBeenCalled();
+      expect(unregisterProvider).not.toHaveBeenCalled();
+    } finally {
+      if (previousAnthropicBaseUrl === undefined) delete process.env.ANTHROPIC_BASE_URL;
+      else process.env.ANTHROPIC_BASE_URL = previousAnthropicBaseUrl;
+    }
   });
 
   it("drops the custom OpenAI endpoint once ChatGPT sign-in completes", async () => {
@@ -2146,6 +2153,9 @@ function fakeModelRuntime(models: Array<{ provider: string; id: string; name: st
     getProvider: (provider: string) => ({ name: provider }),
     getModel: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
     hasConfiguredAuth: () => true,
+    listCredentials: async () => [],
+    registerProvider: () => {},
+    unregisterProvider: () => {},
   } as unknown as ModelRuntime;
 }
 

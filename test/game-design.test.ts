@@ -717,7 +717,7 @@ describe("Markdown design workspace", () => {
       const message = response();
       yield message.stopReason === "error" ? { type: "error", reason: "error", error: message } : { type: "done", reason: message.stopReason, message };
     } }));
-    const modelRuntime = { getModel: () => model, getAvailable: async () => [model], hasConfiguredAuth: () => true, streamSimple } as unknown as ModelRuntime;
+    const modelRuntime = { getModel: () => model, getAvailable: async () => [model], hasConfiguredAuth: () => true, listCredentials: async () => [], registerProvider: () => {}, unregisterProvider: () => {}, streamSimple } as unknown as ModelRuntime;
     const app = createApp({ dataDirectory: await temp(), createModelRuntime: async () => modelRuntime }); apps.push(app);
     const project = (await app.inject({ method: "POST", url: "/projects", payload: { type } })).json(), base = `/projects/${project.id}/canvas`;
     const original = (await app.inject({ method: "POST", url: `${base}/documents`, payload: { title: "Rules" } })).json();
@@ -749,7 +749,7 @@ describe("Markdown design workspace", () => {
       const message = response();
       yield { type: "done", reason: message.stopReason, message };
     } }));
-    const modelRuntime = { getModel: () => model, getAvailable: async () => [model], hasConfiguredAuth: () => true, streamSimple } as unknown as ModelRuntime;
+    const modelRuntime = { getModel: () => model, getAvailable: async () => [model], hasConfiguredAuth: () => true, listCredentials: async () => [], registerProvider: () => {}, unregisterProvider: () => {}, streamSimple } as unknown as ModelRuntime;
     const app = createApp({ dataDirectory: await temp(), createModelRuntime: async () => modelRuntime }); apps.push(app);
     const project = (await app.inject({ method: "POST", url: "/projects", payload: { type: "asset-canvas" } })).json(), base = `/projects/${project.id}/canvas`;
     const original = (await app.inject({ method: "POST", url: `${base}/tables`, payload: { title: "Equipment" } })).json();

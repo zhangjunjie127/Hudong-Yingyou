@@ -8,7 +8,6 @@ import {
   NodePlayer,
 } from "../src/renderer/playable-player.js";
 import { t } from "../src/renderer/i18n.js";
-import { DEFAULT_PLAYABLE_GAME_SETTINGS } from "../src/shared/playable-settings.js";
 
 const definition: NodePlayerDefinition = {
   version: 1,
@@ -93,109 +92,6 @@ it("grants fullscreen to the sandboxed player without broadening its sandbox", a
   expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
   expect(iframe.getAttribute("allow")).toBe("fullscreen");
   expect(iframe.hasAttribute("allowfullscreen")).toBe(true);
-});
-
-it("plays the shared button sound for scene and player buttons unless UI sound is muted", async () => {
-  const play = vi
-    .spyOn(HTMLMediaElement.prototype, "play")
-    .mockResolvedValue(undefined);
-  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:button-sound");
-  const soundId = "click-sound";
-  const definitionWithSound: NodePlayerDefinition = {
-    ...definition,
-    graph: {
-      ...definition.graph,
-      assets: {
-        [soundId]: {
-          type: "audio",
-          source: { kind: "library", assetId: "library-click" },
-        },
-      },
-      buttonSoundAssetId: soundId,
-    },
-  };
-  const onLoadAssets = vi.fn(async () => ({
-    [soundId]: new Blob(["sound"], { type: "audio/wav" }),
-  }));
-  await act(async () =>
-    root.render(
-      <NodePlayer
-        definition={definitionWithSound}
-        assets={{}}
-        onLoadAssets={onLoadAssets}
-        saveKey="button-sound-test"
-        storage={storage}
-        frameUrl="about:blank"
-        showGameSettings
-      />,
-    ),
-  );
-
-  const iframe = container.querySelector<HTMLIFrameElement>("iframe")!;
-  const messages: Record<string, unknown>[] = [];
-  Object.defineProperty(iframe.contentWindow!, "postMessage", {
-    configurable: true,
-    value: (message: Record<string, unknown>) => messages.push(message),
-  });
-  await act(async () => {
-    iframe.dispatchEvent(new Event("load"));
-    await Promise.resolve();
-  });
-  const instanceId = messages.find(
-    (message) => message.kind === "putenggame:playable:init",
-  )!.instanceId as string;
-
-  await act(async () => {
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          kind: "putenggame:playable:snapshot",
-          instanceId,
-          snapshot: { currentNodeId: "start" },
-        },
-      }),
-    );
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          kind: "putenggame:playable:button-activated",
-          instanceId,
-        },
-      }),
-    );
-  });
-  expect(play).toHaveBeenCalledOnce();
-
-  await act(async () => {
-    container
-      .querySelector<HTMLButtonElement>(".playable-player-settings-trigger")!
-      .click();
-  });
-  expect(play).toHaveBeenCalledTimes(2);
-
-  await act(async () => {
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          kind: "putenggame:playable:settings-change",
-          instanceId,
-          settings: {
-            ...DEFAULT_PLAYABLE_GAME_SETTINGS,
-            uiSoundEnabled: false,
-          },
-        },
-      }),
-    );
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          kind: "putenggame:playable:button-activated",
-          instanceId,
-        },
-      }),
-    );
-  });
-  expect(play).toHaveBeenCalledTimes(2);
 });
 
 it("opens global settings without restarting the current game session", async () => {
@@ -744,6 +640,91 @@ it("keeps the pause menu available by button and Escape without disrupting setti
     instanceId,
     action: "resume",
   });
+});
+
+it("hides node return and settings controls while keeping the reduced Escape menu", async () => {
+  const nodeDefinition: NodePlayerDefinition = {
+    ...definition,
+    graph: {
+      ...definition.graph,
+      settingsButton: { x: 0.8, y: 0.1 },
+      returnButton: { x: 0.2, y: 0.1, size: 42 },
+    },
+  };
+  await act(async () =>
+    root.render(
+      <NodePlayer
+        definition={nodeDefinition}
+        assets={{}}
+        saveKey="node-controls-removed"
+        storage={storage}
+        frameUrl="about:blank"
+        showGameSettings={false}
+        showPauseMenu
+        showPauseMenuButton={false}
+        pauseMenuItems={["continue", "story-map", "exit"]}
+      />,
+    ),
+  );
+
+  const iframe = container.querySelector<HTMLIFrameElement>("iframe")!;
+  const messages: Record<string, unknown>[] = [];
+  Object.defineProperty(iframe.contentWindow!, "postMessage", {
+    configurable: true,
+    value: (message: Record<string, unknown>) => messages.push(message),
+  });
+  await act(async () => {
+    iframe.dispatchEvent(new Event("load"));
+    await Promise.resolve();
+  });
+  const instanceId = messages.find(
+    (message) => message.kind === "putenggame:playable:init",
+  )!.instanceId as string;
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          kind: "putenggame:playable:snapshot",
+          instanceId,
+          snapshot: {
+            status: "running",
+            policy: "published",
+            currentNodeId: "game",
+            backStack: ["start"],
+            state: {},
+            recentSignals: [],
+            reports: [],
+            stateAccess: {},
+            errors: [],
+            save: { present: false },
+          },
+        },
+      }),
+    );
+  });
+
+  expect(
+    container.querySelector(".playable-player-settings-trigger"),
+  ).toBeNull();
+  expect(
+    container.querySelector(".playable-player-return-trigger"),
+  ).toBeNull();
+
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  const pauseMenu = container.querySelector(".playable-pause-menu")!;
+  expect(pauseMenu.textContent).toContain(t("pauseMenu.continueGame"));
+  expect(pauseMenu.textContent).toContain(t("pauseMenu.storyMap"));
+  expect(pauseMenu.textContent).toContain(t("pauseMenu.exit"));
+  expect(pauseMenu.textContent).not.toContain(t("pauseMenu.mainMenu"));
+  expect(pauseMenu.textContent).not.toContain(t("pauseMenu.settings"));
 });
 
 it("keeps a dragged settings button in place when saving its position fails", async () => {

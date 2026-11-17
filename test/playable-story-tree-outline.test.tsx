@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { PlayableStoryTreeOutline } from "../src/renderer/playable-story-tree-outline.js";
 import type { PlayableStoryTree } from "../src/shared/playable-story-tree.js";
+
+vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+});
 
 it("renders the read-only story flow and linked branch destinations", () => {
   const tree: PlayableStoryTree = {

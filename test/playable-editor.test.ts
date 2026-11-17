@@ -318,18 +318,6 @@ describe("Playable editor graph changes", () => {
     ).toBe(runtimeKey);
   });
 
-  it("keeps the preview running when only the game-wide button sound changes", () => {
-    const graph = createNodeGraphFixture();
-    const definition = { version: 1, graph, compiled: {}, graphSignature: "a" } as unknown as NodePlayerDefinition;
-
-    expect(
-      playableRuntimeKey({
-        ...definition,
-        graph: { ...graph, buttonSoundAssetId: "theme" },
-      }),
-    ).toBe(playableRuntimeKey(definition));
-  });
-
   it("keeps the preview running when only the global font changes", () => {
     const graph = createNodeGraphFixture();
     const definition = { version: 1, graph, compiled: {}, graphSignature: "a" } as unknown as NodePlayerDefinition;

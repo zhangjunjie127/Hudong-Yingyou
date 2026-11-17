@@ -8,6 +8,7 @@ import {
 import { PLAYABLE_GRAPH_SCHEMA } from "../src/shared/playable-graph-schema.js";
 import {
   isNodeGraph,
+  removeRetiredPlayableGraphSettings,
   validateNodeGraph,
 } from "../src/shared/playable-graph-validation.js";
 import type { NodeGraph } from "../src/shared/playable-nodes.js";
@@ -164,42 +165,13 @@ describe("Node Graph contract", () => {
     );
   });
 
-  it("accepts a game-wide button sound that references an audio Asset", () => {
+  it("removes the retired game-wide sound setting from older graph files", () => {
     const graph = createNodeGraphFixture();
+    const legacyGraph = { ...graph, buttonSoundAssetId: "old-click" };
+    const normalized = removeRetiredPlayableGraphSettings(legacyGraph);
 
-    expect(
-      validateNodeGraph({
-        ...graph,
-        buttonSoundAssetId: "theme",
-      }),
-    ).toEqual({ ok: true, issues: [] });
-  });
-
-  it("rejects a game-wide button sound that is missing or not audio", () => {
-    const graph = createNodeGraphFixture();
-
-    expect(
-      validateNodeGraph({
-        ...graph,
-        buttonSoundAssetId: "background",
-      }).issues,
-    ).toContainEqual(
-      expect.objectContaining({
-        code: "invalid-button-sound-asset",
-        path: "/buttonSoundAssetId",
-      }),
-    );
-    expect(
-      validateNodeGraph({
-        ...graph,
-        buttonSoundAssetId: "missing",
-      }).issues,
-    ).toContainEqual(
-      expect.objectContaining({
-        code: "invalid-button-sound-asset",
-        path: "/buttonSoundAssetId",
-      }),
-    );
+    expect(normalized).not.toHaveProperty("buttonSoundAssetId");
+    expect(validateNodeGraph(legacyGraph)).toEqual({ ok: true, issues: [] });
   });
 
   it("rejects a return button outside the viewport or outside its size range", () => {

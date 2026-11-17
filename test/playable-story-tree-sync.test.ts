@@ -2358,8 +2358,7 @@ describe("playable story tree canvas sync", () => {
     expect(updatedHtml).toContain('data-putenggame-motion-interaction="swipe-left"');
     expect(updatedHtml).not.toContain('data-putenggame-motion="hold-charge"');
     expect(updatedHtml).toContain('data-author-note="keep-this"');
-    expect(updatedHtml).toContain('data-putenggame-motion-press-effect="green-particle-burst"');
-    expect(updatedHtml).toContain('data-putenggame-motion-effect-color="#3478f6"');
+    expect(updatedHtml).not.toMatch(/data-putenggame-motion-(?:press-effect|effect-)/);
     expect(updatedHtml).not.toContain("雨夜，主角来到门前。");
     expect(updatedHtml).toContain("向左滑动门把手后进入");
     expect(await readFile(untouchedHtmlPath, "utf8")).toBe(untouchedHtml);

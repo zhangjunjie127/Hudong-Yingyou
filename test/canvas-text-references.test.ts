@@ -21,7 +21,15 @@ async function fixture() {
   const message = { role: "assistant", content: [{ type: "text", text: "Generated document" }], stopReason: "stop" } as Awaited<ReturnType<ModelRuntime["completeSimple"]>>;
   const completeSimple = vi.fn<ModelRuntime["completeSimple"]>().mockResolvedValue(message);
   const streamSimple = vi.fn<ModelRuntime["streamSimple"]>(() => ({ async *[Symbol.asyncIterator]() { yield { type: "done", reason: "stop", message } as const; } }) as unknown as ReturnType<ModelRuntime["streamSimple"]>);
-  const runtime = { getModel: () => model, hasConfiguredAuth: () => true, completeSimple, streamSimple } as unknown as ModelRuntime;
+  const runtime = {
+    getModel: () => model,
+    hasConfiguredAuth: () => true,
+    listCredentials: async () => [],
+    registerProvider: () => {},
+    unregisterProvider: () => {},
+    completeSimple,
+    streamSimple,
+  } as unknown as ModelRuntime;
   const app = createApp({ dataDirectory: directory, createModelRuntime: async () => runtime });
   fixtures.push({ app, directory });
   const project = (await app.inject({ method: "POST", url: "/projects", payload: { type: "asset-canvas" } })).json();

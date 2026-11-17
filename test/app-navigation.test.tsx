@@ -122,26 +122,26 @@ describe("project return navigation", () => {
   });
 
   it("captures plain hash links and inherits the entry when opening another project from the canvas", async () => {
-    await mount("#/asset-canvas");
+    await mount("#/library");
     await followHash(projectHash("canvas"));
     expect(navigation.route).toEqual({ page: "project", projectId: "canvas" });
     await navigate(conversationHash("canvas", "chat"), true);
     await followHash(projectHash("game"));
     expect(navigation.route).toEqual({ page: "project", projectId: "game" });
-    expect(navigation.projectReturnTo).toBe("#/asset-canvas");
+    expect(navigation.projectReturnTo).toBe("#/library");
   });
 
   it("restores each project's own entry through browser back and forward", async () => {
-    await mount("#/web-game");
+    await mount("#/interactive-story");
     await navigate(projectHash("first"));
-    await navigate("#/godot");
+    await navigate("#/library");
     await navigate(projectHash("second"));
     await traverseHistory(-2);
     expect(navigation.route).toEqual({ page: "project", projectId: "first" });
-    expect(navigation.projectReturnTo).toBe("#/web-game");
+    expect(navigation.projectReturnTo).toBe("#/interactive-story");
     await traverseHistory(2);
     expect(navigation.route).toEqual({ page: "project", projectId: "second" });
-    expect(navigation.projectReturnTo).toBe("#/godot");
+    expect(navigation.projectReturnTo).toBe("#/library");
   });
 
   it("uses Projects for a direct project link instead of another site's history", async () => {

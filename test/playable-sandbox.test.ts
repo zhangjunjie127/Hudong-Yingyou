@@ -53,13 +53,13 @@ describe("Playable sandbox", () => {
     ).toBe(false);
   });
 
-  it("validates delegated button activation messages from the preview frame", () => {
+  it("rejects retired button activation messages from the preview frame", () => {
     expect(
       isPlayableFrameMessage({
         kind: "putenggame:playable:button-activated",
         instanceId: "instance",
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("validates per-Scene Asset loading messages", () => {
@@ -446,23 +446,6 @@ describe("Playable sandbox", () => {
     ).toBe(false);
   });
 
-  it("validates background-video loop commands", () => {
-    expect(
-      isPlayableHostMessage({
-        kind: "putenggame:playable:media-command",
-        instanceId: "instance",
-        command: { command: "backdrop-loop", loop: true },
-      }),
-    ).toBe(true);
-    expect(
-      isPlayableHostMessage({
-        kind: "putenggame:playable:media-command",
-        instanceId: "instance",
-        command: { command: "backdrop-loop", loop: "true" },
-      }),
-    ).toBe(false);
-  });
-
   it("validates in-place background replacement and removal commands", () => {
     const asset = {
       assetId: "opening",
@@ -471,7 +454,6 @@ describe("Playable sandbox", () => {
         contentType: "video/mp4",
         bytes: new ArrayBuffer(4),
       },
-      loop: true,
     };
     expect(
       isPlayableHostMessage({

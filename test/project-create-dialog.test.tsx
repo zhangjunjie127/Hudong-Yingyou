@@ -22,6 +22,6 @@ describe("project create dialog", () => {
   it("offers only Interactive Story for new projects", () => {
     const html = renderToStaticMarkup(<ProjectCreateDialog projectTypes={PROJECT_TYPES} onClose={() => undefined} onCreated={() => undefined} />);
     expect(html).not.toContain("Asset Canvas");
-    expect(html).toContain("互动故事");
+    expect(html).toContain("Interactive Story");
   });
 });

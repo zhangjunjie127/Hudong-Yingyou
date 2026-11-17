@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 import { PLAYABLE_PRESETS } from "../src/daemon/playable-presets.js";
 import {
   clearPlayableBackdrop,
+  clearPlayableBackdropLoopSetting,
   playableBackdrop,
   playableBackdropAsset,
-  playableBackdropLoops,
   playableHtmlHasInteractiveContent,
   playableSceneAdvanceMode,
   recommendPlayableSceneAdvance,
   setPlayableBackdrop,
-  setPlayableBackdropLoop,
   setPlayableSceneAdvanceMode,
 } from "../src/shared/playable-backdrop.js";
 
@@ -74,31 +73,38 @@ describe("playableBackdropAsset", () => {
   });
 });
 
-describe("background video loop preference", () => {
-  it("defaults to single playback and stores the choice on this Node's backdrop", () => {
+describe("retired background loop setting", () => {
+  it("removes old loop markers without changing other backdrop attributes", () => {
     const html =
-      '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video"></div></main>';
-    const looping = setPlayableBackdropLoop(html, true)!;
-    expect(looping).toContain('data-loop="true"');
-    expect(playableBackdropLoops(looping)).toBe(true);
-    expect(playableBackdropLoops(html)).toBe(false);
-    expect(playableBackdropLoops(setPlayableBackdropLoop(looping, false)!)).toBe(
-      false,
+      '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video" data-loop="true" data-theme="night"></div></main>';
+    expect(clearPlayableBackdropLoopSetting(html)).toBe(
+      '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video" data-theme="night"></div></main>',
     );
   });
 
-  it("preserves the preference when changing or removing the media asset", () => {
+  it("clears loop markers from consecutive scenes", () => {
     const html =
       '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video" data-loop="true"></div></main>';
-    expect(playableBackdropLoops(setPlayableBackdrop(html, "next", "video")!))
-      .toBe(true);
-    expect(playableBackdropLoops(clearPlayableBackdrop(html)!)).toBe(true);
+    const expected =
+      '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video"></div></main>';
+    expect([
+      clearPlayableBackdropLoopSetting(html),
+      clearPlayableBackdropLoopSetting(html),
+    ]).toEqual([expected, expected]);
   });
 
-  it("does not alter other Nodes when a loop preference is set", () => {
+  it("removes legacy loop markers when a background is changed or cleared", () => {
     const html =
-      '<main><div data-media="backdrop"></div><div data-media="backdrop"></div></main>';
-    expect(setPlayableBackdropLoop(html, true)).toBeUndefined();
+      '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video" data-loop="true"></div></main>';
+    expect(setPlayableBackdrop(html, "next", "video")).not.toContain(
+      "data-loop",
+    );
+    expect(clearPlayableBackdrop(html)).not.toContain("data-loop");
+  });
+
+  it("does not alter HTML without one background", () => {
+    const html = "<main><p>Story</p></main>";
+    expect(clearPlayableBackdropLoopSetting(html)).toBeUndefined();
   });
 });
 

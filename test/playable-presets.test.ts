@@ -210,20 +210,22 @@ describe("playScene", () => {
     expect(scene.listeners.size).toBe(0);
   });
 
-  it("loops a background video when the Node enables looping", async () => {
+  it("ignores a retired loop marker and advances a video only after it ends", async () => {
     const { backdrop, emitted, click, cleanup } = await mountScene({
       "data-asset": "opening",
       "data-type": "video",
       "data-loop": "true",
     });
     const video = backdrop.children[0]!;
-    expect(video.loop).toBe(true);
+    expect(video.loop).toBe(false);
     click();
+    expect(emitted).toEqual([]);
+    video.listeners.get("ended")!();
     expect(emitted).toEqual(["next"]);
     cleanup();
   });
 
-  it("does not allow or show scene continue when a looping video has controls", async () => {
+  it("does not allow scene continue when a video has controls", async () => {
     const hint = new FakeElement("p", { class: "continue-hint" });
     const button = new FakeElement("button", { "data-signal": "choice" });
     const { emitted, click, cleanup } = await mountScene(

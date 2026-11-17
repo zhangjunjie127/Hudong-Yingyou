@@ -222,7 +222,7 @@ export function LibraryAssetPicker({
 }: {
   title: string;
   projectId?: string;
-  project?: { id: string };
+  project?: { id: string; name?: string };
   assets: readonly LibraryAsset[];
   sessionImportedAssetIds?: ReadonlySet<string>;
   /** Offers Upload next to the Library, for a new file instead. */
@@ -350,6 +350,7 @@ export function LibraryAssetPicker({
               assets={assets}
               filters={filters}
               onChange={setFilters}
+              currentProject={project ? { id: project.id, name: project.name ?? project.id } : projectId ? { id: projectId, name: projectId } : undefined}
               defaultIncludeReferences={includeReferences}
             />
           ) : null}

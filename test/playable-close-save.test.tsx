@@ -14,7 +14,6 @@ const update = vi.fn(async (_projectId: string, _next: NodeCodebaseUpdate) => ({
 let move!: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
 let viewport = { x: 32, y: 64, zoom: 1.2 };
 let workbenchProps: Record<string, any> | undefined;
-let workbenchBackdropLoops: boolean[] = [];
 let editorCanvasProps: Record<string, any> | undefined;
 let canvasNodeIdsChanged: ReturnType<typeof vi.fn>;
 let flushCanvas: (() => Promise<void>) | undefined;
@@ -32,8 +31,6 @@ vi.doMock(path.resolve("src/renderer/editor-canvas.tsx"), async original => ({
 vi.doMock(path.resolve("src/renderer/playable-node-workbench.js"), () => ({
   PlayableNodeWorkbench: (props: Record<string, any>) => {
     workbenchProps = props;
-    if (typeof props.backdropLoop === "boolean")
-      workbenchBackdropLoops.push(props.backdropLoop);
     return <div>
       <button type="button" data-save-button-assets onClick={() => {
         const pick = {
@@ -105,7 +102,6 @@ beforeEach(async () => {
   htmlSource = "<main>Original</main>";
   persistedCodebase = undefined;
   workbenchProps = undefined;
-  workbenchBackdropLoops = [];
   editorCanvasProps = undefined;
   canvasNodeIdsChanged = vi.fn();
   flushCanvas = undefined;
@@ -236,26 +232,28 @@ it("persists both button image states when motion is saved immediately after the
   expect(html).toContain(`data-putenggame-button-pressed-asset="${pressed}"`);
 });
 
-it("does not clear playback state while a scene playback option is being saved", async () => {
+it("clears the retired loop setting when replacing a scene background", async () => {
   htmlSource =
-    '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video"></div></main>';
+    '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video" data-loop="true"></div></main>';
   await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
   await act(async () => {
     await vi.waitFor(() => expect(workbenchProps?.backdrop).toBe("set"));
   });
 
-  const beforeSave = workbenchBackdropLoops.length;
   await act(async () => {
-    await workbenchProps!.onWriteBackdropLoop(true);
+    await workbenchProps!.onSetBackdrop({
+      name: "new.mp4",
+      type: "video",
+      source: { kind: "library", assetId: "new-video" },
+    });
   });
 
-  expect(workbenchBackdropLoops.slice(beforeSave)).toEqual(
-    expect.arrayContaining([true]),
-  );
-  expect(workbenchBackdropLoops.slice(beforeSave)).not.toContain(false);
+  expect(
+    persistedCodebase?.sources?.["nodes/start/index.html"],
+  ).not.toContain("data-loop");
 });
 
-it("persists a changed press-effect color on the selected button", async () => {
+it("removes legacy button particle effects when updating its motion", async () => {
   htmlSource = [
     '<button data-putenggame-motion="button-feedback"',
     ' data-putenggame-motion-mode="visual"',
@@ -281,10 +279,6 @@ it("persists a changed press-effect color on the selected button", async () => {
         mode: "visual",
         duration: 0.1,
         feedback: "hover-press",
-        pressEffect: "green-particle-burst",
-        effectColor: "#fe4120",
-        effectAnchorX: 50,
-        effectAnchorY: 50,
       },
       undefined,
       false,
@@ -293,12 +287,13 @@ it("persists a changed press-effect color on the selected button", async () => {
 
   const parsedButton = document.createElement("div");
   parsedButton.innerHTML = htmlSource;
+  expect(htmlSource).not.toMatch(/data-putenggame-motion-(?:press-effect|effect-)/);
   expect(
     parsePlayableMotionConfig(parsedButton.querySelector("button")!),
   ).toEqual(
     expect.objectContaining({
-      pressEffect: "green-particle-burst",
-      effectColor: "#fe4120",
+      kind: "button-feedback",
+      feedback: "hover-press",
     }),
   );
 });

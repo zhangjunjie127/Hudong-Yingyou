@@ -12,6 +12,7 @@ import {
   Film,
   GitBranch,
   LoaderCircle,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -151,6 +152,7 @@ export function PlayableStoryTreePanel({
   const [tree, setTree] = useState<PlayableStoryTree>();
   const [revision, setRevision] = useState<string>();
   const [selectedSectionId, setSelectedSectionId] = useState<string>();
+  const [editingSectionId, setEditingSectionId] = useState<string>();
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
   const [diff, setDiff] = useState<PlayableStoryTreeDiff>();
   const [pendingScreenplayDraft, setPendingScreenplayDraft] =
@@ -251,12 +253,9 @@ export function PlayableStoryTreePanel({
         if (normalized?.changed) {
           setNotice(t("storyTree.duplicateSceneNamesNormalized"));
         }
-        setSelectedSectionId(
-          detail.tree
-            ? playableStoryTreeSections(loadedTree)[0]?.id
-            : undefined,
-        );
-        setOpenItems(openFirstStoryTreeItems(loadedTree));
+        setSelectedSectionId(undefined);
+        setEditingSectionId(undefined);
+        setOpenItems(openAllStoryTreeItems(loadedTree));
       })
       .catch((cause) => {
         if (!disposed) setError(errorText(cause));
@@ -290,12 +289,9 @@ export function PlayableStoryTreePanel({
         setConfirmations([]);
         setVideoMatchReview(undefined);
         setSelectedVideoIds({});
-        setSelectedSectionId(
-          detail.tree
-            ? playableStoryTreeSections(loadedTree)[0]?.id
-            : undefined,
-        );
-        setOpenItems(openFirstStoryTreeItems(loadedTree));
+        setSelectedSectionId(undefined);
+        setOpenItems(openAllStoryTreeItems(loadedTree));
+        setEditingSectionId(undefined);
         if (normalized?.changed) {
           setNotice(t("storyTree.duplicateSceneNamesNormalized"));
         }
@@ -332,6 +328,15 @@ export function PlayableStoryTreePanel({
       return;
     setSelectedSectionId(sections[0]?.id);
   }, [sections, selectedSectionId, tree]);
+
+  useEffect(() => {
+    if (
+      editingSectionId &&
+      !sections.some((section) => section.id === editingSectionId)
+    ) {
+      setEditingSectionId(undefined);
+    }
+  }, [editingSectionId, sections]);
 
   useEffect(() => {
     if (!warningFocusRequest) return;
@@ -371,13 +376,15 @@ export function PlayableStoryTreePanel({
         const reconciled = reconcilePlayableStoryTree(tree, parsed.tree);
         setTree(reconciled.tree);
         setDiff(reconciled.diff);
-        setSelectedSectionId(playableStoryTreeSections(reconciled.tree)[0]?.id);
-        setOpenItems(openFirstStoryTreeItems(reconciled.tree));
+        setSelectedSectionId(undefined);
+        setOpenItems(openAllStoryTreeItems(reconciled.tree));
+        setEditingSectionId(undefined);
         setNotice(t("storyTree.importMerged"));
       } else {
         setTree(parsed.tree);
-        setSelectedSectionId(playableStoryTreeSections(parsed.tree)[0]?.id);
-        setOpenItems(openFirstStoryTreeItems(parsed.tree));
+        setSelectedSectionId(undefined);
+        setOpenItems(openAllStoryTreeItems(parsed.tree));
+        setEditingSectionId(undefined);
         setNotice(t("storyTree.importComplete"));
       }
       setDirty(true);
@@ -417,11 +424,9 @@ export function PlayableStoryTreePanel({
         materials: result.materials,
         savedFiles: result.savedFiles,
       });
-      const firstSection = playableStoryTreeSections(result.tree).find(
-        (section) => !section.sourceRemoved,
-      );
-      setSelectedSectionId(firstSection?.id);
-      setOpenItems(openFirstStoryTreeItems(result.tree));
+      setSelectedSectionId(undefined);
+      setOpenItems(openAllStoryTreeItems(result.tree));
+      setEditingSectionId(undefined);
       setNotice(
         t("storyTree.creationComplete", {
           novel: result.savedFiles.novel,
@@ -895,24 +900,6 @@ export function PlayableStoryTreePanel({
     }));
   }
 
-  function addChapter(): void {
-    const chapterNumber = (tree?.chapters.length ?? 0) + 1;
-    const chapterId = uniqueId(`chapter-manual-${chapterNumber}`);
-    updateTree((current) => ({
-      ...current,
-      chapters: [
-        ...current.chapters,
-        {
-          id: chapterId,
-          title: t("storyTree.newChapter"),
-          episodes: [],
-        },
-      ],
-    }));
-    setSelectedSectionId(undefined);
-    setOpenItems((current) => new Set([...current, chapterId]));
-  }
-
   function removeChapter(chapterId: string): void {
     if (!tree) return;
     const removedIds = new Set(
@@ -925,6 +912,9 @@ export function PlayableStoryTreePanel({
     updateTree((current) => removePlayableStoryTreeChapter(current, chapterId));
     if (selectedSectionId && removedIds.has(selectedSectionId)) {
       setSelectedSectionId(undefined);
+    }
+    if (editingSectionId && removedIds.has(editingSectionId)) {
+      setEditingSectionId(undefined);
     }
     setOpenItems((current) => {
       const next = new Set(current);
@@ -946,6 +936,9 @@ export function PlayableStoryTreePanel({
     );
     if (selectedSectionId && removedIds.has(selectedSectionId)) {
       setSelectedSectionId(undefined);
+    }
+    if (editingSectionId && removedIds.has(editingSectionId)) {
+      setEditingSectionId(undefined);
     }
     setOpenItems((current) => {
       const next = new Set(current);
@@ -978,6 +971,7 @@ export function PlayableStoryTreePanel({
       };
     });
     if (selectedSectionId === sectionId) setSelectedSectionId(undefined);
+    if (editingSectionId === sectionId) setEditingSectionId(undefined);
   }
 
   function addEpisode(chapterId?: string): void {
@@ -985,10 +979,7 @@ export function PlayableStoryTreePanel({
     const targetChapter =
       tree.chapters.find((chapter) => chapter.id === chapterId) ??
       tree.chapters.at(-1);
-    if (!targetChapter) {
-      addChapter();
-      return;
-    }
+    if (!targetChapter) return;
     const number = nextEpisodeNumber(tree);
     const episode: PlayableStoryTreeEpisode = {
       id: uniqueId(`${targetChapter.id}-episode-${number}`),
@@ -1020,10 +1011,7 @@ export function PlayableStoryTreePanel({
         .find((episode) =>
           episode.sections.some((section) => !section.sourceRemoved),
         );
-    if (!target) {
-      addChapter();
-      return;
-    }
+    if (!target) return;
     const sceneNumber =
       Math.max(0, ...target.sections.map((section) => section.sceneNumber)) + 1;
     const id = uniqueId(`manual-ep-${target.number}-scene-${sceneNumber}`);
@@ -1055,6 +1043,7 @@ export function PlayableStoryTreePanel({
       })),
     }));
     setSelectedSectionId(id);
+    setEditingSectionId(id);
     setOpenItems(
       (current) => new Set([...current, ...findParentIds(tree, target.id)]),
     );
@@ -1077,6 +1066,7 @@ export function PlayableStoryTreePanel({
   function selectStorySection(sectionId: string): void {
     const isSelected = selectedSectionId === sectionId;
     setSelectedSectionId(isSelected ? undefined : sectionId);
+    setEditingSectionId(undefined);
   }
 
   const canvasStatus = tree
@@ -1242,12 +1232,6 @@ export function PlayableStoryTreePanel({
                 />
               </div>
             </header>
-            <div className="story-tree-chapter-actions">
-              <button type="button" onClick={addChapter} disabled={busy}>
-                <Plus size={14} />
-                {t("storyTree.addChapter")}
-              </button>
-            </div>
             <div
               className="story-tree-chapter-list"
               aria-label={t("storyTree.chapterTab")}
@@ -1401,6 +1385,7 @@ export function PlayableStoryTreePanel({
                                   <div
                                     key={section.id}
                                     className="story-tree-section-entry"
+                                    data-scene-id={section.id}
                                   >
                                     <div className="story-tree-section-row">
                                       <StoryTreeInlineNameEditor
@@ -1439,6 +1424,38 @@ export function PlayableStoryTreePanel({
                                       />
                                       <button
                                         type="button"
+                                        className="story-tree-screenplay-edit-toggle"
+                                        title={t(
+                                          editingSectionId === section.id
+                                            ? "storyTree.finishScreenplayEdit"
+                                            : "storyTree.editScreenplay",
+                                        )}
+                                        aria-label={t(
+                                          editingSectionId === section.id
+                                            ? "storyTree.finishScreenplayEdit"
+                                            : "storyTree.editScreenplay",
+                                        )}
+                                        aria-pressed={
+                                          editingSectionId === section.id
+                                        }
+                                        disabled={busy}
+                                        onClick={() => {
+                                          setSelectedSectionId(section.id);
+                                          setEditingSectionId((current) =>
+                                            current === section.id
+                                              ? undefined
+                                              : section.id,
+                                          );
+                                        }}
+                                      >
+                                        {editingSectionId === section.id ? (
+                                          <Check size={14} aria-hidden="true" />
+                                        ) : (
+                                          <Pencil size={13} aria-hidden="true" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
                                         className="story-tree-delete-item story-tree-row-delete"
                                         title={t("storyTree.removeScene")}
                                         aria-label={t("storyTree.removeScene")}
@@ -1456,7 +1473,7 @@ export function PlayableStoryTreePanel({
                                         <Trash2 size={14} />
                                       </button>
                                     </div>
-                                    {section.id === selectedSectionId ? (
+                                    {editingSectionId === section.id ? (
                                       <StoryTreeSectionEditor
                                         section={section}
                                         disabled={busy}
@@ -1481,7 +1498,11 @@ export function PlayableStoryTreePanel({
                                           patchSection(section.id, patch)
                                         }
                                       />
-                                    ) : null}
+                                    ) : (
+                                      <StoryTreeScreenplayPreview
+                                        section={section}
+                                      />
+                                    )}
                                   </div>
                                 ))}
                               <button
@@ -2028,19 +2049,101 @@ function StoryTreeSectionEditor({
   );
 }
 
+function StoryTreeScreenplayPreview({
+  section,
+}: {
+  section: PlayableStoryTreeSection;
+}) {
+  const lines = section.scriptText.split(/\r?\n/u);
+  const parsedBeats = section.scriptText.trim()
+    ? parsePlayableStoryTreeBeats(
+        section.id,
+        section.scriptText,
+        section.beats,
+      )
+    : section.beats;
+  let beatIndex = 0;
+
+  return (
+    <div
+      className="story-tree-screenplay-preview"
+      data-testid="story-tree-screenplay-preview"
+      aria-label={`${section.title} ${t("storyTree.screenplayText")}`}
+    >
+      {section.scriptText.trim()
+        ? lines.map((line, index) => {
+            if (!line.trim()) {
+              return (
+                <div
+                  className="story-tree-screenplay-blank"
+                  aria-hidden="true"
+                  key={`blank-${index}`}
+                />
+              );
+            }
+            const beat = parsedBeats[beatIndex++];
+            return (
+              <ScreenplayPreviewLine
+                key={beat?.id ?? `line-${index}`}
+                text={line}
+                kind={beat?.kind}
+              />
+            );
+          })
+        : parsedBeats.length
+          ? parsedBeats.map((beat) => (
+              <ScreenplayPreviewLine
+                key={beat.id}
+                text={beat.text}
+                kind={beat.kind}
+              />
+            ))
+          : (
+              <p className="story-tree-screenplay-empty">
+                {t("storyTree.screenplayBodyEmpty")}
+              </p>
+            )}
+    </div>
+  );
+}
+
+function ScreenplayPreviewLine({
+  text,
+  kind,
+}: {
+  text: string;
+  kind?: PlayableStoryTreeSection["beats"][number]["kind"];
+}) {
+  const labelKey =
+    kind === "choice"
+      ? "storyTree.beatChoice"
+      : kind === "operation"
+        ? "storyTree.beatOperation"
+        : kind === "state"
+          ? "storyTree.beatState"
+          : undefined;
+  return (
+    <div
+      className={`story-tree-screenplay-line${labelKey ? ` is-${kind}` : ""}`}
+    >
+      {labelKey ? <small>{t(labelKey)}</small> : null}
+      <span>{text}</span>
+    </div>
+  );
+}
+
 function emptyTree(): PlayableStoryTree {
   return { version: 1, chapters: [], links: [] };
 }
 
-function openFirstStoryTreeItems(
+function openAllStoryTreeItems(
   tree: PlayableStoryTree | undefined,
 ): Set<string> {
-  const firstChapter = tree?.chapters[0];
-  const firstEpisode = firstChapter?.episodes[0];
   return new Set(
-    [firstChapter?.id, firstEpisode?.id].filter((id): id is string =>
-      Boolean(id),
-    ),
+    tree?.chapters.flatMap((chapter) => [
+      chapter.id,
+      ...chapter.episodes.map((episode) => episode.id),
+    ]) ?? [],
   );
 }
 

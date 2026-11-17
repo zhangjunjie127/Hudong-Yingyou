@@ -271,6 +271,17 @@ export class CheckpointStore {
     );
   }
 
+  /** Checks the checkpoint store before a message is accepted for generation. */
+  assertUsable(project: CheckpointProject): Promise<void> {
+    return this.#serialize(project, async () => {
+      const gitdir = checkpointDirectory(project);
+      await initialize(gitdir);
+      const head = await readHead(gitdir);
+      if (head) await readCommit(gitdir, head);
+      await this.#unfinished(gitdir);
+    });
+  }
+
   /**
    * Resolves when no snapshot, restore or undo of the project is under way or
    * waiting in this store. A caller that is about to remove the project waits

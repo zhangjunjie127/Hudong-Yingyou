@@ -294,13 +294,68 @@ const SAFE_OUTSIDE = [
   "/Library/Developer",
 ].map((root) => path.resolve(root));
 
-function commandPaths(command: string, workspace: string): string[] {
-  // Quotes are dropped first, so a path inside `sh -c '…'` or a quoted argument is seen too.
-  const words = command.replace(/["'`]/g, " ").split(/[\s;&|()<>]+/);
+function commandWords(
+  command: string,
+): Array<{ value: string; quote?: string }> {
+  const words: Array<{ value: string; quote?: string }> = [];
+  let value = "";
+  let quote: string | undefined;
+  let tokenQuote: string | undefined;
+  const flush = () => {
+    if (value) words.push({ value, ...(tokenQuote ? { quote: tokenQuote } : {}) });
+    value = "";
+    tokenQuote = undefined;
+  };
+  for (let index = 0; index < command.length; index += 1) {
+    const character = command[index]!;
+    if (quote) {
+      if (character === quote) {
+        quote = undefined;
+      } else if (
+        character === "\\" &&
+        quote === '"' &&
+        command[index + 1] === '"'
+      ) {
+        value += '"';
+        index += 1;
+      } else {
+        value += character;
+      }
+      continue;
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character;
+      tokenQuote ??= character;
+    } else if (/[\s;&|()<>]/.test(character)) {
+      flush();
+    } else {
+      value += character;
+    }
+  }
+  flush();
+  return words;
+}
+
+function commandPaths(
+  command: string,
+  workspace: string,
+  depth = 0,
+): string[] {
+  const words = commandWords(command);
   const paths: string[] = [];
-  for (const raw of words) {
-    const word = raw.replace(/^[A-Za-z_][A-Za-z0-9_]*=/, "");
+  for (let index = 0; index < words.length; index += 1) {
+    const token = words[index]!;
+    const word = token.value.replace(/^[A-Za-z_][A-Za-z0-9_]*=/, "");
     if (!word) continue;
+    const previous = words[index - 1]?.value;
+    const nestedCommand =
+      token.quote === "`" ||
+      (previous !== undefined && /^-[A-Za-z]*c$/i.test(previous)) ||
+      previous === "/c" ||
+      /[$();|<>]/.test(word);
+    if (depth < 3 && nestedCommand) {
+      paths.push(...commandPaths(word, workspace, depth + 1));
+    }
     if (
       word.startsWith("~") ||
       word.startsWith("$HOME") ||

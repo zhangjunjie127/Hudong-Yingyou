@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  language,
+  readLanguagePreference,
   resolveLanguage,
   t,
   translateText,
@@ -47,7 +47,10 @@ describe("UI translations", () => {
 
 describe("language preference", () => {
   it("defaults to Simplified Chinese and supports an explicit English choice", () => {
-    expect(language).toBe("zh-CN");
+    localStorage.removeItem("ohmygame:language");
+    expect(readLanguagePreference()).toBe("zh-CN");
+    localStorage.setItem("ohmygame:language", "en");
+    expect(readLanguagePreference()).toBe("en");
     expect(resolveLanguage("en")).toBe("en");
     expect(resolveLanguage("zh-CN")).toBe("zh-CN");
   });

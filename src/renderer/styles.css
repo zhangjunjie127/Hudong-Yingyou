@@ -6345,25 +6345,6 @@ button {
   color: var(--warning);
 }
 
-.story-tree-chapter-actions {
-  display: flex;
-  padding: 8px 10px 4px;
-}
-
-.story-tree-chapter-actions button {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-}
-
 .story-tree-chapter-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -7444,6 +7425,88 @@ button {
   align-items: center;
   grid-column: 1 / -1;
   gap: 7px;
+}
+
+.story-tree-screenplay-edit-toggle {
+  display: inline-grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.story-tree-screenplay-edit-toggle:hover {
+  border-color: var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.story-tree-screenplay-preview {
+  min-width: 0;
+  margin: 0 0 10px 10px;
+  padding: 0 6px 0 9px;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.story-tree-screenplay-line {
+  min-width: 0;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.story-tree-screenplay-line.is-choice,
+.story-tree-screenplay-line.is-operation {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin: 5px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  font-weight: 600;
+}
+
+.story-tree-screenplay-line.is-choice > small {
+  color: var(--accent);
+}
+
+.story-tree-screenplay-line.is-operation {
+  border-left-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+}
+
+.story-tree-screenplay-line.is-operation > small {
+  color: var(--warning);
+}
+
+.story-tree-screenplay-line.is-state > small {
+  color: var(--story-affection);
+}
+
+.story-tree-screenplay-line > small {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.story-tree-screenplay-blank {
+  height: 8px;
+}
+
+.story-tree-screenplay-empty {
+  margin: 4px 0;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .story-tree-section-select {
@@ -18731,8 +18794,7 @@ button {
 .playable-global-font-error {
   color: var(--danger);
 }
-.playable-preview-media-group
-  :is(.playable-no-input-options, .playable-preview-media-playback) {
+.playable-preview-media-group .playable-no-input-options {
   padding-right: 0;
   padding-left: 0;
 }
@@ -19101,83 +19163,6 @@ button {
   padding: 0;
   accent-color: var(--accent);
 }
-.playable-preview-motion-effect-library {
-  display: grid;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.playable-preview-motion-effect-library > label {
-  display: grid;
-  grid-template-columns: minmax(78px, 34%) minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-}
-.playable-preview-motion-effect-anchor {
-  display: grid;
-  gap: 6px;
-}
-.playable-preview-motion-effect-anchor > strong {
-  font-size: 11px;
-}
-.playable-preview-motion-effect-color {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-}
-.playable-preview-motion-effect-color-value {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.playable-preview-motion-effect-color input[type="color"] {
-  width: 34px;
-  height: 26px;
-  min-width: 34px;
-  padding: 2px;
-  cursor: pointer;
-}
-.playable-preview-motion-effect-color output {
-  color: var(--text-muted);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.playable-preview-motion-effect-anchor > label {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) 34px;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-}
-.playable-preview-motion-effect-anchor input[type="range"] {
-  height: 16px;
-  padding: 0;
-  accent-color: #a2ff32;
-}
-.playable-preview-motion-effect-offset {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.playable-preview-motion-effect-offset > label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 58px;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-}
-.playable-preview-motion-effect-offset input {
-  width: 100%;
-  min-width: 0;
-}
-.playable-preview-motion-effect-anchor output {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
 .playable-preview-motion-timing {
   display: grid;
   gap: 6px;
@@ -19348,41 +19333,6 @@ button {
 .playable-no-input-hint.is-placeholder {
   visibility: hidden;
 }
-.playable-preview-media-playback {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 2px 8px 4px;
-}
-.playable-preview-toolbar .playable-preview-media-playback label {
-  display: flex;
-  min-width: 0;
-  height: 30px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--control-surface);
-  cursor: pointer;
-}
-.playable-preview-media-playback label:has(input:checked) {
-  background: var(--control-selected);
-}
-.playable-preview-media-playback.is-unavailable {
-  opacity: 0.55;
-}
-.playable-preview-media-playback input[type="radio"] {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-.playable-preview-media-playback label span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .playable-preview-toolbar .playable-preview-popover.is-media button[aria-pressed="true"] {
   background: var(--control-selected);
 }
@@ -19390,9 +19340,6 @@ button {
   justify-content: space-between;
 }
 .playable-no-input-options label:hover:not(:has(input:disabled)):not(
-    :has(input:checked)
-  ),
-.playable-preview-media-playback label:hover:not(:has(input:disabled)):not(
     :has(input:checked)
   ) {
   background: var(--menu-hover);

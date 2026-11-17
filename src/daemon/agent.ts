@@ -62,7 +62,7 @@ export interface CodingSession {
   clearQueue?(): { steering: string[]; followUp: string[] };
   navigateTree?(targetId: string, options?: { summarize?: boolean }): Promise<{ editorText?: string; cancelled: boolean }>;
   abort(): Promise<void>;
-  dispose(): void;
+  dispose(): void | Promise<void>;
   subscribe(listener: (event: AgentSessionEvent) => void): () => void;
   setModel?(model: RuntimeModel): Promise<void>;
   readonly thinkingLevel?: AgentReasoningLevel;
@@ -482,6 +482,7 @@ interface PendingQuestionnaire {
 
 export class AgentManager {
   readonly #sessions = new Map<string, ManagedSession>();
+  readonly #sessionDisposals = new Set<Promise<void>>();
   readonly #sessionLoads = new Map<string, Promise<ManagedSession>>();
   readonly #activeTurns = new Map<string, ActiveTurn>();
   readonly #agentStates = new Map<string, ConversationAgentState>();
@@ -1543,10 +1544,11 @@ export class AgentManager {
     await Promise.allSettled(sessions.map(({ session }) => session.abort()));
     await Promise.allSettled([...this.#runs]);
     await Promise.allSettled([...this.#queueMutations.values()]);
-    for (const managed of sessions) {
-      managed.unsubscribe();
-      managed.session.dispose();
-    }
+    for (const managed of sessions) managed.unsubscribe();
+    await Promise.allSettled(
+      sessions.map(({ session }) => this.#disposeSession(session)),
+    );
+    await Promise.allSettled([...this.#sessionDisposals]);
     this.#sessions.clear();
   }
 
@@ -1743,7 +1745,7 @@ export class AgentManager {
       [],
     )))(project, conversation);
     if (this.#closing) {
-      session.dispose();
+      await this.#disposeSession(session);
       throw new Error("Agent manager is closing");
     }
     const unsubscribe = session.subscribe((event) => this.#forwardEvent(project.id, conversation.summary.id, event));
@@ -2248,8 +2250,23 @@ export class AgentManager {
     const managed = this.#sessions.get(key);
     if (!managed) return;
     managed.unsubscribe();
-    managed.session.dispose();
+    void this.#disposeSession(managed.session);
     this.#sessions.delete(key);
+  }
+
+  #disposeSession(session: CodingSession): Promise<void> {
+    let disposal: Promise<void>;
+    try {
+      disposal = Promise.resolve(session.dispose());
+    } catch (cause) {
+      disposal = Promise.reject(cause);
+    }
+    this.#sessionDisposals.add(disposal);
+    void disposal.then(
+      () => this.#sessionDisposals.delete(disposal),
+      () => this.#sessionDisposals.delete(disposal),
+    );
+    return disposal;
   }
 }
 

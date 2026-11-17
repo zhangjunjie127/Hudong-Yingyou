@@ -268,7 +268,6 @@ export function playableRuntimeKey(definition: NodePlayerDefinition): string {
     nodes,
     settingsButton,
     returnButton,
-    buttonSoundAssetId,
     globalFontFamily: _globalFontFamily,
     assets,
     ...graph
@@ -277,8 +276,7 @@ export function playableRuntimeKey(definition: NodePlayerDefinition): string {
     Object.entries(assets).filter(
       ([assetId]) =>
         (assetId !== settingsButton?.iconAssetId &&
-          assetId !== returnButton?.iconAssetId &&
-          assetId !== buttonSoundAssetId) ||
+          assetId !== returnButton?.iconAssetId) ||
         nodes.some((node) => node.assets.includes(assetId)),
     ),
   );

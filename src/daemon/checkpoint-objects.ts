@@ -70,6 +70,7 @@ const COMPRESSION = { level: 1 };
 
 const deflateBuffer = promisify(deflate);
 const inflateBuffer = promisify(inflate);
+const objectWrites = new Map<string, Promise<void>>();
 
 type ObjectType = "blob" | "tree" | "commit";
 
@@ -152,11 +153,16 @@ export async function initialize(gitdir: string): Promise<void> {
 
 /** The newest commit, or undefined when there is none yet. */
 export async function readHead(gitdir: string): Promise<string | undefined> {
-  const oid = await readFile(path.join(gitdir, HEAD_REF), "utf8").then(
-    (text) => text.trim(),
-    () => undefined,
+  const text = await readFile(path.join(gitdir, HEAD_REF), "utf8").catch(
+    (cause: NodeJS.ErrnoException) => {
+      if (cause.code === "ENOENT") return undefined;
+      throw cause;
+    },
   );
-  return oid && isOid(oid) ? oid : undefined;
+  if (text === undefined) return undefined;
+  const oid = text.trim();
+  if (!isOid(oid)) throw new Error("Invalid checkpoint reference");
+  return oid;
 }
 
 export async function writeHead(gitdir: string, commit: string): Promise<void> {
@@ -605,6 +611,34 @@ async function storeObject(
   valid: () => Promise<boolean>,
 ): Promise<void> {
   await mkdir(path.dirname(target), { recursive: true });
+  const key = path.resolve(target);
+  while (true) {
+    const pending = objectWrites.get(key);
+    if (pending) {
+      try {
+        await pending;
+        return;
+      } catch {
+        continue;
+      }
+    }
+
+    const operation = publishObject(target, write, valid);
+    let tracked!: Promise<void>;
+    tracked = operation.finally(() => {
+      if (objectWrites.get(key) === tracked) objectWrites.delete(key);
+    });
+    objectWrites.set(key, tracked);
+    await tracked;
+    return;
+  }
+}
+
+async function publishObject(
+  target: string,
+  write: (temporary: string) => Promise<void>,
+  valid: () => Promise<boolean>,
+): Promise<void> {
   // The name git gives its own unfinished objects, which it knows to ignore.
   const temporary = path.join(path.dirname(target), `tmp_obj_${randomUUID()}`);
   try {

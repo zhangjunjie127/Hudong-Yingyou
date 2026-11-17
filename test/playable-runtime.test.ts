@@ -134,7 +134,7 @@ describe("Node Runtime", () => {
     );
     const compiled = createCompiledGraph();
     compiled.nodes.menu!.html =
-      '<main><div data-media="backdrop" data-asset="opening" data-type="video"></div></main>';
+      '<main><div data-media="backdrop" data-asset="opening" data-type="video" data-loop="true"></div></main>';
     const { runtime, host } = createRuntime({ graph, compiled });
 
     await runtime.start();

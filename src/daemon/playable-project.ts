@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  removeRetiredPlayableGraphSettings,
   validateNodeGraph,
   type NodeGraphValidationMode,
 } from "../shared/playable-graph-validation.js";
@@ -44,7 +45,9 @@ export async function validatePlayableProject(
 
   let graph: NodeGraph;
   try {
-    graph = JSON.parse(source) as NodeGraph;
+    graph = removeRetiredPlayableGraphSettings(
+      JSON.parse(source) as unknown,
+    ) as NodeGraph;
   } catch {
     return {
       ok: false,

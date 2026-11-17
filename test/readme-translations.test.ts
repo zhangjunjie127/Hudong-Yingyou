@@ -68,8 +68,8 @@ describe("README translations", () => {
       readme("README.md"),
       readme("README.zh-CN.md"),
     ]);
-    expect(english).toContain('<a href="README.zh-CN.md">简体中文</a>');
-    expect(chinese).toContain('<a href="README.md">English</a>');
+    expect(english).toContain("[简体中文](README.zh-CN.md)");
+    expect(chinese).toContain("[English](README.md)");
   });
 
   it("points in-page links at existing headings", async () => {

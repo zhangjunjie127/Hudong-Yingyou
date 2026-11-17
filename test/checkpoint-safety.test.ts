@@ -21,6 +21,7 @@ import {
   checkpointDirectory,
 } from "../src/daemon/checkpoints.js";
 import {
+  blobId,
   DamagedObjectError,
   readCommitTree,
   readTree,
@@ -87,6 +88,41 @@ function objectFile(project: Awaited<ReturnType<typeof game>>, oid: string) {
     oid.slice(2),
   );
 }
+
+it("publishes one copy when a snapshot has identical files on Windows", async () => {
+  const project = await game();
+  await writeFile(path.join(project.workspacePath, "src/b.ts"), "one");
+  const target = objectFile(project, blobId(Buffer.from("one")));
+  let releaseLooks!: () => void;
+  const bothLooked = new Promise<void>((resolve) => {
+    releaseLooks = resolve;
+  });
+  let targetLooks = 0;
+  let publications = 0;
+  hooks.beforeStat = async (lookedAt) => {
+    if (lookedAt !== target) return;
+    targetLooks += 1;
+    if (targetLooks <= 2) {
+      if (targetLooks === 2) releaseLooks();
+      await bothLooked;
+      return;
+    }
+    throw Object.assign(new Error("object is briefly unavailable"), {
+      code: "EPERM",
+    });
+  };
+  hooks.beforeRename = async (renamedTo) => {
+    if (renamedTo !== target) return;
+    publications += 1;
+    if (publications > 1)
+      throw Object.assign(new Error("destination already exists"), {
+        code: "EPERM",
+      });
+  };
+
+  await expect(new CheckpointStore().snapshot(project)).resolves.toBeTruthy();
+  expect(publications).toBe(1);
+});
 
 it("rolls files back when persisting the associated conversation rewind fails", async () => {
   const project = await game();

@@ -53,7 +53,7 @@ export const PLAYABLE_PRESETS: PlayablePreset[] = [
     label: "Blank",
     summary: "A video or an image, then next",
     brief:
-      "A full-screen background whose advance behavior is inferred from its playback mode and controls. A single-play video can advance when it ends, while looping videos, images, and empty backgrounds can be clicked only when the Scene has no interactive controls. The author sets the background from the editor. Build the screen over the background (a `.subtitle` for a line of dialogue, for example), and rename `next` or add Signals for each outcome the player can reach.",
+      "A full-screen background whose advance behavior is inferred from its media and controls. A video can advance when it ends, while images and empty backgrounds can be clicked only when the Scene has no interactive controls. The author sets the background from the editor. Build the screen over the background (a `.subtitle` for a line of dialogue, for example), and rename `next` or add Signals for each outcome the player can reach.",
     signals: [signal("next", "Next")],
     source: blankSource,
   },

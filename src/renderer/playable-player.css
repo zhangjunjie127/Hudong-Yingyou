@@ -221,8 +221,27 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
 }
 
 .playable-thumbnail-page {
+  display: grid;
   width: 100vw;
   height: 100vh;
+  place-items: center;
+  overflow: hidden;
+  background: #090a0c;
+  color: #f2f3f5;
+}
+
+.playable-thumbnail-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.playable-thumbnail-page-state {
+  max-width: min(480px, calc(100vw - 32px));
+  color: #c8ccd2;
+  font: 14px/1.5 system-ui, sans-serif;
+  text-align: center;
 }
 
 .playable-player-settings-trigger {

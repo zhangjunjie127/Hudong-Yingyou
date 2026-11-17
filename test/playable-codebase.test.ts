@@ -131,7 +131,96 @@ describe("Playable codebase", () => {
     ).resolves.toBeDefined();
     expect(
       await readFile(path.join(workspace, PROJECT_STYLE_MIGRATION_FILE), "utf8"),
-    ).toBe('{\n  "version": 2\n}\n');
+    ).toBe('{\n  "version": 5\n}\n');
+  });
+
+  it("removes retired background, button settings, and button effects", async () => {
+    const workspace = await temporaryWorkspace();
+    await createNodeCodebase(
+      workspace,
+      createStarterCodebaseWithScene("Retired settings", {
+        width: 1280,
+        height: 720,
+      }),
+    );
+    const graphPath = path.join(workspace, "graph.json");
+    const graph = JSON.parse(await readFile(graphPath, "utf8")) as Record<
+      string,
+      any
+    >;
+    graph.assets.click = {
+      type: "audio",
+      source: { kind: "library", assetId: "old-click" },
+    };
+    graph.buttonSoundAssetId = "click";
+    await writeFile(graphPath, `${JSON.stringify(graph, null, 2)}\n`);
+
+    const htmlPath = path.join(workspace, graph.nodes[0].source.html);
+    const html = await readFile(htmlPath, "utf8");
+    await writeFile(
+      htmlPath,
+      html.replace(
+        'data-media="backdrop"',
+        'data-media="backdrop" data-loop="true"',
+      ).replace(
+        "</main>",
+        '  <button data-putenggame-motion-press-effect="green-particle-burst" data-putenggame-motion-effect-color="#00ff00">Go</button>\n</main>',
+      ),
+    );
+    const helperPath = path.join(workspace, "shared/style/components.js");
+    const helper = await readFile(helperPath, "utf8");
+    await writeFile(
+      helperPath,
+      helper
+        .replace(
+          "A video plays once with sound and stops on its last frame.",
+          'A video plays once with sound and stops on its last frame by default;\n * set data-loop="true" on the backdrop to loop it.',
+        )
+        .replace(
+          "video.playsInline = true;",
+          'video.playsInline = true;\n  video.loop = backdrop.getAttribute("data-loop") === "true";',
+        ),
+    );
+    const instructionsPath = path.join(workspace, "AGENTS.md");
+    const instructions = await readFile(instructionsPath, "utf8");
+    await writeFile(
+      instructionsPath,
+      instructions
+        .replace(
+          "Background videos play once and stop on their last frame.",
+          'Set `data-loop="true"` on the backdrop for looping video; otherwise it plays once and stops on its last frame.',
+        )
+        .replace(
+          "A video advances on ended only when the Scene has no interactive controls; an image or empty background advances on a Scene click only when the Scene has no interactive controls.",
+          "A single-play video advances on ended only when the Scene has no interactive controls; an image, looping video, or empty background advances on a Scene click only when the Scene has no interactive controls.",
+        ),
+    );
+    await writeFile(
+      path.join(workspace, PROJECT_STYLE_MIGRATION_FILE),
+      '{\n  "version": 3\n}\n',
+    );
+
+    await openNodeCodebaseDetail(workspace);
+
+    const migratedGraph = JSON.parse(await readFile(graphPath, "utf8")) as Record<
+      string,
+      any
+    >;
+    expect(migratedGraph).not.toHaveProperty("buttonSoundAssetId");
+    expect(migratedGraph.assets).not.toHaveProperty("click");
+    const migratedHtml = await readFile(htmlPath, "utf8");
+    expect(migratedHtml).not.toContain("data-loop");
+    expect(migratedHtml).not.toContain("data-putenggame-motion-press-effect");
+    expect(migratedHtml).not.toContain("data-putenggame-motion-effect-color");
+    expect(await readFile(helperPath, "utf8")).not.toContain("data-loop");
+    expect(await readFile(instructionsPath, "utf8")).not.toContain("data-loop");
+    expect(
+      await readFile(
+        path.join(workspace, PROJECT_STYLE_MIGRATION_FILE),
+        "utf8",
+      ),
+    ).toBe('{\n  "version": 5\n}\n');
+    await expect(buildPlayableProject(workspace, "draft")).resolves.toBeDefined();
   });
 
   it("removes only the legacy letterbox rule when opening an existing project", async () => {
@@ -170,7 +259,7 @@ describe("Playable codebase", () => {
         path.join(workspace, PROJECT_STYLE_MIGRATION_FILE),
         "utf8",
       ),
-    ).toBe('{\n  "version": 2\n}\n');
+    ).toBe('{\n  "version": 5\n}\n');
   });
 
   it("preserves customized Project Style files and does not repeat the migration", async () => {

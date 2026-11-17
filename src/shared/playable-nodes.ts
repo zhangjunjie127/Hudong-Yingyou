@@ -105,8 +105,6 @@ export interface NodeGraph {
   settingsButton?: PlayableSettingsButton;
   /** One return-to-pause-menu entry shared by every Scene in the game. */
   returnButton?: PlayableReturnButton;
-  /** One button sound shared by every Scene and player-owned control. */
-  buttonSoundAssetId?: string;
   /** One font family that overrides text and button fonts across every Scene. */
   globalFontFamily?: string;
   nodes: PlayableNode[];

@@ -6,6 +6,10 @@ import { translateText } from "../src/renderer/i18n.js";
 import { PlayableAffectionDialog } from "../src/renderer/playable-affection-dialog.js";
 import type { PlayableAffectionConfig } from "../src/shared/playable-affection.js";
 
+vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+});
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const config: PlayableAffectionConfig = {

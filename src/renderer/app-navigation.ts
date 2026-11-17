@@ -24,7 +24,7 @@ function returnHash(hash: unknown): string | undefined {
   if (typeof hash !== "string" || !hash.startsWith("#/")) return;
   const route = parseAppRoute(hash);
   if (
-    ["project", "playtest", "plugin-builder"].includes(route.page)
+    ["project", "playtest", "thumbnail", "plugin-builder"].includes(route.page)
   )
     return;
   if (route.page === "home" && hash !== "#/" && hash !== "#/home") return;
@@ -112,8 +112,15 @@ export function useAppNavigation() {
       hash: string,
       options: { replace?: boolean; state?: Record<string, unknown> } = {},
     ) => {
+      const destination = parseAppRoute(hash);
+      const previous = current.current;
+      const state =
+        options.state ??
+        (destination.page === "project" && previous.route.page === "project"
+          ? previous.state
+          : {});
       window.history[options.replace ? "replaceState" : "pushState"](
-        options.state ?? {},
+        state,
         "",
         hash,
       );

@@ -45,7 +45,7 @@ it("defaults the Library picker to the current project", async () => {
   const selects = document.querySelectorAll<HTMLSelectElement>(".library-filter-popover select");
   expect(selects).toHaveLength(2);
   expect([...selects].map((select) => ({ value: select.value, options: [...select.options].map((option) => option.value) }))).toEqual([
-    { value: "saved", options: ["saved", "generated", "uploaded", "workspace", "all"] },
+    { value: "saved", options: ["saved", "generated", "uploaded", "local", "workspace", "all"] },
     { value: project.id, options: ["", "unassigned", otherProject.id, project.id] },
   ]);
 });

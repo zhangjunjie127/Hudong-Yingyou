@@ -109,9 +109,7 @@ import {
   clearPlayableBackdrop,
   playableBackdrop,
   playableBackdropAsset,
-  playableBackdropLoops,
   setPlayableBackdrop,
-  setPlayableBackdropLoop,
 } from "../shared/playable-backdrop.js";
 import {
   addPlayableGraphAsset,
@@ -124,11 +122,6 @@ import {
   type PlayablePresetSummary,
   type PlayableProjectValidationIssue,
 } from "../shared/playable-editor.js";
-import {
-  normalizePlayableSettingsButtonPosition,
-  normalizePlayableSettingsButtonSize,
-} from "../shared/playable-settings-button.js";
-import { normalizePlayableReturnButton } from "../shared/playable-return-button.js";
 import type { PlayableExportTargetId } from "../shared/playable-export-platforms.js";
 import {
   addPlayableNode,
@@ -421,16 +414,12 @@ export function PlayableEditorWorkspace({
 
   // Whether the open Scene has a background the editor can set, and whether it shows anything yet.
   const [backdrop, setBackdrop] = useState<"missing" | "set">();
-  const [backdropType, setBackdropType] = useState<"image" | "video">();
-  const [backdropLoop, setBackdropLoop] = useState(false);
   const [noInputMode, setNoInputMode] = useState<
     PlayableNoInputMode | undefined
   >();
   const openedHtml = openedNode?.source.html;
   useEffect(() => {
     setBackdrop(undefined);
-    setBackdropType(undefined);
-    setBackdropLoop(false);
     setNoInputMode(undefined);
   }, [projectId, openedHtml, openedNode?.id, workspaceRevision]);
 
@@ -484,8 +473,6 @@ export function PlayableEditorWorkspace({
               }
             }
           }
-          setBackdropType(html ? playableBackdropAsset(html)?.type : undefined);
-          setBackdropLoop(html ? playableBackdropLoops(html) : false);
           setNoInputMode(html ? playableNoInputMode(html) : undefined);
         }
       },
@@ -1233,175 +1220,6 @@ export function PlayableEditorWorkspace({
     await save({ graph, editorLayout: current.editorLayout });
   }
 
-  async function writeSettingsButtonIcon(
-    asset: PlayableAssetRequest,
-  ): Promise<string | undefined> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current || asset.type !== "image") return undefined;
-    const declared = addPlayableGraphAsset(current.graph, asset);
-    const position = normalizePlayableSettingsButtonPosition(
-      current.graph.settingsButton,
-      current.graph.viewport,
-    );
-    const graph = declared.graph;
-    const previousAssetId = graph.settingsButton?.iconAssetId;
-    graph.settingsButton = {
-      ...graph.settingsButton,
-      ...position,
-      iconAssetId: declared.assetId,
-    };
-    if (
-      previousAssetId &&
-      previousAssetId !== declared.assetId &&
-      graph.returnButton?.iconAssetId !== previousAssetId &&
-      !graph.nodes.some((node) => node.assets.includes(previousAssetId))
-    )
-      delete graph.assets[previousAssetId];
-    await writeGraph(graph, t("playableWorkbench.historySetSettingsButtonIcon"));
-    return declared.assetId;
-  }
-
-  async function writeSettingsButtonPosition(position: {
-    x: number;
-    y: number;
-  }): Promise<boolean> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current) return false;
-    const normalized = normalizePlayableSettingsButtonPosition(
-      position,
-      current.graph.viewport,
-    );
-    const graph = {
-      ...current.graph,
-      settingsButton: {
-        ...current.graph.settingsButton,
-        ...normalized,
-      },
-    };
-    await writeGraph(graph, t("playableWorkbench.historyMoveSettingsButton"));
-    return true;
-  }
-
-  async function writeSettingsButtonSize(size: number): Promise<boolean> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current) return false;
-    const graph = { ...current.graph };
-    graph.settingsButton = {
-      ...normalizePlayableSettingsButtonPosition(
-        graph.settingsButton,
-        graph.viewport,
-      ),
-      ...graph.settingsButton,
-      size: normalizePlayableSettingsButtonSize(size),
-    };
-    await writeGraph(
-      graph,
-      t("playableWorkbench.historySetSettingsButtonSize"),
-    );
-    return true;
-  }
-
-  async function writeReturnButtonIcon(
-    asset: PlayableAssetRequest,
-  ): Promise<string | undefined> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current || asset.type !== "image") return undefined;
-    const declared = addPlayableGraphAsset(current.graph, asset);
-    const normalized = normalizePlayableReturnButton(
-      current.graph.returnButton,
-      current.graph.viewport,
-    );
-    const graph = declared.graph;
-    const previousAssetId = graph.returnButton?.iconAssetId;
-    graph.returnButton = {
-      ...normalized,
-      ...graph.returnButton,
-      iconAssetId: declared.assetId,
-    };
-    if (
-      previousAssetId &&
-      previousAssetId !== declared.assetId &&
-      graph.settingsButton?.iconAssetId !== previousAssetId &&
-      !graph.nodes.some((node) => node.assets.includes(previousAssetId))
-    )
-      delete graph.assets[previousAssetId];
-    await writeGraph(graph, t("playableWorkbench.historySetReturnButtonIcon"));
-    return declared.assetId;
-  }
-
-  async function writeReturnButtonPosition(position: {
-    x: number;
-    y: number;
-  }): Promise<boolean> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current) return false;
-    const normalized = normalizePlayableReturnButton(
-      { ...current.graph.returnButton, ...position },
-      current.graph.viewport,
-    );
-    const graph = {
-      ...current.graph,
-      returnButton: {
-        ...current.graph.returnButton,
-        ...normalized,
-      },
-    };
-    await writeGraph(graph, t("playableWorkbench.historyMoveReturnButton"));
-    return true;
-  }
-
-  async function writeReturnButtonSize(size: number): Promise<boolean> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current) return false;
-    const normalized = normalizePlayableReturnButton(
-      { ...current.graph.returnButton, size },
-      current.graph.viewport,
-    );
-    const graph = {
-      ...current.graph,
-      returnButton: {
-        ...normalized,
-        ...current.graph.returnButton,
-        size: normalized.size,
-      },
-    };
-    await writeGraph(graph, t("playableWorkbench.historySetReturnButtonSize"));
-    return true;
-  }
-
-  async function writeButtonSound(asset: PlayableAssetRequest): Promise<void> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current || asset.type !== "audio") return;
-    const declared = addPlayableGraphAsset(current.graph, asset);
-    const graph = declared.graph;
-    const previousAssetId = graph.buttonSoundAssetId;
-    graph.buttonSoundAssetId = declared.assetId;
-    if (
-      previousAssetId &&
-      previousAssetId !== declared.assetId &&
-      graph.settingsButton?.iconAssetId !== previousAssetId &&
-      graph.returnButton?.iconAssetId !== previousAssetId &&
-      !graph.nodes.some((node) => node.assets.includes(previousAssetId))
-    )
-      delete graph.assets[previousAssetId];
-    await writeGraph(graph, t("playableWorkbench.historySetButtonSound"));
-  }
-
-  async function removeButtonSound(): Promise<void> {
-    const current = latestCodebase.current ?? codebase;
-    const previousAssetId = current?.graph.buttonSoundAssetId;
-    if (!current || !previousAssetId) return;
-    const graph = { ...current.graph };
-    delete graph.buttonSoundAssetId;
-    if (
-      graph.settingsButton?.iconAssetId !== previousAssetId &&
-      graph.returnButton?.iconAssetId !== previousAssetId &&
-      !graph.nodes.some((node) => node.assets.includes(previousAssetId))
-    )
-      delete graph.assets[previousAssetId];
-    await writeGraph(graph, t("playableWorkbench.historyRemoveButtonSound"));
-  }
-
   async function writeGlobalFontFamily(fontFamily: string): Promise<void> {
     const current = latestCodebase.current ?? codebase;
     if (!current) return;
@@ -1740,24 +1558,6 @@ export function PlayableEditorWorkspace({
         config?.disappearAfterSwipe ? "true" : undefined,
       [PLAYABLE_MOTION_ATTRIBUTES.ringFill]: config?.ringFill,
       [PLAYABLE_MOTION_ATTRIBUTES.ringRotation]: config?.ringRotation,
-      [PLAYABLE_MOTION_ATTRIBUTES.pressEffect]: config?.pressEffect,
-      [PLAYABLE_MOTION_ATTRIBUTES.effectColor]: config?.effectColor,
-      [PLAYABLE_MOTION_ATTRIBUTES.effectAnchorX]:
-        config?.effectAnchorX === undefined
-          ? undefined
-          : String(config.effectAnchorX),
-      [PLAYABLE_MOTION_ATTRIBUTES.effectAnchorY]:
-        config?.effectAnchorY === undefined
-          ? undefined
-          : String(config.effectAnchorY),
-      [PLAYABLE_MOTION_ATTRIBUTES.effectOffsetX]:
-        config?.effectOffsetX === undefined
-          ? undefined
-          : String(config.effectOffsetX),
-      [PLAYABLE_MOTION_ATTRIBUTES.effectOffsetY]:
-        config?.effectOffsetY === undefined
-          ? undefined
-          : String(config.effectOffsetY),
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]: config?.buttonShape,
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: assetId ?? pick.buttonAssetId,
@@ -2494,30 +2294,6 @@ export function PlayableEditorWorkspace({
         { [path]: before },
         t("playableWorkbench.historyRemoveBackground"),
       );
-    return true;
-  }
-
-  async function writeBackdropLoop(
-    nodeId: string,
-    loop: boolean,
-  ): Promise<boolean> {
-    const graph = codebase?.graph;
-    const node = graph?.nodes.find((candidate) => candidate.id === nodeId);
-    if (!graph || !node) return false;
-    const path = node.source.html;
-    const file = await getWorkspaceFile(projectId, path);
-    if (file.content === undefined || file.truncated) return false;
-    const before = file.content;
-    const html = setPlayableBackdropLoop(before, loop);
-    if (html === undefined) return false;
-    if (html !== before)
-      await writeSources(
-        graph,
-        { [path]: html },
-        { [path]: before },
-        t("playableWorkbench.historySetBackgroundPlayback"),
-      );
-    setBackdropLoop(loop);
     return true;
   }
 
@@ -3310,24 +3086,13 @@ export function PlayableEditorWorkspace({
             await writeGraph(graph);
             return assetId;
           }}
-          onSetSettingsButtonIcon={writeSettingsButtonIcon}
-          onWriteSettingsButtonPosition={writeSettingsButtonPosition}
-          onWriteSettingsButtonSize={writeSettingsButtonSize}
-          onSetReturnButtonIcon={writeReturnButtonIcon}
-          onWriteReturnButtonPosition={writeReturnButtonPosition}
-          onWriteReturnButtonSize={writeReturnButtonSize}
-          onSetButtonSound={writeButtonSound}
-          onRemoveButtonSound={removeButtonSound}
           onWriteGlobalFontFamily={writeGlobalFontFamily}
           onSetBackdrop={(asset) => writeBackdrop(openedNode.id, asset)}
           onRemoveBackdrop={() => removeBackdrop(openedNode.id)}
-          onWriteBackdropLoop={(loop) => writeBackdropLoop(openedNode.id, loop)}
           onWriteNoInputMode={(mode) =>
             writeNoInputMode(openedNode.id, mode)
           }
           {...(backdrop ? { backdrop } : {})}
-          {...(backdropType ? { backdropType } : {})}
-          backdropLoop={backdropLoop}
           noInputMode={noInputMode}
           onPlayFromHere={(start) => void startPlaytest(start)}
           onChatContextChange={onChatContextChange}

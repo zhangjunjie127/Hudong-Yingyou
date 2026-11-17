@@ -4,6 +4,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/renderer/composer.js";
 
+vi.hoisted(() => {
+  localStorage.setItem("ohmygame:language", "zh-CN");
+});
+
 let root: ReturnType<typeof createRoot>, container: HTMLDivElement;
 const onSubmit = vi.fn(async (..._args: unknown[]) => true);
 

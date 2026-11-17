@@ -57,7 +57,7 @@ way to say **where the player can go next**.
 Every node is the same kind of thing: project media plus web code, presented
 in whatever way is most natural for that screen.
 
-- A node may be a single looping video, a designed menu, a book you can page
+- A node may be a background video, a designed menu, a book you can page
   through, a board of clues, a timed choice, or a small game.
 - Inside a node, anything a browser can do is allowed: layout, animation,
   video, Canvas, WebGL, internal pages, and interaction.

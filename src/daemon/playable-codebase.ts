@@ -3,7 +3,12 @@ import { lstat, mkdir, readFile, realpath, rename, rm, rmdir, writeFile } from "
 import path from "node:path";
 import { EDITOR_LAYOUT_SCHEMA } from "../shared/editor-layout-schema.js";
 import { PLAYABLE_GRAPH_SCHEMA } from "../shared/playable-graph-schema.js";
-import { validateNodeGraph } from "../shared/playable-graph-validation.js";
+import {
+  removeRetiredPlayableGraphSettings,
+  validateNodeGraph,
+} from "../shared/playable-graph-validation.js";
+import { clearPlayableBackdropLoopSetting } from "../shared/playable-backdrop.js";
+import { stripRemovedButtonEffectAttributesFromHtml } from "../shared/playable-motion.js";
 import {
   fitPlayableLayout,
   isNodeEditorLayout,
@@ -24,8 +29,8 @@ const GRAPH_SCHEMA_FILE = "schemas/graph.schema.json";
 const LAYOUT_SCHEMA_FILE = "schemas/editor-layout.schema.json";
 const PROJECT_STYLE_FILES = Object.keys(PLAYABLE_PROJECT_STYLE_FILES);
 const PROJECT_STYLE_MIGRATION_FILE = "schemas/project-style.version.json";
-const PROJECT_STYLE_MIGRATION_VERSION = 2;
-const PROJECT_STYLE_MIGRATION_CONTENT = '{\n  "version": 2\n}\n';
+const PROJECT_STYLE_MIGRATION_VERSION = 5;
+const PROJECT_STYLE_MIGRATION_CONTENT = '{\n  "version": 5\n}\n';
 const codebaseOperations = new Map<string, Promise<void>>();
 
 export class NodeCodebaseError extends Error {
@@ -54,8 +59,8 @@ This workspace is the source of truth for an PutengGame Playable Nodes project.
 - A Node may use only Assets listed in its \`assets\` array. Resolve them with \`context.assets.url(assetId)\`.
 - When using an image as button artwork, preserve its original aspect ratio and show the full image with \`object-fit: contain\` or \`background-size: contain\`. Do not stretch it with \`100% 100%\` or crop it with \`cover\` unless the author explicitly asks.
 - Build every screen with the Project Style in \`shared/style/\`: import \`shared/style/components.css\` from a Node's CSS and use its tokens and classes. Add a token or component there instead of hard-coding values in a Node, and restyle the game by changing \`shared/style/\` first.
-- A Node's background is one \`<div class="backdrop" data-media="backdrop" data-asset="ID" data-type="video|image">\` inside a \`.has-backdrop\` container. The author sets \`data-asset\` and \`data-type\` from the editor, so keep exactly one such element in the Node's HTML and never replace it; to change the background, change those two attributes. Set \`data-loop="true"\` on the backdrop for looping video; otherwise it plays once and stops on its last frame. \`showBackdrop(context)\` from \`shared/style/components.js\` shows it, and returns \`{ video, cleanup }\`.
-- playScene(context, { signal }) from the same file shows the background and chooses its automatic advance behavior from the media and Scene controls. A single-play video advances on ended only when the Scene has no interactive controls; an image, looping video, or empty background advances on a Scene click only when the Scene has no interactive controls. Clicks on controls never trigger the Scene-level action. The Blank Template uses it; change or replace it freely.
+- A Node's background is one \`<div class="backdrop" data-media="backdrop" data-asset="ID" data-type="video|image">\` inside a \`.has-backdrop\` container. The author sets \`data-asset\` and \`data-type\` from the editor, so keep exactly one such element in the Node's HTML and never replace it; to change the background, change those two attributes. Background videos play once and stop on their last frame. \`showBackdrop(context)\` from \`shared/style/components.js\` shows it, and returns \`{ video, cleanup }\`.
+- playScene(context, { signal }) from the same file shows the background and chooses its automatic advance behavior from the media and Scene controls. A video advances on ended only when the Scene has no interactive controls; an image or empty background advances on a Scene click only when the Scene has no interactive controls. Clicks on controls never trigger the Scene-level action. The Blank Template uses it; change or replace it freely.
 - Use normal modules under \`shared/\` for code shared by Nodes. Imports must remain inside this workspace; project dependencies resolve from this project's own \`node_modules\`.
 - UI that appears on more than one Node, such as a top bar or a Home button, is a shared component under \`shared/components/\`. Each Node that shows it imports it, and declares and routes the Signals it emits like its own. There is no layer drawn over every Node; State carries whatever must continue across Nodes.
 - A Signal that is a way around the game rather than a step in the story, such as Home, Menu, or Settings, has \`"role": "navigation"\`. The editor names its target on the Exit instead of drawing a line; routing is the same.
@@ -224,7 +229,9 @@ export async function changeNodeCodebase(
 
 async function readCodebase(workspacePath: string): Promise<NodeCodebaseDetail> {
   const [graphText, layoutText] = await readCodebaseTexts(workspacePath);
-  const graph = parseJson(graphText, GRAPH_FILE) as NodeGraph;
+  const graph = removeRetiredPlayableGraphSettings(
+    parseJson(graphText, GRAPH_FILE),
+  ) as NodeGraph;
   const layout = parseJson(layoutText, LAYOUT_FILE) as NodeEditorLayout;
   if (!isNodeEditorLayout(layout)) throw new Error("Invalid editor/layout.json.");
   const codebase = { graph, editorLayout: fitPlayableLayout(graph, layout) };
@@ -327,9 +334,13 @@ async function migratePlayableProjectStyle(
   }
   if (version >= PROJECT_STYLE_MIGRATION_VERSION) return;
 
+  const retiredSettings = await readRetiredPlayableSettings(workspacePath);
   const snapshot = await snapshotFiles(workspacePath, [
     ...PROJECT_STYLE_FILES,
+    "AGENTS.md",
+    GRAPH_FILE,
     PROJECT_STYLE_MIGRATION_FILE,
+    ...retiredSettings.map(({ relative }) => relative),
   ]);
   try {
     for (const [relative, content] of Object.entries(
@@ -340,6 +351,10 @@ async function migratePlayableProjectStyle(
         content,
       );
     }
+    for (const { relative, content } of retiredSettings)
+      await writeTextAtomic(workspacePath, relative, content);
+    await migrateRetiredProjectInstructions(workspacePath);
+    await migrateRetiredBackdropHelper(workspacePath);
     const stylePath = "shared/style/components.css";
     const resolvedStylePath = await resolveWorkspaceMutationPath(
       workspacePath,
@@ -358,6 +373,114 @@ async function migratePlayableProjectStyle(
     await restoreFiles(workspacePath, snapshot);
     throw cause;
   }
+}
+
+async function readRetiredPlayableSettings(
+  workspacePath: string,
+): Promise<Array<{ relative: string; content: string }>> {
+  let graph: unknown;
+  try {
+    graph = JSON.parse(
+      await readFile(path.join(workspacePath, GRAPH_FILE), "utf8"),
+    ) as unknown;
+  } catch (cause) {
+    if (
+      cause instanceof SyntaxError ||
+      (cause as NodeJS.ErrnoException).code === "ENOENT"
+    )
+      return [];
+    throw cause;
+  }
+
+  const normalizedGraph = removeRetiredPlayableGraphSettings(graph);
+  const updates: Array<{ relative: string; content: string }> = [];
+  if (normalizedGraph !== graph) {
+    updates.push({
+      relative: GRAPH_FILE,
+      content: `${JSON.stringify(normalizedGraph, null, 2)}\n`,
+    });
+  }
+  if (
+    normalizedGraph === null ||
+    typeof normalizedGraph !== "object" ||
+    !Array.isArray((normalizedGraph as Record<string, unknown>).nodes)
+  )
+    return updates;
+
+  const htmlPaths = new Set<string>();
+  for (const node of (normalizedGraph as { nodes: unknown[] }).nodes) {
+    if (node === null || typeof node !== "object") continue;
+    const source = (node as Record<string, unknown>).source;
+    if (
+      source !== null &&
+      typeof source === "object" &&
+      typeof (source as Record<string, unknown>).html === "string"
+    )
+      htmlPaths.add((source as { html: string }).html);
+  }
+  for (const relative of htmlPaths) {
+    const file = await resolveWorkspaceMutationPath(workspacePath, relative);
+    let html: string;
+    try {
+      html = await readFile(file, "utf8");
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw cause;
+    }
+    const withoutLoop = clearPlayableBackdropLoopSetting(html) ?? html;
+    const updated = stripRemovedButtonEffectAttributesFromHtml(withoutLoop);
+    if (updated !== undefined && updated !== html)
+      updates.push({ relative, content: updated });
+  }
+  return updates;
+}
+
+async function migrateRetiredProjectInstructions(
+  workspacePath: string,
+): Promise<void> {
+  const file = "AGENTS.md";
+  const target = await resolveWorkspaceMutationPath(workspacePath, file);
+  let content: string;
+  try {
+    content = await readFile(target, "utf8");
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw cause;
+  }
+  const updated = content
+    .replace(
+      'Set `data-loop="true"` on the backdrop for looping video; otherwise it plays once and stops on its last frame.',
+      "Background videos play once and stop on their last frame.",
+    )
+    .replace(
+      "A single-play video advances on ended only when the Scene has no interactive controls; an image, looping video, or empty background advances on a Scene click only when the Scene has no interactive controls.",
+      "A video advances on ended only when the Scene has no interactive controls; an image or empty background advances on a Scene click only when the Scene has no interactive controls.",
+    );
+  if (updated !== content)
+    await writeTextAtomic(workspacePath, file, updated);
+}
+
+async function migrateRetiredBackdropHelper(
+  workspacePath: string,
+): Promise<void> {
+  const file = "shared/style/components.js";
+  const target = await resolveWorkspaceMutationPath(workspacePath, file);
+  let content: string;
+  try {
+    content = await readFile(target, "utf8");
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw cause;
+  }
+  const updated = content.replace(
+    /by default;\r?\n\s*\* set data-loop="true" on the backdrop to loop it\./g,
+    "by default.",
+  ).replace(
+    /^\s*video\.loop = backdrop\.getAttribute\("data-loop"\) === "true";\r?\n/gm,
+    "",
+  );
+  if (updated !== content)
+    await writeTextAtomic(workspacePath, file, updated);
 }
 
 function removePlayableLetterboxBars(css: string): string {

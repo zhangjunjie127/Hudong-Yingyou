@@ -68,10 +68,8 @@ export type PlayableMediaCommand =
         assetId: string;
         type: "image" | "video";
         transfer: PlayableAssetTransfer;
-        loop?: boolean;
       };
     }
-  | { command: "backdrop-loop"; loop: boolean }
   | { command: "continue-without-input"; nodeId: string; enabled: boolean }
   | {
       command: "no-input-mode";
@@ -553,7 +551,6 @@ export type PlayableFrameMessage =
       shortcut: PlayablePreviewShortcut;
     }
   | { kind: "putenggame:playable:pause-menu-toggle"; instanceId: string }
-  | { kind: "putenggame:playable:button-activated"; instanceId: string }
   | { kind: "putenggame:playable:activity"; instanceId: string }
   | { kind: "putenggame:playable:pick-cancelled"; instanceId: string };
 
@@ -928,8 +925,6 @@ export function isPlayableHostMessage(
             (isRecord(value.command.swipeAsset) &&
               typeof value.command.swipeAsset.contentType === "string" &&
               value.command.swipeAsset.bytes instanceof ArrayBuffer))) ||
-        (value.command.command === "backdrop-loop" &&
-          typeof value.command.loop === "boolean") ||
         (value.command.command === "continue-without-input" &&
           typeof value.command.nodeId === "string" &&
           typeof value.command.enabled === "boolean") ||
@@ -1040,7 +1035,6 @@ export function isPlayableFrameMessage(
     return isPlayableGameSettings(value.settings);
   if (value.kind === "putenggame:playable:seen") return isRecord(value.seen);
   if (value.kind === "putenggame:playable:pause-menu-toggle") return true;
-  if (value.kind === "putenggame:playable:button-activated") return true;
   if (value.kind === "putenggame:playable:snapshot")
     return isRecord(value.snapshot);
   if (value.kind === "putenggame:playable:picked")

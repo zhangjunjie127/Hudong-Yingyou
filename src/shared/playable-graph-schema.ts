@@ -155,7 +155,6 @@ export const PLAYABLE_GRAPH_SCHEMA = {
         iconAssetId: { $ref: "#/$defs/identifier" },
       },
     },
-    buttonSoundAssetId: { $ref: "#/$defs/identifier" },
     globalFontFamily: { type: "string", minLength: 1, maxLength: 120 },
     nodes: {
       type: "array",

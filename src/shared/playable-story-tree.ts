@@ -171,7 +171,6 @@ export interface PlayableStoryTreeDiff {
 export interface PlayableStoryTreeCanvasStatus {
   pendingRemovalNodeIds: string[];
   pendingGenerationCount: number;
-  provisionalEdges?: PlayableStoryTreeCanvasEdge[];
 }
 
 export interface PlayableStoryTreeCanvasEdge {
@@ -351,22 +350,7 @@ export function playableStoryTreeCanvasStatus(
   existingCanvasNodeIds?: ReadonlySet<string>,
 ): PlayableStoryTreeCanvasStatus {
   const sections = playableStoryTreeSections(tree);
-  const provisionalEdges = tree.links.flatMap((link) => {
-    if (link.status !== "suggested") return [];
-    const source = sections.find((section) => section.id === link.fromSectionId && !section.sourceRemoved);
-    const target = sections.find((section) => section.id === link.toSectionId && !section.sourceRemoved);
-    const matchingTargetExits = source?.canvasSnapshot?.exits.filter(
-      (item) => item.targetSectionId === link.toSectionId,
-    ) ?? [];
-    const expectedLabel = playableStoryTreeExitLabel(link.label, target?.title);
-    const exit = matchingTargetExits.find((item) => item.label === expectedLabel) ??
-      (matchingTargetExits.length === 1 ? matchingTargetExits[0] : undefined);
-    return source?.canvasNodeId && target?.canvasNodeId && exit
-      ? [{ sourceNodeId: source.canvasNodeId, sourceSignalId: exit.id, targetNodeId: target.canvasNodeId }]
-      : [];
-  });
   return {
-    ...(provisionalEdges.length ? { provisionalEdges } : {}),
     pendingRemovalNodeIds: [...new Set(sections
       .filter((section) =>
         section.sourceRemoved &&
@@ -1411,6 +1395,77 @@ export function parsePlayableStoryTreeBeats(
       };
     },
   );
+}
+
+export function findNewPlayableScreenplayDuplicates(
+  previousText: string,
+  nextText: string,
+): string[] {
+  const countWording = (scriptText: string) => {
+    const counts = new Map<string, { count: number; text: string }>();
+    for (const beat of parsePlayableStoryTreeBeats(
+      "screenplay-duplicate-check",
+      scriptText,
+    )) {
+      if (beat.kind !== "choice" && beat.kind !== "operation") continue;
+      const wording = beat.kind === "choice"
+        ? beat.text.replace(
+            /^\s*(?:选项\s*[一二三四五六七八九十百零\d]+|选择\s*[A-Z]?\d+)\s*[:：]\s*/iu,
+            "",
+          ).trim()
+        : beat.text.replace(
+            /^\s*操作\s*[一二三四五六七八九十百零\dA-Z]*\s*[:：]\s*/iu,
+            "",
+          ).trim();
+      if (!wording) continue;
+      const key = `${beat.kind}\u0000${wording}`;
+      const previous = counts.get(key);
+      counts.set(key, { count: (previous?.count ?? 0) + 1, text: wording });
+    }
+    return counts;
+  };
+
+  const previousCounts = countWording(previousText);
+  const nextCounts = countWording(nextText);
+  const duplicates: string[] = [];
+  for (const [key, next] of nextCounts) {
+    if (
+      next.count > 1 &&
+      next.count > (previousCounts.get(key)?.count ?? 0)
+    ) {
+      duplicates.push(next.text);
+    }
+  }
+  return duplicates;
+}
+
+export function playableStoryTreeScreenplayText(
+  tree: PlayableStoryTree,
+): string {
+  const blocks: string[] = [];
+  for (let chapterIndex = 0; chapterIndex < tree.chapters.length; chapterIndex += 1) {
+    const chapter = tree.chapters[chapterIndex]!;
+    const activeEpisodes = chapter.episodes
+      .map((episode) => ({
+        episode,
+        sections: episode.sections.filter((section) => !section.sourceRemoved),
+      }))
+      .filter(({ sections }) => sections.length > 0);
+    if (!activeEpisodes.length) continue;
+    blocks.push(
+      `第${chapterIndex + 1}篇章，${chapter.title.trim() || `第${chapterIndex + 1}篇章`}`,
+    );
+    for (const { episode, sections } of activeEpisodes) {
+      blocks.push(`第${episode.number}集：${episode.title.trim() || `第${episode.number}集`}`);
+      for (const section of sections) {
+        const sceneNumber = `${section.episodeNumber}-${section.sceneNumber}${section.sceneSuffix ?? ""}`;
+        blocks.push(
+          `${sceneNumber} ${section.title.trim() || `场次 ${sceneNumber}`}${section.scriptText ? `\n${section.scriptText}` : ""}`,
+        );
+      }
+    }
+  }
+  return blocks.join("\n\n");
 }
 
 /** Extracts the common screenplay forms without rewriting the source text. */

@@ -1516,6 +1516,76 @@ describe("daemon", () => {
     expect(unregisterProvider).toHaveBeenCalledWith("openai");
   });
 
+  it("uses the configured Anthropic base URL for API-key authentication", async () => {
+    const previousBaseUrl = process.env.ANTHROPIC_BASE_URL;
+    process.env.ANTHROPIC_BASE_URL = "https://relay.example";
+    let baseUrl = "https://api.anthropic.com";
+    const registerProvider = vi.fn((_provider: string, config: { baseUrl: string }) => { baseUrl = config.baseUrl; });
+    const runtime = {
+      ...fakeModelRuntime([]),
+      listCredentials: async () => [],
+      getModels: () => [],
+      getProvider: () => ({ name: "Anthropic", baseUrl }),
+      isUsingOAuth: () => false,
+      registerProvider,
+      unregisterProvider: vi.fn(),
+    } as unknown as ModelRuntime;
+    const app = createApp({
+      dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-anthropic-endpoint-")),
+      createModelRuntime: async () => runtime,
+    });
+    apps.push(app);
+
+    try {
+      const response = await app.inject({ method: "GET", url: "/settings/models/providers/anthropic/models" });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().defaultBaseUrl).toBe("https://relay.example");
+      expect(registerProvider).toHaveBeenCalledWith("anthropic", { baseUrl: "https://relay.example" });
+    } finally {
+      if (previousBaseUrl === undefined) delete process.env.ANTHROPIC_BASE_URL;
+      else process.env.ANTHROPIC_BASE_URL = previousBaseUrl;
+    }
+  });
+
+  it("removes the Anthropic proxy when OAuth sign-in completes", async () => {
+    const previousBaseUrl = process.env.ANTHROPIC_BASE_URL;
+    process.env.ANTHROPIC_BASE_URL = "https://relay.example";
+    let baseUrl = "https://api.anthropic.com";
+    let credentials: Array<{ providerId: string; type: string }> = [];
+    const registerProvider = vi.fn((_provider: string, config: { baseUrl: string }) => { baseUrl = config.baseUrl; });
+    const unregisterProvider = vi.fn(() => { baseUrl = "https://api.anthropic.com"; });
+    const runtime = {
+      ...fakeModelRuntime([]),
+      getProvider: () => ({ name: "Anthropic", baseUrl, auth: { oauth: {}, apiKey: { login: true } } }),
+      getModels: () => [],
+      isUsingOAuth: () => credentials.some((credential) => credential.providerId === "anthropic" && credential.type === "oauth"),
+      listCredentials: async () => credentials,
+      login: async () => {
+        credentials = [{ providerId: "anthropic", type: "oauth" }];
+        return { type: "oauth" };
+      },
+      registerProvider,
+      unregisterProvider,
+    } as unknown as ModelRuntime;
+    const app = createApp({
+      dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-anthropic-endpoint-oauth-")),
+      createModelRuntime: async () => runtime,
+    });
+    apps.push(app);
+
+    try {
+      await app.inject({ method: "GET", url: "/settings/models/providers/anthropic/models" });
+      expect(registerProvider).toHaveBeenCalledWith("anthropic", { baseUrl: "https://relay.example" });
+
+      const login = await app.inject({ method: "POST", url: "/settings/models/providers/anthropic/login", payload: { method: "oauth" } });
+      expect(login.statusCode).toBe(202);
+      await vi.waitFor(() => expect(unregisterProvider).toHaveBeenCalledWith("anthropic"));
+    } finally {
+      if (previousBaseUrl === undefined) delete process.env.ANTHROPIC_BASE_URL;
+      else process.env.ANTHROPIC_BASE_URL = previousBaseUrl;
+    }
+  });
+
   it("never sends a ChatGPT sign-in through the custom OpenAI endpoint", async () => {
     const registerProvider = vi.fn();
     const unregisterProvider = vi.fn();

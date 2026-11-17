@@ -7,6 +7,7 @@ import {
 import {
   Check,
   Diskette,
+  Download,
   FileText,
   Film,
   GitBranch,
@@ -20,8 +21,10 @@ import {
 import {
   diffPlayableStoryTrees,
   disambiguatePlayableStoryTreeEpisodeTitles,
+  findNewPlayableScreenplayDuplicates,
   normalizePlayableStoryTreeSceneTitles,
   playableStoryTreeSections,
+  playableStoryTreeScreenplayText,
   playableStoryTreeCanvasStatus,
   reconcilePlayableStoryTree,
   playableStoryTreeSectionIsEnding,
@@ -45,13 +48,14 @@ import type { AgentModelRef } from "../shared/contracts.js";
 import {
   assignPlayableStoryTreeVideos,
   createPlayableStory,
+  exportPlayableStoryTreeWord,
   getPlayableStoryCreationMaterials,
   getPlayableStoryTree,
   savePlayableStoryTree,
   syncPlayableStoryTree,
   writePlayableScreenplaySection,
 } from "./api.js";
-import { loadLibraryAssets } from "./library-assets.js";
+import { downloadAssetBlob, loadLibraryAssets } from "./library-assets.js";
 import { rankPlayableStoryVideos } from "../shared/playable-story-video-match.js";
 import {
   importPlayableScreenplay,
@@ -350,20 +354,6 @@ export function PlayableStoryTreePanel({
     setError("");
   }
 
-  function confirmRoute(routeId: string): void {
-    if (!tree || busy) return;
-    const nextTree = structuredClone(tree);
-    const route = nextTree.links.find((link) => link.id === routeId);
-    if (!route || route.status !== "suggested") return;
-    route.status = "confirmed";
-    setTree(nextTree);
-    setDirty(true);
-    setConfirmations([]);
-    setOperation("tree");
-    setNotice(t("storyTree.routeConfirmedNotice"));
-    setError("");
-  }
-
   async function importFile(file?: File): Promise<void> {
     if (!file) return;
     setBusy(true);
@@ -489,6 +479,35 @@ export function PlayableStoryTreePanel({
     }
   }
 
+  async function downloadScreenplay(format: "word" | "text"): Promise<void> {
+    if (!tree || !sections.length) return;
+    setOperation("chapters");
+    setError("");
+    setNotice("");
+    try {
+      const screenplay = playableStoryTreeScreenplayText(tree);
+      const extension = format === "word" ? "docx" : "txt";
+      const blob = format === "word"
+        ? await exportPlayableStoryTreeWord(projectId, tree)
+        : new Blob(["\uFEFF", screenplay], {
+            type: "text/plain;charset=utf-8",
+          });
+      downloadAssetBlob(
+        blob,
+        `${t("storyTree.screenplayDownloadBaseName")}.${extension}`,
+      );
+      setNotice(
+        t(
+          format === "word"
+            ? "storyTree.screenplayDownloadWordComplete"
+            : "storyTree.screenplayDownloadTextComplete",
+        ),
+      );
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
   async function writeScreenplaySection(
     sectionId: string,
     mode: PlayableScreenplayDraftMode,
@@ -522,6 +541,8 @@ export function PlayableStoryTreePanel({
       setError(
         message === "No language model is configured"
           ? t("storyTree.screenplayWriterNoModel")
+          : message === "SCREENPLAY_DUPLICATE_TEXT"
+            ? t("storyTree.screenplayDuplicateDraft")
           : message,
       );
     } finally {
@@ -539,10 +560,10 @@ export function PlayableStoryTreePanel({
       setError(t("storyTree.screenplayDraftStale"));
       return;
     }
-    patchSection(section.id, {
+    if (!patchSection(section.id, {
       scriptText: pendingScreenplayDraft.scriptText,
       beats: pendingScreenplayDraft.beats,
-    });
+    })) return;
     setNotice(t("storyTree.screenplayDraftAccepted"));
   }
 
@@ -774,7 +795,29 @@ export function PlayableStoryTreePanel({
   function patchSection(
     sectionId: string,
     patch: Partial<PlayableStoryTreeSection>,
-  ): void {
+  ): boolean {
+    const currentSection = tree
+      ? playableStoryTreeSections(tree).find((section) => section.id === sectionId)
+      : undefined;
+    if (
+      currentSection &&
+      Object.hasOwn(patch, "scriptText")
+    ) {
+      const duplicates = findNewPlayableScreenplayDuplicates(
+        currentSection.scriptText,
+        patch.scriptText ?? "",
+      );
+      if (duplicates.length) {
+        setOperation("chapters");
+        setNotice("");
+        setError(
+          t("storyTree.screenplayDuplicateText", {
+            text: duplicates.join("、"),
+          }),
+        );
+        return false;
+      }
+    }
     updateTree((current) => ({
       ...current,
       chapters: current.chapters.map((chapter) => ({
@@ -825,6 +868,7 @@ export function PlayableStoryTreePanel({
         }),
       })),
     }));
+    return true;
   }
 
   function patchChapter(chapterId: string, title: string): void {
@@ -1051,9 +1095,6 @@ export function PlayableStoryTreePanel({
   const outgoingRouteSectionIds = new Set(
     activeLinks.map((link) => link.fromSectionId),
   );
-  const pendingRouteCount = activeLinks.filter(
-    (link) => link.status === "suggested",
-  ).length;
   const hasUnnamedChapter = Boolean(
     tree?.chapters.some(
       (chapter) => !chapter.title.trim() || chapter.title === "待命名篇章",
@@ -1083,7 +1124,6 @@ export function PlayableStoryTreePanel({
     | "storyTree.reviewScreenplayBeforeVideoMatch"
     | "storyTree.videoMatchNodesPending"
     | "storyTree.videoMatchConfirmNodeChanges"
-    | "storyTree.videoMatchRoutesPending"
     | "storyTree.videoMatchRoutesIncomplete"
     | "storyTree.videoMatchNotReady"
     | undefined = !tree || revision === undefined || !sections.length
@@ -1096,11 +1136,9 @@ export function PlayableStoryTreePanel({
             ? "storyTree.videoMatchNodesPending"
             : confirmations.length
               ? "storyTree.videoMatchConfirmNodeChanges"
-              : pendingRouteCount
-                ? "storyTree.videoMatchRoutesPending"
-                : incompleteRouteSectionCount
-                  ? "storyTree.videoMatchRoutesIncomplete"
-                  : undefined;
+              : incompleteRouteSectionCount
+                ? "storyTree.videoMatchRoutesIncomplete"
+                : undefined;
   const canMatchVideos =
     !loading &&
     !busy &&
@@ -1564,6 +1602,26 @@ export function PlayableStoryTreePanel({
               <button
                 className="story-tree-icon-action"
                 type="button"
+                title={t("storyTree.downloadWord")}
+                aria-label={t("storyTree.downloadWord")}
+                disabled={!tree || !sections.length || busy}
+                onClick={() => void downloadScreenplay("word")}
+              >
+                <FileText size={14} aria-hidden="true" />
+              </button>
+              <button
+                className="story-tree-icon-action"
+                type="button"
+                title={t("storyTree.downloadText")}
+                aria-label={t("storyTree.downloadText")}
+                disabled={!tree || !sections.length || busy}
+                onClick={() => void downloadScreenplay("text")}
+              >
+                <Download size={14} aria-hidden="true" />
+              </button>
+              <button
+                className="story-tree-icon-action"
+                type="button"
                 title={t(dirty ? "storyTree.save" : "storyTree.saved")}
                 aria-label={t(dirty ? "storyTree.save" : "storyTree.saved")}
                 disabled={!tree || !dirty || busy}
@@ -1668,8 +1726,6 @@ export function PlayableStoryTreePanel({
                 selectedSectionId={selectedSectionId}
                 canvasEndingNodeIds={canvasEndingNodeIds}
                 onSelectSection={selectStorySection}
-                onConfirmRoute={confirmRoute}
-                disabled={busy}
               />
             )}
             {confirmations.length ? (

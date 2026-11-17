@@ -6,7 +6,7 @@ import type { PromptContext, PromptContextLabel } from "../shared/contracts.js";
  */
 const OPENING = "\n\n<editor-context>\n";
 const CLOSING = "\n</editor-context>";
-const INSTRUCTION = "The user sent this message from the editor with the context below. Treat it as what the message refers to.";
+const INSTRUCTION = "The user attached private context to this message. Use it to interpret or guide this request, but do not assume it requests project edits unless the visible request or context explicitly calls for them.";
 
 export function promptContextBlock(contexts: readonly PromptContext[], projectDesign?: string): string {
   if (!contexts.length && !projectDesign) return "";
@@ -43,5 +43,5 @@ export function promptContextLabels(privateContext: string): PromptContextLabel[
 function isPromptContextLabel(value: unknown): value is PromptContextLabel {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<PromptContextLabel>;
-  return (item.kind === "playable-node" || item.kind === "playable-element" || item.kind === "playable-drawing" || item.kind === "playable-asset" || item.kind === "playable-moment" || item.kind === "design-document" || item.kind === "canvas-board") && typeof item.label === "string";
+  return (item.kind === "playable-node" || item.kind === "playable-element" || item.kind === "playable-drawing" || item.kind === "playable-asset" || item.kind === "playable-moment" || item.kind === "design-document" || item.kind === "canvas-board" || item.kind === "novel-writing-guide") && typeof item.label === "string";
 }

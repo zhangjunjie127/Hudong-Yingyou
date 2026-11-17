@@ -132,6 +132,17 @@ describe("playable story tree API", () => {
       url,
       payload: { tree, revision: current.json().revision },
     });
+    const wordExport = await app.inject({
+      method: "POST",
+      url: `${url}/export/word`,
+      payload: { tree: saved.json().tree },
+    });
+    expect(wordExport.statusCode).toBe(200);
+    expect(wordExport.headers["content-type"]).toContain(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(wordExport.rawPayload.subarray(0, 2).toString()).toBe("PK");
+
     const response = await app.inject({
       method: "POST",
       url: `${url}/write`,
@@ -155,6 +166,31 @@ describe("playable story tree API", () => {
     expect(completeSimple).toHaveBeenCalledOnce();
     expect((await app.inject({ method: "GET", url })).json().tree.chapters[0].episodes[0].sections[0].scriptText)
       .toBe("门锁正在晃动。");
+
+    completeSimple.mockResolvedValueOnce({
+      role: "assistant",
+      content: [{
+        type: "text",
+        text: "选项一：推门\n选项二：推门",
+      }],
+      stopReason: "stop",
+    });
+    const duplicateResponse = await app.inject({
+      method: "POST",
+      url: `${url}/write`,
+      payload: {
+        tree: saved.json().tree,
+        revision: saved.json().revision,
+        sectionId: tree.chapters[0]!.episodes[0]!.sections[0]!.id,
+        mode: "draft",
+        instruction: "写出两个不同的选择。",
+        model: { provider: "openai", id: "screenplay-test" },
+      },
+    });
+    expect(duplicateResponse.statusCode).toBe(422);
+    expect(duplicateResponse.json()).toEqual({
+      error: "SCREENPLAY_DUPLICATE_TEXT",
+    });
   });
 
   it("creates a story tree from a brief, saves source materials locally, and leaves the canvas untouched", async () => {

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ArrowRight,
-  Check,
   ChevronDown,
   ChevronRight,
 } from "./icons.js";
@@ -25,15 +24,11 @@ export function PlayableStoryTreeOutline({
   selectedSectionId,
   canvasEndingNodeIds,
   onSelectSection,
-  onConfirmRoute,
-  disabled = false,
 }: {
   tree: PlayableStoryTree;
   selectedSectionId?: string;
   canvasEndingNodeIds?: readonly string[];
   onSelectSection: (sectionId: string) => void;
-  onConfirmRoute?: (routeId: string) => void;
-  disabled?: boolean;
 }) {
   const sections = playableStoryTreeSections(tree).filter(
     (section) => !section.sourceRemoved,
@@ -163,8 +158,6 @@ export function PlayableStoryTreeOutline({
                                         section.id === selectedSectionId
                                       }
                                       onSelectSection={onSelectSection}
-                                      onConfirmRoute={onConfirmRoute}
-                                      disabled={disabled}
                                       missingIncoming={
                                         section.id !== sections[0]?.id &&
                                         !sectionsWithIncomingRoute.has(
@@ -204,8 +197,6 @@ export function PlayableStoryTreeOutline({
                                 group.section.id === selectedSectionId
                               }
                               onSelectSection={onSelectSection}
-                              onConfirmRoute={onConfirmRoute}
-                              disabled={disabled}
                               missingIncoming={
                                 group.section.id !== sections[0]?.id &&
                                 !sectionsWithIncomingRoute.has(
@@ -290,8 +281,6 @@ function StoryTreeOutlineSection({
   links,
   selected,
   onSelectSection,
-  onConfirmRoute,
-  disabled,
   missingIncoming,
   missingOutgoing,
   ending,
@@ -301,8 +290,6 @@ function StoryTreeOutlineSection({
   links: PlayableStoryTree["links"];
   selected: boolean;
   onSelectSection: (sectionId: string) => void;
-  onConfirmRoute?: (routeId: string) => void;
-  disabled: boolean;
   missingIncoming: boolean;
   missingOutgoing: boolean;
   ending: boolean;
@@ -368,7 +355,7 @@ function StoryTreeOutlineSection({
             if (!target) return null;
             const displayLabel = displayLinkLabels.get(link.id);
             const routeLabel = displayLabel ?? link.label;
-            const resolvedLabel = routeLabel || t("storyTree.unconfirmedRoute");
+            const resolvedLabel = routeLabel || t("storyTree.unnamedRoute");
             return (
               <div
                 className="story-tree-outline-leaf story-tree-outline-route"
@@ -395,29 +382,11 @@ function StoryTreeOutlineSection({
                 <button
                   className="story-tree-outline-target"
                   type="button"
-                  aria-label={`${resolvedLabel} ${target.title} ${t(`storyTree.${link.status}`)}`}
+                  aria-label={`${resolvedLabel} ${target.title}`}
                   onClick={() => onSelectSection(target.id)}
                 >
                   {target.title}
                 </button>
-                <small
-                  className={
-                    link.status === "suggested" ? "is-pending-route" : undefined
-                  }
-                >
-                  {t(`storyTree.${link.status}`)}
-                </small>
-                {link.status === "suggested" && onConfirmRoute ? (
-                  <button
-                    className="story-tree-route-confirm"
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => onConfirmRoute?.(link.id)}
-                  >
-                    <Check size={12} aria-hidden="true" />
-                    {t("storyTree.confirmRoute")}
-                  </button>
-                ) : null}
               </div>
             );
           })}

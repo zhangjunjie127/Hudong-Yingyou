@@ -130,9 +130,9 @@ it("renders the read-only story flow and linked branch destinations", () => {
   expect(markup).toContain("相信来信");
   expect(markup).toContain("A_相信来信");
   expect(markup).toContain("B_拒绝来信");
-  expect(
-    markup.match(/<small class="is-pending-route">待确认<\/small>/g),
-  ).toHaveLength(2);
+  expect(markup).not.toContain("is-pending-route");
+  expect(markup).not.toContain("待确认");
+  expect(markup).not.toContain("确认连线");
   expect(markup).toContain("分支后果");
   expect(markup).not.toContain("尚未选中时隐藏的分支正文");
   expect(markup).not.toContain("已从剧本删除的场景");
@@ -468,7 +468,7 @@ it("treats a linked canvas ending as an ending in the story tree", () => {
   expect(markup).not.toContain("story-tree-episode-warning");
 });
 
-it("marks suggested routes for confirmation without calling them failed canvas edges", () => {
+it("shows suggested routes without a separate confirmation step", () => {
   const tree: PlayableStoryTree = {
     version: 1,
     chapters: [
@@ -538,7 +538,9 @@ it("marks suggested routes for confirmation without calling them failed canvas e
     }),
   );
 
-  expect(markup).toContain('<small class="is-pending-route">待确认</small>');
+  expect(markup).toContain("继续");
+  expect(markup).not.toContain("待确认");
+  expect(markup).not.toContain("确认连线");
+  expect(markup).not.toContain("story-tree-route-confirm");
   expect(markup).not.toContain("story-tree-episode-warning");
-  expect(markup).not.toContain("确认路线尚未连接到画布");
 });

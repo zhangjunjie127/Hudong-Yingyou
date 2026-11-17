@@ -722,7 +722,7 @@ export function insertPlayableButtonPreset(
   const isRippleHint = config?.feedback === "ripple-hint";
   if (
     !/^putenggame-button-[\w-]+$/.test(id) ||
-    html.includes(id) ||
+    new RegExp(`\\sid\\s*=\\s*(["'])${escapeRegExp(id)}\\1`, "i").test(html) ||
     (signal !== undefined && !/^[a-z][a-z0-9-]*$/.test(signal)) ||
     !label.trim() ||
     label.length > 120 ||

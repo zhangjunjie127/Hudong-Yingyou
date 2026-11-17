@@ -35,7 +35,7 @@ describe("conversation composer drafts", () => {
     const storage = memoryStorage();
     const draft = createComposerDraftStore(storage).get(scope);
     draft.update({ prompt: "  revise this\n", mentions: [plugin], selectedSkill: "writer", selectedPlugin: plugin,
-      planning: true, reference: { text: "the earlier answer" },
+      planning: true, novelGuide: true, reference: { text: "the earlier answer" },
       designReference: { references: [{ type: "workspace-file", path: "canvas/documents/design.md" }],
         context: { kind: "design-document", label: "Game design", text: "Reference this document" } },
       attachments: [{ id: "file-1", file: new File(["attachment"], "notes.txt") as unknown as globalThis.File, relativePath: "notes.txt" }],
@@ -43,7 +43,7 @@ describe("conversation composer drafts", () => {
 
     const restored = createComposerDraftStore(storage).get(scope).getSnapshot();
     expect(restored).toMatchObject({ prompt: "  revise this\n", mentions: [plugin], selectedSkill: "writer", selectedPlugin: plugin,
-      planning: true, reference: draft.getSnapshot().reference, designReference: draft.getSnapshot().designReference });
+      planning: true, novelGuide: true, reference: draft.getSnapshot().reference, designReference: draft.getSnapshot().designReference });
     expect(restored.attachments).toEqual([]);
     expect(restored.submitting).toBe(false);
     expect(restored.focusRequestId).toBeUndefined();

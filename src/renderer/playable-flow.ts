@@ -1,6 +1,7 @@
 import { type Edge, type FitViewOptions, type Node } from "@xyflow/react";
 import type { NodeCodebase, NodeEditorLayout } from "../shared/playable-codebase.js";
 import { withPlayableEntry } from "../shared/playable-graph.js";
+import type { PlayableNodeButtonPreview } from "./playable-node-button-preview.js";
 import {
   type NodeGraph,
   type NodeSource,
@@ -21,16 +22,16 @@ export type PlayableFlowData = {
   issues: string[];
   /** Where each connected Signal leads: its edge, the target Scene's title, and whether the edge is selected. */
   connected: Record<string, { edgeId: string; target: string; selected: boolean }>;
-  /** The Node does not compile; its card keeps its last good thumbnail, dimmed. */
+  /** The Node does not compile; its canvas picture is dimmed. */
   failed: boolean;
   /** The Node has no incoming or outgoing canvas connection. */
   unconnected?: boolean;
   /** Why this Node is no longer synchronized with the Story tree. */
   storyTreeStatus?: "pending-removal" | "detached";
-  /** The cached screenshot of the Node, and whether its source changed since. */
-  thumbnail?: { capturedAt: string; stale: boolean };
-  /** Shown instead of a thumbnail before the Node was ever previewed. */
+  /** The image or video Asset shown as the Node's canvas picture. */
   coverAsset?: PlayableAssetDefinition;
+  /** Current default appearance of the Scene's connected choice buttons. */
+  buttonPreviews?: PlayableNodeButtonPreview[];
 };
 
 export type PlayableFlowNode = Node<PlayableFlowData, "playable">;

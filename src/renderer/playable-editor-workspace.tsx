@@ -121,10 +121,8 @@ import {
   playableEdgeId,
   removeOrphanedPlayableButtonSignals,
   setPlayableSignalLabel,
-  playableThumbnailHash,
   type PlayablePresetSummary,
   type PlayableProjectValidationIssue,
-  type PlayableThumbnailManifest,
 } from "../shared/playable-editor.js";
 import {
   normalizePlayableSettingsButtonPosition,
@@ -140,7 +138,6 @@ import {
   getPlayableValidation,
   getWorkspaceFile,
   listPlayablePresets,
-  listPlayableThumbnails,
   updateNodeCodebase,
   type AndroidStoryExportFormat,
   type InteractiveStoryExportFormat,
@@ -182,6 +179,7 @@ import {
   PLAYABLE_NODE_TYPES,
   PlayableCanvasContext,
 } from "./playable-node-card.js";
+import { getPlayableNodeButtonPreviews } from "./playable-node-button-preview.js";
 import { routePlayableClipboardShortcut } from "./playable-editor-shortcuts.js";
 import {
   PlayableAddControl,
@@ -312,7 +310,6 @@ export function PlayableEditorWorkspace({
     builtDefinitionState.codeRevision === codeRevision
       ? builtDefinitionState.definition
       : undefined;
-  const [thumbnails, setThumbnails] = useState<PlayableThumbnailManifest>();
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [building, setBuilding] = useState(false);
   const [playtesting, setPlaytesting] = useState(false);
@@ -563,18 +560,6 @@ export function PlayableEditorWorkspace({
       disposed = true;
     };
   }, [phase, projectId, codeRevision, workspaceRevision]);
-
-  useEffect(() => {
-    setThumbnails(undefined);
-  }, [projectId]);
-
-  useEffect(() => {
-    let active = true;
-    void listPlayableThumbnails(projectId)
-      .then((manifest) => { if (active) setThumbnails(manifest); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [projectId]);
 
   /**
    * Adopts a whole codebase into the editor. `diskRevision` says it is what
@@ -2847,33 +2832,42 @@ export function PlayableEditorWorkspace({
     const selectedNodeIds = new Set(
       nodes.filter((node) => node.selected).map((node) => node.id),
     );
-    const provisionalEdges = new Set(
-      (storyTreeCanvasStatus?.provisionalEdges ?? []).map((edge) =>
-        `${edge.sourceNodeId}\0${edge.sourceSignalId}\0${edge.targetNodeId}`,
-      ),
-    );
     return edges.map((edge) => {
       const selectedNodeConnected =
         selectedNodeIds.has(edge.source) || selectedNodeIds.has(edge.target);
-      const provisional = provisionalEdges.has(
-        `${edge.source}\0${edge.sourceHandle}\0${edge.target}`,
-      );
       const className =
         [
           edge.className,
           selectedNodeConnected ? "playable-edge-node-selected" : undefined,
-          provisional ? "playable-edge-provisional" : undefined,
         ]
           .filter(Boolean)
           .join(" ") || undefined;
       return {
         ...edge,
         ...(className ? { className } : {}),
-        data: { ...edge.data, nodeSelected: selectedNodeConnected, provisional },
+        data: { ...edge.data, nodeSelected: selectedNodeConnected },
         ...(shouldHidePlayableCanvasEdge(edge, nodes) ? { hidden: true } : {}),
       };
     });
-  }, [nodes, edges, storyTreeCanvasStatus]);
+  }, [nodes, edges]);
+  const buttonPreviewsByNode = useMemo(() => {
+    const previews = new Map<
+      string,
+      ReturnType<typeof getPlayableNodeButtonPreviews>
+    >();
+    if (!builtDefinition) return previews;
+    for (const [nodeId, compiledNode] of Object.entries(
+      builtDefinition.compiled.nodes,
+    ))
+      previews.set(
+        nodeId,
+        getPlayableNodeButtonPreviews(
+          compiledNode.html,
+          builtDefinition.graph.assets,
+        ),
+      );
+    return previews;
+  }, [builtDefinition]);
   const renderedNodes = useMemo(() => {
     const pendingRemovalNodeIds = new Set(
       storyTreeCanvasStatus?.pendingRemovalNodeIds ?? [],
@@ -2906,12 +2900,6 @@ export function PlayableEditorWorkspace({
       if (issue.phase === "compiler") failed.add(owner);
     }
     return nodes.map((node): PlayableFlowNode => {
-      const cached = thumbnails?.[node.id];
-      // Without a successful build the current hash is unknown, so a cached
-      // thumbnail is not called stale; a failing Node is dimmed instead.
-      const hash = builtDefinition
-        ? playableThumbnailHash(builtDefinition, node.id)
-        : undefined;
       const runtimeBackdrop = builtDefinition?.compiled.nodes[node.id]?.html
         ? playableBackdropAsset(builtDefinition.compiled.nodes[node.id].html)
         : undefined;
@@ -2936,17 +2924,10 @@ export function PlayableEditorWorkspace({
             : node.data.node.storyTreeDetached
               ? { storyTreeStatus: "detached" as const }
               : {}),
-          ...(cached
-            ? {
-                thumbnail: {
-                  capturedAt: cached.capturedAt,
-                  stale: Boolean(hash && hash !== cached.hash),
-                },
-              }
-            : {}),
           ...(coverAssetId
             ? { coverAsset: graphMeta!.assets[coverAssetId] }
             : {}),
+          buttonPreviews: buttonPreviewsByNode.get(node.id) ?? [],
         },
       };
     });
@@ -2957,8 +2938,8 @@ export function PlayableEditorWorkspace({
     issues,
     graphMeta,
     codebase,
-    thumbnails,
     builtDefinition,
+    buttonPreviewsByNode,
     storyTreeCanvasStatus,
   ]);
   const canvasPlayer = useMemo(

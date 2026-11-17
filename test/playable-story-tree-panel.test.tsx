@@ -385,6 +385,12 @@ it("renders the bottom actions as icon-only controls with hover labels", async (
   ).not.toBeNull();
   expect(host.querySelector(".story-tree-chapter-footer [aria-label='导出规范剧本']"))
     .toBeNull();
+  expect(
+    host.querySelector('.story-tree-chapter-footer [aria-label="下载 Word"]'),
+  ).not.toBeNull();
+  expect(
+    host.querySelector('.story-tree-chapter-footer [aria-label="下载 TXT"]'),
+  ).not.toBeNull();
   expect(host.querySelector('.story-tree-outline-pane [aria-label="剧情变量"]'))
     .toBeNull();
   expect(host.querySelector('.story-tree-chapter-footer [aria-label="AI 重新分析"]'))
@@ -599,6 +605,168 @@ it("edits screenplay text and refreshes parsed beats and affection rules", async
     save.mock.calls[0]?.[1].chapters[0]?.episodes[0]?.sections[0]
       ?.affectionChanges,
   ).toBeUndefined();
+});
+
+it("allows unrelated edits to legacy duplicates and blocks another repeated choice", async () => {
+  const editedTree = structuredClone(tree) as PlayableStoryTree;
+  const section = editedTree.chapters[0]!.episodes[0]!.sections[0]!;
+  section.scriptText = "选项一：推门\n选项二：推门";
+  section.sourceSnapshot.body = section.scriptText;
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree: editedTree,
+    revision: "revision-1",
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  const screenplay = host.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="剧本原文"]',
+  )!;
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  )?.set;
+  const unrelatedEdit = `${section.scriptText}\n▲门外传来脚步声。`;
+  await act(async () => {
+    setValue?.call(screenplay, unrelatedEdit);
+    screenplay.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(screenplay.value).toBe(unrelatedEdit);
+
+  await act(async () => {
+    setValue?.call(screenplay, `${unrelatedEdit}\n选项三：推门`);
+    screenplay.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(screenplay.value).toBe(unrelatedEdit);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("推门");
+});
+
+it("rejects an AI draft with a newly repeated choice while preserving the draft preview", async () => {
+  const writingTree = structuredClone(tree) as PlayableStoryTree;
+  const section = writingTree.chapters[0]!.episodes[0]!.sections[0]!;
+  section.scriptText = "主角发现一封信";
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree: writingTree,
+    revision: "revision-1",
+  });
+  vi.spyOn(api, "writePlayableScreenplaySection").mockResolvedValue({
+    sectionId: section.id,
+    baseScriptText: section.scriptText,
+    scriptText: "选项一：推门\n选项二：推门",
+    beats: [
+      { id: "choice-1", kind: "choice", text: "选项一：推门" },
+      { id: "choice-2", kind: "choice", text: "选项二：推门" },
+    ],
+    detectedChoices: 2,
+    detectedOperations: 0,
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+  const editor = host.querySelector<HTMLElement>(
+    '[data-testid="story-tree-section-editor"]',
+  )!;
+  const instruction = editor.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="剧本写作要求"]',
+  )!;
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  )?.set;
+  await act(async () => {
+    setValue?.call(instruction, "设置两个选项");
+    instruction.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    editor.querySelector<HTMLButtonElement>(".story-tree-screenplay-write")?.click();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    editor
+      .querySelector<HTMLButtonElement>(".story-tree-screenplay-draft .is-primary")
+      ?.click();
+  });
+
+  expect(
+    editor.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="剧本原文"]',
+    )?.value,
+  ).toBe(section.scriptText);
+  expect(editor.querySelector(".story-tree-screenplay-draft")).not.toBeNull();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("推门");
+});
+
+it("downloads the full story tree screenplay as Word and TXT", async () => {
+  const download = vi
+    .spyOn(libraryAssets, "downloadAssetBlob")
+    .mockImplementation(() => {});
+  const exportWord = vi
+    .spyOn(api, "exportPlayableStoryTreeWord")
+    .mockResolvedValue(new Blob(["PK"], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }));
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree,
+    revision: "revision-1",
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    host
+      ?.querySelector<HTMLButtonElement>(
+        '.story-tree-chapter-footer [aria-label="下载 TXT"]',
+      )
+      ?.click();
+  });
+  expect(download).toHaveBeenCalledWith(expect.any(Blob), "剧情树剧本.txt");
+  expect(await download.mock.calls[0]![0].text()).toContain("第1篇章，第一篇章");
+
+  await act(async () => {
+    host
+      ?.querySelector<HTMLButtonElement>(
+        '.story-tree-chapter-footer [aria-label="下载 Word"]',
+      )
+      ?.click();
+    await Promise.resolve();
+  });
+  expect(exportWord).toHaveBeenCalledWith("project-1", tree);
+  expect(download).toHaveBeenLastCalledWith(
+    expect.any(Blob),
+    "剧情树剧本.docx",
+  );
 });
 
 it("keeps an AI screenplay draft separate until the author adopts it", async () => {
@@ -872,7 +1040,7 @@ it("keeps unsaved story-tree edits when a chat refresh arrives", async () => {
   ).toBe("保留未保存的编辑");
 });
 
-it("confirms and saves a suggested story-tree route", async () => {
+it("shows suggested routes without per-route confirmation controls", async () => {
   const suggestedTree: PlayableStoryTree = structuredClone(tree);
   suggestedTree.chapters[0]!.episodes[0]!.sections[1]!.kind = "scene";
   suggestedTree.links[0]!.status = "suggested";
@@ -882,12 +1050,6 @@ it("confirms and saves a suggested story-tree route", async () => {
     label: suggestedTree.links[0]!.label,
     status: "suggested",
   };
-  const confirmedTree: PlayableStoryTree = structuredClone(suggestedTree);
-  confirmedTree.links[0]!.status = "confirmed";
-  const save = vi.spyOn(api, "savePlayableStoryTree").mockResolvedValue({
-    tree: confirmedTree,
-    revision: "revision-2",
-  });
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
     tree: suggestedTree,
     revision: "revision-1",
@@ -906,65 +1068,20 @@ it("confirms and saves a suggested story-tree route", async () => {
     await Promise.resolve();
   });
 
-  const confirmButton = [...host.querySelectorAll<HTMLButtonElement>("button")]
-    .find((button) => button.textContent?.includes("确认连线"));
-  expect(confirmButton).toBeDefined();
-  expect(
-    host.querySelector(".story-tree-outline-pane .story-tree-warning"),
-  ).toBeNull();
-  await act(async () => {
-    confirmButton?.click();
-    await Promise.resolve();
-  });
-  expect(host.querySelector(".story-tree-warning")).toBeNull();
-  expect(host.textContent).toContain("已确认");
-  expect(host.querySelector(".story-tree-notice")?.textContent).toContain(
-    "路线已确认",
-  );
-
-  const saveButton = [...host.querySelectorAll<HTMLButtonElement>("button")]
-    .find((button) => button.getAttribute("aria-label") === "保存剧情树");
-  await act(async () => {
-    saveButton?.click();
-    await Promise.resolve();
-  });
-  expect(save).toHaveBeenCalledWith("project-1", confirmedTree, "revision-1");
+  expect(host.querySelector(".story-tree-route-confirm")).toBeNull();
+  expect(host.querySelector(".is-pending-route")).toBeNull();
+  expect(host.textContent).toContain("分支后果");
+  expect(host.textContent).not.toContain("确认连线");
+  expect(host.textContent).not.toContain("待确认");
 });
 
-it("keeps route confirmation per connection without summary controls", async () => {
-  const pendingTree: PlayableStoryTree = structuredClone(tree);
-  pendingTree.chapters[0]!.episodes[0]!.sections[1]!.kind = "scene";
-  pendingTree.links = [
-    {
-      id: "suggested",
-      fromSectionId: "scene-1",
-      toSectionId: "scene-2",
-      label: "相信来信",
-      status: "suggested",
-    },
-    {
-      id: "confirmed",
-      fromSectionId: "scene-2",
-      toSectionId: "scene-3",
-      label: "继续",
-      status: "confirmed",
-    },
-    {
-      id: "targetless",
-      fromSectionId: "scene-1",
-      toSectionId: "missing-scene",
-      label: "待补目标",
-      status: "suggested",
-    },
-  ];
-  const expectedTree: PlayableStoryTree = structuredClone(pendingTree);
-  expectedTree.links[0]!.status = "confirmed";
-  const save = vi.spyOn(api, "savePlayableStoryTree").mockResolvedValue({
-    tree: expectedTree,
-    revision: "revision-2",
+it("allows video matching when generated routes still need human review", async () => {
+  const suggestedTree = readyStoryTree();
+  suggestedTree.links.forEach((link) => {
+    link.status = "suggested";
   });
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
-    tree: pendingTree,
+    tree: suggestedTree,
     revision: "revision-1",
   });
   host = document.createElement("div");
@@ -986,24 +1103,13 @@ it("keeps route confirmation per connection without summary controls", async () 
   expect(
     host.querySelector(".story-tree-outline-pane .story-tree-warning.is-error"),
   ).toBeNull();
-  const confirmButton = [...host.querySelectorAll<HTMLButtonElement>("button")]
-    .find((button) => button.textContent?.includes("确认连线"));
-  expect(confirmButton).toBeDefined();
-  await act(async () => confirmButton?.click());
-
-  expect(host.textContent).toContain("已确认");
-  expect(host.querySelector(".story-tree-notice")?.textContent).toContain(
-    "路线已确认",
-  );
-
-  const saveButton = host.querySelector<HTMLButtonElement>(
-    '.story-tree-chapter-footer [aria-label="保存剧情树"]',
-  );
-  await act(async () => {
-    saveButton?.click();
-    await Promise.resolve();
-  });
-  expect(save).toHaveBeenCalledWith("project-1", expectedTree, "revision-1");
+  expect(host.querySelector(".story-tree-route-confirm")).toBeNull();
+  expect(host.querySelector(".is-pending-route")).toBeNull();
+  expect(
+    host.querySelector<HTMLButtonElement>(
+      '.story-tree-tree-footer [aria-label="匹配对应视频"]',
+    )?.disabled,
+  ).toBe(false);
 });
 
 it("hides route summaries but still blocks video matching for incomplete routes", async () => {
@@ -1644,7 +1750,7 @@ it("generates nodes without scanning or assigning videos", async () => {
   );
 });
 
-it("matches unique videos only after every node and route is confirmed", async () => {
+it("matches unique videos after every node exists and routes are complete", async () => {
   const readyTree = readyStoryTree();
   const endingSection = readyTree.chapters[0]!.episodes[1]!.sections[0]!;
   endingSection.kind = "scene";

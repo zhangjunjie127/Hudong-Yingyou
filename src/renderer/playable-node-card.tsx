@@ -1,7 +1,6 @@
 import { ArrowRight, Flag, InfoCircle } from "./icons.js";
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -16,13 +15,12 @@ import {
 } from "@xyflow/react";
 import {
   type PlayableAssetDefinition,
-  type PlayableNode,
   type PlayableSignal,
 } from "../shared/playable-nodes.js";
-import { getPlayableThumbnail } from "./api.js";
 import { useWorkspaceAssetUrl } from "./use-workspace-asset-url.js";
 import { t, translateText } from "./i18n.js";
 import type { PlayableFlowData, PlayableFlowNode } from "./playable-flow.js";
+import { PlayableNodeButtonPreviews } from "./playable-node-button-preview.js";
 
 const CARD_STYLE = {
   "--story-media-width": "var(--story-canvas-stage-width, 440px)",
@@ -54,8 +52,8 @@ function PlayableNodeCard({ id, data, selected }: NodeProps<PlayableFlowNode>) {
     failed,
     unconnected,
     storyTreeStatus,
-    thumbnail,
     coverAsset,
+    buttonPreviews,
   } = data;
   const displayTitle = playableNodeTitle(node.title);
   const removedFromTree = storyTreeStatus !== undefined;
@@ -131,19 +129,9 @@ function PlayableNodeCard({ id, data, selected }: NodeProps<PlayableFlowNode>) {
       >
         <PlayableNodePicture
           projectId={canvas?.projectId}
-          node={node}
           displayTitle={displayTitle}
-          thumbnail={thumbnail}
           coverAsset={coverAsset}
         />
-        {thumbnail?.stale && !failed ? (
-          <span
-            className="playable-node-stale"
-            title={translateText("The Scene changed since this picture was taken.")}
-          >
-            {translateText("Stale")}
-          </span>
-        ) : null}
         {issues.length ? (
           <p className="playable-node-issue" role="alert">
             <InfoCircle size={13} />
@@ -161,6 +149,10 @@ function PlayableNodeCard({ id, data, selected }: NodeProps<PlayableFlowNode>) {
           {translateText("Open Scene editor")}
         </button>
       </div>
+      <PlayableNodeButtonPreviews
+        projectId={canvas?.projectId}
+        previews={buttonPreviews ?? []}
+      />
       <PlayableSignalOutputs
         ending={ending}
         signals={node.signals}
@@ -172,41 +164,30 @@ function PlayableNodeCard({ id, data, selected }: NodeProps<PlayableFlowNode>) {
 }
 
 /**
- * What a Node card shows: the Node's last thumbnail, else its first image or
- * video Asset, else a neutral card with its title.
+ * What a Node card shows: its configured image or video Asset, else a neutral
+ * card with its title.
  */
 function PlayableNodePicture({
   projectId,
-  node,
   displayTitle,
-  thumbnail,
   coverAsset,
 }: {
   projectId?: string;
-  node: PlayableNode;
   displayTitle: string;
-  thumbnail?: { capturedAt: string };
   coverAsset?: PlayableAssetDefinition;
 }) {
-  const captured = usePlayableThumbnailUrl(
-    thumbnail ? projectId : undefined,
-    node.id,
-    thumbnail?.capturedAt,
-  );
   const source = coverAsset?.source;
   const cover = useWorkspaceAssetUrl(
-    !captured && source?.kind === "workspace" ? projectId : undefined,
+    source?.kind === "workspace" ? projectId : undefined,
     source?.kind === "workspace" ? source.path : "",
     0,
-    !captured && source?.kind === "library" ? source.assetId : undefined,
+    source?.kind === "library" ? source.assetId : undefined,
   );
-  const runtimeMediaUrl = cover.url;
-  const url = runtimeMediaUrl ?? captured;
-  if (runtimeMediaUrl && coverAsset?.type === "video") {
+  if (cover.url && coverAsset?.type === "video") {
     return (
       <video
         className="playable-node-picture is-asset"
-        src={runtimeMediaUrl}
+        src={cover.url}
         muted
         autoPlay
         loop
@@ -216,11 +197,11 @@ function PlayableNodePicture({
       />
     );
   }
-  if (url)
+  if (cover.url)
     return (
       <img
-        className={`playable-node-picture${runtimeMediaUrl ? " is-asset" : ""}`}
-        src={url}
+        className="playable-node-picture is-asset"
+        src={cover.url}
         alt=""
         draggable={false}
       />
@@ -230,43 +211,6 @@ function PlayableNodePicture({
       <strong>{displayTitle}</strong>
     </div>
   );
-}
-
-/** Keeps showing the previous screenshot until a newer one has loaded. */
-function usePlayableThumbnailUrl(
-  projectId: string | undefined,
-  nodeId: string,
-  capturedAt: string | undefined,
-): string | undefined {
-  const [url, setUrl] = useState<string>();
-  const current = useRef<string | undefined>(undefined);
-  const show = useCallback((next: string | undefined) => {
-    if (current.current) URL.revokeObjectURL(current.current);
-    current.current = next;
-    setUrl(next);
-  }, []);
-  useEffect(
-    () => () => {
-      if (current.current) URL.revokeObjectURL(current.current);
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!projectId || !capturedAt) {
-      show(undefined);
-      return;
-    }
-    let disposed = false;
-    void getPlayableThumbnail(projectId, nodeId)
-      .then((blob) => {
-        if (!disposed) show(blob ? URL.createObjectURL(blob) : undefined);
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-    };
-  }, [projectId, nodeId, capturedAt, show]);
-  return url;
 }
 
 /**

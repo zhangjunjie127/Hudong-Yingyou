@@ -20,6 +20,7 @@ export interface SavedComposerDraft extends ComposerDraft {
   reference?: ChatReference;
   designReference?: { references: PromptReference[]; context: PromptContext };
   planning: boolean;
+  novelGuide: boolean;
   /** These fields survive remounting, but are never restored after a reload. */
   submitting: boolean;
   focusRequestId?: string;
@@ -54,6 +55,7 @@ export function createComposerDraftStore(storage?: DraftStorage) {
       selectedSkill: skill?.name,
       selectedPlugin: plugin.mention,
       planning,
+      novelGuide: false,
       ...restored,
       attachments: [],
       submitting: false,
@@ -101,7 +103,7 @@ export function createComposerDraftStore(storage?: DraftStorage) {
         session,
         forget: () => {
           active = false;
-          snapshot = { prompt: "", mentions: [], attachments: [], planning: false, submitting: false };
+          snapshot = { prompt: "", mentions: [], attachments: [], planning: false, novelGuide: false, submitting: false };
           for (const listener of listeners) listener();
         },
       });
@@ -140,9 +142,9 @@ function sameMessage(left: SavedComposerDraft, right: SavedComposerDraft): boole
 }
 
 function serializeDraft(draft: SavedComposerDraft): string | null {
-  if (!draft.prompt && !draft.selectedSkill && !draft.selectedPlugin && !draft.reference && !draft.designReference && !draft.planning) return null;
-  const { prompt, mentions, selectedSkill, selectedPlugin, reference, designReference, planning } = draft;
-  return JSON.stringify({ version: 1, prompt, mentions, selectedSkill, selectedPlugin, reference, designReference, planning });
+  if (!draft.prompt && !draft.selectedSkill && !draft.selectedPlugin && !draft.reference && !draft.designReference && !draft.planning && !draft.novelGuide) return null;
+  const { prompt, mentions, selectedSkill, selectedPlugin, reference, designReference, planning, novelGuide } = draft;
+  return JSON.stringify({ version: 1, prompt, mentions, selectedSkill, selectedPlugin, reference, designReference, planning, novelGuide });
 }
 
 function saveDraft(storage: DraftStorage | undefined, key: string | undefined, serialized: string | null): void {
@@ -166,6 +168,7 @@ function readDraft(storage: DraftStorage | undefined, key: string | undefined): 
       selectedSkill: typeof value.selectedSkill === "string" ? value.selectedSkill : undefined,
       selectedPlugin: isPluginMention(value.selectedPlugin) ? value.selectedPlugin : undefined,
       planning: value.planning,
+      novelGuide: value.novelGuide === true,
       reference: isRecord(value.reference) && typeof value.reference.text === "string" ? { text: value.reference.text } : undefined,
       designReference: isRecord(design) && Array.isArray(design.references)
         && design.references.every((ref) => isRecord(ref) && ref.type === "workspace-file" && typeof ref.path === "string")

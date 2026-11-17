@@ -451,6 +451,7 @@ export async function syncPlayableStoryTree(
     );
     const confirmations: SyncPlayableStoryTreeResult["confirmations"] = [];
     const removeUnusedNextSignalNodeIds = new Set<string>();
+    const missingBranchButtonNodeIds = new Set<string>();
     if (
       mode === "update" &&
       previousEntrySection?.canvasNodeId &&
@@ -504,6 +505,7 @@ export async function syncPlayableStoryTree(
       }
       const changes: string[] = [];
       const baseline = previous.canvasSnapshot;
+      const nodeHtml = await sourceHtml(node);
       if (section.title !== (baseline?.title ?? previous.title)) {
         changes.push("The Scene title will be updated from the story tree.");
       }
@@ -512,7 +514,7 @@ export async function syncPlayableStoryTree(
       }
       if (baseline?.beats?.length) {
         const contentSync = removePlayableStoryTreeContent(
-          await sourceHtml(node),
+          nodeHtml,
           section.id,
           previous,
           baseline.beats,
@@ -525,12 +527,29 @@ export async function syncPlayableStoryTree(
         }
       }
       const outgoingLinks = storyTreeGenerationRoutes(incomingTree, section);
+      const branchCount = outgoingLinks.filter((link) => Boolean(link.toSectionId)).length;
       const affectionConfig = buildStoryTreeAffectionConfig(
         section,
         outgoingLinks,
         sections,
       );
-      const liveAffectionConfig = readPlayableAffectionConfig(await sourceHtml(node));
+      const liveAffectionConfig = readPlayableAffectionConfig(nodeHtml);
+      const missingBranchButtons = baseline && !liveAffectionConfig
+        ? outgoingLinks.filter((link) => {
+            if (
+              !link.toSectionId ||
+              !shouldGenerateStoryExitButton(link, branchCount)
+            ) return false;
+            const exit = baseline.exits.find(
+              (candidate) => candidate.targetSectionId === link.toSectionId,
+            );
+            return Boolean(exit && !htmlHasSignal(nodeHtml, exit.id));
+          })
+        : [];
+      if (missingBranchButtons.length) {
+        missingBranchButtonNodeIds.add(node.id);
+        changes.push("A missing branch option will be restored.");
+      }
       if (
         affectionConfig &&
         liveAffectionConfig &&
@@ -563,7 +582,7 @@ export async function syncPlayableStoryTree(
         !graph.edges.some(
           (edge) => edge.source.nodeId === node.id && edge.source.signal === "next",
         ) &&
-        playableNoInputMode(await sourceHtml(node)) === "wait";
+        playableNoInputMode(nodeHtml) === "wait";
       if (unusedDefaultNext) {
         removeUnusedNextSignalNodeIds.add(node.id);
         changes.push("An unused default Next exit will be removed.");
@@ -724,6 +743,7 @@ export async function syncPlayableStoryTree(
     for (const [index, section] of sections.entries()) {
       if (section.sourceRemoved) continue;
       const desiredLinks = storyTreeGenerationRoutes(incomingTree, section);
+      const branchCount = desiredLinks.filter((link) => Boolean(link.toSectionId)).length;
       const hasAuthoredInteraction =
         section.beats.some(
           (beat) =>
@@ -887,7 +907,7 @@ export async function syncPlayableStoryTree(
           );
           if (signal) signal.label = label;
           else node.signals.push({ id: signalId, label });
-          if (!affectionNode && shouldGenerateStoryExitButton(link)) {
+          if (!affectionNode && shouldGenerateStoryExitButton(link, branchCount)) {
             await ensureExitButton(
               node,
               signalId,
@@ -942,6 +962,7 @@ export async function syncPlayableStoryTree(
       const oldManagedExits = oldSection?.canvasSnapshot?.exits ?? [];
       const canUpdateExits = createdNodeIds.has(nodeId) ||
         !oldSection?.canvasSnapshot ||
+        missingBranchButtonNodeIds.has(nodeId) ||
         !storyActionTargetsMatch(
           oldSection.canvasSnapshot,
           desiredLinks,
@@ -1047,8 +1068,12 @@ export async function syncPlayableStoryTree(
             );
           if (
             !affectionNode &&
-            shouldGenerateStoryExitButton(link) &&
-            (!reusableExit || missingActionBinding)
+            shouldGenerateStoryExitButton(link, branchCount) &&
+            (
+              !reusableExit ||
+              missingActionBinding ||
+              !htmlHasSignal(html, signalId)
+            )
           ) {
             await ensureExitButton(
               node,
@@ -1062,7 +1087,10 @@ export async function syncPlayableStoryTree(
               actionBeat?.id,
               Boolean(reusableButtonSignal) || missingActionBinding,
             );
-          } else if (!affectionNode && !shouldGenerateStoryExitButton(link)) {
+          } else if (
+            !affectionNode &&
+            !shouldGenerateStoryExitButton(link, branchCount)
+          ) {
             await removeGeneratedExitButton(node, signalId);
           }
           if (createdNodeIds.has(nodeId)) {
@@ -1127,7 +1155,7 @@ export async function syncPlayableStoryTree(
             )?.id;
           if (!signalId) continue;
           const actionBeat = link.action;
-          if (!shouldGenerateStoryExitButton(link)) {
+          if (!shouldGenerateStoryExitButton(link, branchCount)) {
             await removeGeneratedExitButton(node, signalId);
             continue;
           }
@@ -1392,7 +1420,7 @@ export interface AssignPlayableStoryTreeVideosResult {
   skippedVideoAssignments: number;
 }
 
-/** Adds confirmed Library video matches to linked Scenes without replacing backgrounds. */
+/** Adds Library video matches to linked Scenes without replacing backgrounds. */
 export async function assignPlayableStoryTreeVideos(
   workspacePath: string,
   tree: PlayableStoryTree,
@@ -1420,9 +1448,6 @@ export async function assignPlayableStoryTreeVideos(
       activeSectionIds.has(link.fromSectionId) &&
       activeSectionIds.has(link.toSectionId),
   );
-  if (links.some((link) => link.status !== "confirmed")) {
-    throw new NodeCodebaseError("Confirm every story route before matching videos.");
-  }
   const incoming = new Set(links.map((link) => link.toSectionId));
   const outgoing = new Set(links.map((link) => link.fromSectionId));
   const finalActiveSectionId = sections.at(-1)?.id;
@@ -1770,8 +1795,11 @@ function storyExitButtonText(label: string, targetTitle?: string): string {
     : normalized).slice(0, MAX_TITLE_LENGTH);
 }
 
-function shouldGenerateStoryExitButton(link: StoryTreeGenerationRoute): boolean {
-  return Boolean(link.action) || !isGenericStoryExitLabel(link.label);
+function shouldGenerateStoryExitButton(
+  link: StoryTreeGenerationRoute,
+  branchCount = 1,
+): boolean {
+  return Boolean(link.action) || branchCount > 1 || !isGenericStoryExitLabel(link.label);
 }
 
 function storyTreeRouteExitLabel(

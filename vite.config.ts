@@ -3,47 +3,50 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { build as buildWithEsbuild } from "esbuild";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import { parseChangelog } from "./src/shared/changelog.js";
 
 const packageJson = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
-export default defineConfig({
-  base: "./",
-  define: {
-    __APP_VERSION__: JSON.stringify(packageJson.version),
-    __APP_CHANGELOG__: JSON.stringify(parseChangelog(readFileSync(new URL("./CHANGELOG.md", import.meta.url), "utf8"))),
-  },
-  plugins: [playableSandboxDevPlugin(), react()],
-  build: {
-    outDir: "dist/renderer",
-    emptyOutDir: true,
-    rollupOptions: {
-      input: {
-        main: path.resolve(import.meta.dirname, "index.html"),
-        webGameHost: path.resolve(import.meta.dirname, "web-game-host.html"),
-        playableSandbox: path.resolve(import.meta.dirname, "playable-sandbox.html"),
+export default defineConfig(({ mode }) => {
+  const daemonPort = process.env.DAEMON_PORT ?? loadEnv(mode, process.cwd(), "").DAEMON_PORT ?? "43110";
+  return {
+    base: "./",
+    define: {
+      __APP_VERSION__: JSON.stringify(packageJson.version),
+      __APP_CHANGELOG__: JSON.stringify(parseChangelog(readFileSync(new URL("./CHANGELOG.md", import.meta.url), "utf8"))),
+    },
+    plugins: [playableSandboxDevPlugin(), react()],
+    build: {
+      outDir: "dist/renderer",
+      emptyOutDir: true,
+      rollupOptions: {
+        input: {
+          main: path.resolve(import.meta.dirname, "index.html"),
+          webGameHost: path.resolve(import.meta.dirname, "web-game-host.html"),
+          playableSandbox: path.resolve(import.meta.dirname, "playable-sandbox.html"),
+        },
       },
     },
-  },
-  test: {
-    include: ["test/**/*.test.{ts,tsx}"],
-    // Real compiler builds and grammar initialization need bounded parallelism on Bun.
-    maxWorkers: 4,
-    // Playable build tests run real esbuild/vite builds and exceed the 5s default under parallel load.
-    testTimeout: 30_000,
-  },
-  server: {
-    strictPort: true,
-    watch: { ignored: ["**/.data/**", "**/dist/**"] },
-    proxy: {
-      "/api": {
-        target: "http://127.0.0.1:43110",
-        changeOrigin: false,
-        rewrite: (path) => path.replace(/^\/api/, ""),
+    test: {
+      include: ["test/**/*.test.{ts,tsx}"],
+      // Real compiler builds and grammar initialization need bounded parallelism on Bun.
+      maxWorkers: 4,
+      // Playable build tests run real esbuild/vite builds and exceed the 5s default under parallel load.
+      testTimeout: 30_000,
+    },
+    server: {
+      strictPort: true,
+      watch: { ignored: ["**/.data/**", "**/dist/**"] },
+      proxy: {
+        "/api": {
+          target: `http://127.0.0.1:${daemonPort}`,
+          changeOrigin: false,
+          rewrite: (path) => path.replace(/^\/api/, ""),
+        },
       },
     },
-  },
+  };
 });
 
 function playableSandboxDevPlugin(): Plugin {

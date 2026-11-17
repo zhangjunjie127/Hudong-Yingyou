@@ -541,6 +541,22 @@ export async function savePlayableStoryTree(
   });
 }
 
+export async function exportPlayableStoryTreeWord(
+  projectId: string,
+  tree: PlayableStoryTree,
+): Promise<Blob> {
+  const response = await fetch(
+    apiUrl(`/projects/${encodeURIComponent(projectId)}/playable/story-tree/export/word`),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", ...runtimeHeaders() },
+      body: JSON.stringify({ tree }),
+    },
+  );
+  if (!response.ok) throw await responseError(response);
+  return response.blob();
+}
+
 export async function writePlayableScreenplaySection(
   projectId: string,
   tree: PlayableStoryTree,

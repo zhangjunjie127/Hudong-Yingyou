@@ -22,6 +22,16 @@ describe("puteng game system prompt", () => {
     }
   });
 
+  it("starts an enabled novel guide with tailored choices before drafting", () => {
+    const text = prompt({ type: "general" });
+
+    expect(text).toContain("selected, conversation-only writing workflow");
+    expect(text).toContain("give 3-5 numbered story choices tailored to details the user already supplied");
+    expect(text).toContain("wait for their selection before drafting");
+    expect(text).toContain("A broad request to write a complete story does not skip this first guided step");
+    expect(text).toContain("honor an explicit request to skip or turn off the guide");
+  });
+
   it("carries the Web Game platform contract in the system prompt", () => {
     const text = prompt({ type: "web-game" });
 

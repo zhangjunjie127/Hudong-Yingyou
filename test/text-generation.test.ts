@@ -795,15 +795,23 @@ describe("novel adaptation", () => {
         status: "confirmed",
       })),
     });
+    const duplicateInteractiveScreenplay = interactiveScreenplay.replace(
+      "选项二：把信交给警方",
+      "选项二：立即拆开信",
+    );
+    const adaptation = {
+      outline: "林夏回到旧城调查来信揭开的旧案。",
+      characters: [{ name: "林夏", role: "主角", description: "调查旧案的记者。" }],
+    };
     const responses = [
       assistant("第一段：林夏回到旧城。"),
       assistant("第二段：林夏发现来信。"),
       assistant("第三段：信件揭开旧案真相。"),
       assistant(JSON.stringify({
-        outline: "林夏回到旧城调查来信揭开的旧案。",
-        characters: [{ name: "林夏", role: "主角", description: "调查旧案的记者。" }],
-        screenplay: interactiveScreenplay,
+        ...adaptation,
+        screenplay: duplicateInteractiveScreenplay,
       })),
+      assistant(JSON.stringify({ ...adaptation, screenplay: interactiveScreenplay })),
       assistant(analysis),
     ];
     const completeSimple = vi.fn<ModelRuntime["completeSimple"]>(async () =>
@@ -833,7 +841,7 @@ describe("novel adaptation", () => {
     );
 
     expect(result.materials.sourceNovel).toBe(novel);
-    expect(completeSimple).toHaveBeenCalledTimes(5);
+    expect(completeSimple).toHaveBeenCalledTimes(6);
     const summaryCalls = completeSimple.mock.calls.slice(0, 3);
     expect(summaryCalls.every(([, request]) =>
       request.systemPrompt?.includes("preparing supplied novel material"),
@@ -850,6 +858,10 @@ describe("novel adaptation", () => {
     expect(adaptationInput.novel).toContain("信件揭开旧案真相");
     expect(completeSimple.mock.calls[3]![1].systemPrompt)
       .toContain("novel already contains the complete branch structure");
+    expect(completeSimple.mock.calls[3]![1].systemPrompt)
+      .toContain("every choice and player operation must have distinct wording");
+    expect(completeSimple.mock.calls[4]![1].systemPrompt)
+      .toContain("repeats choice or operation text");
     expect(adaptationInput.branchPlan).toEqual({
       branchOptionCounts: [2],
       convergenceCount: 1,

@@ -1,4 +1,4 @@
-import { FileText, X } from "./icons.js";
+import { Check, FileText, X } from "./icons.js";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { AgentModel, AgentModelRef, AgentReasoningLevel, ConversationCapabilities, PendingPrompt, PlanMode, PlanState, PluginMention, PromptAttachment, PromptContext, PromptImage, PromptMode, PromptReference } from "../shared/contracts.js";
 import { AttachmentStrip, appendAttachments, attachmentFiles, uploadAttachments, type ComposerAttachment } from "./composer-attachments.js";
@@ -19,6 +19,7 @@ import { composerDrafts, type ComposerDraft } from "./composer-drafts.js";
 import { t } from "./i18n.js";
 import type { AgentContextUsage } from "../shared/contracts.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
+import { novelWritingGuideContext } from "./novel-writing-guide.js";
 
 export type { ComposerDraft } from "./composer-drafts.js";
 
@@ -100,7 +101,7 @@ export function Composer({
     planMode === "planning",
   ));
   const draft = useSyncExternalStore(draftSession.subscribe, draftSession.getSnapshot, draftSession.getSnapshot);
-  const { prompt, selectedSkill, selectedPlugin, mentions: pluginMentions, attachments, designReference, reference, planning, submitting } = draft;
+  const { prompt, selectedSkill, selectedPlugin, mentions: pluginMentions, attachments, designReference, reference, planning, novelGuide, submitting } = draft;
   const updateDraft = draftSession.update;
   const [referencingDesign, setReferencingDesign] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
@@ -122,7 +123,8 @@ export function Composer({
   }, []);
 
   async function submit() {
-    const value = formatComposerPrompt(selectedSkill, selectedPlugin, prompt.trim());
+    const promptText = prompt.trim() || (novelGuide ? t("composer.novelGuideStart") : "");
+    const value = formatComposerPrompt(selectedSkill, selectedPlugin, promptText);
     if (!conversationReady || (!value && attachments.length === 0) || stopping || draftSession.getSnapshot().submitting || !projectId) return;
     setAttachmentError(undefined);
     updateDraft({ submitting: true });
@@ -142,7 +144,10 @@ export function Composer({
         planning ? "planning" : "normal",
         uploaded,
         designReference?.references ?? [],
-        designReference ? [designReference.context] : [],
+        [
+          ...(designReference ? [designReference.context] : []),
+          ...(novelGuide ? [novelWritingGuideContext(t("composer.novelGuide"))] : []),
+        ],
       );
       if (submitted) {
         setHistory((current) => recordPrompt(current, value));
@@ -330,6 +335,11 @@ export function Composer({
     textarea.current?.focus();
   }
 
+  function toggleNovelGuide() {
+    updateDraft((current) => ({ novelGuide: !current.novelGuide }));
+    textarea.current?.focus();
+  }
+
   function submitOrRunCommand() {
     const instructions = compactInstructions(prompt);
     if (showCompactCommand && instructions !== null && !running && !stopping) {
@@ -410,7 +420,7 @@ export function Composer({
           disabled={!conversationReady || running || stopping || modelChanging}
           onChange={onModelChange} onReasoningChange={onReasoningChange}
           showStop={showStop} stopping={stopping} onStop={onStop}
-          sendDisabled={inputDisabled || (!selectedSkill && !selectedPlugin && !prompt.trim() && attachments.length === 0) || stopping}
+          sendDisabled={inputDisabled || (!selectedSkill && !selectedPlugin && !prompt.trim() && attachments.length === 0 && !novelGuide) || stopping}
           sendLabel={running ? t("composer.queue") : t("composer.send")}
         />}
         content={<>
@@ -454,6 +464,20 @@ export function Composer({
         leading={(
           <>
             {contextMenu.button}
+            <button
+              className={`composer-novel-guide${novelGuide ? " is-active" : ""}`}
+              type="button"
+              title={selectedSkill || selectedPlugin
+                ? t("composer.novelGuideRemoveCapabilityHint")
+                : novelGuide ? t("composer.novelGuideActiveHint") : t("composer.novelGuideHint")}
+              aria-label={novelGuide ? t("composer.novelGuideActive") : t("composer.novelGuide")}
+              aria-pressed={novelGuide}
+              disabled={inputDisabled || stopping || planning || Boolean(selectedSkill || selectedPlugin)}
+              onClick={toggleNovelGuide}
+            >
+              {novelGuide ? <Check size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
+              <span>{novelGuide ? t("composer.novelGuideActive") : t("composer.novelGuide")}</span>
+            </button>
             {planning ? (
               <PlanModeIndicator disabled={running || stopping} onExit={() => { void togglePlanning(); }} />
             ) : null}

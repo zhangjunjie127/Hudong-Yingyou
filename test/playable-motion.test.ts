@@ -3092,6 +3092,29 @@ it("inserts a source-backed button preset with an independently connectable sign
   ).toBeUndefined();
 });
 
+it("allows button IDs that are prefixes of other existing button IDs", () => {
+  const html =
+    '<main><button id="putenggame-button-route-2">Existing</button></main>';
+  const inserted = insertPlayableButtonPreset(
+    html,
+    "nodes/choice/index.html",
+    "putenggame-button-route",
+    "route",
+    "New route",
+  );
+
+  expect(inserted?.html).toContain('id="putenggame-button-route"');
+  expect(
+    insertPlayableButtonPreset(
+      inserted!.html,
+      "nodes/choice/index.html",
+      "putenggame-button-route",
+      "route",
+      "Duplicate",
+    ),
+  ).toBeUndefined();
+});
+
 it("inserts a video-end return button with both image states and its label", () => {
   const inserted = insertPlayableButtonPreset(
     "<main></main>",

@@ -435,7 +435,7 @@ describe("playable story tree canvas sync", () => {
     expect((await readNodeCodebase(workspace)).graph).toEqual(codebase.graph);
   });
 
-  it.each([2, 3, 5])("creates %i provisionally mapped choices instead of limiting exits to the preset", async (count) => {
+  it.each([2, 3, 5])("creates %i directly connected choices instead of limiting exits to the preset", async (count) => {
     const workspace = await createWorkspace();
     const tree = choiceTree(count);
     const result = await syncPlayableStoryTree(workspace, undefined, tree);
@@ -449,18 +449,108 @@ describe("playable story tree canvas sync", () => {
     expect(generatedHtml).not.toContain('class="choices"');
     expect(exits).toHaveLength(count);
     expect(storyEdges(codebase.graph)).toHaveLength(count);
-    expect(playableStoryTreeCanvasStatus(result.tree!).provisionalEdges).toHaveLength(count);
+    expect(playableStoryTreeCanvasStatus(result.tree!)).toMatchObject({
+      pendingRemovalNodeIds: [],
+      pendingGenerationCount: 0,
+    });
     expect(sections[0]!.canvasSnapshot!.storyButtons!.map((button) => button.beatId))
       .toEqual(sections[0]!.beats.map((beat) => beat.id));
 
     const html = await readFile(path.join(workspace, node.source.html), "utf8");
-    const confirmed = structuredClone(result.tree!);
-    confirmed.links.forEach((link) => { link.status = "confirmed"; });
-    const applied = await syncPlayableStoryTree(workspace, result.tree, confirmed);
+    const applied = await syncPlayableStoryTree(workspace, result.tree, result.tree!);
     expect(applied).toMatchObject({ applied: true, addedNodes: 0, updatedNodes: 0 });
-    expect(playableStoryTreeCanvasStatus(applied.tree!).provisionalEdges).toBeUndefined();
+    expect(playableStoryTreeCanvasStatus(applied.tree!)).toMatchObject({
+      pendingRemovalNodeIds: [],
+      pendingGenerationCount: 0,
+    });
     expect(await readFile(path.join(workspace, node.source.html), "utf8")).toBe(html);
     expect((await readNodeCodebase(workspace)).graph).toEqual(codebase.graph);
+  });
+
+  it("creates a button for every branch when one route has a generic label", async () => {
+    const workspace = await createWorkspace();
+    const tree = choiceTree(2);
+    const [source, firstTarget, secondTarget] = playableStoryTreeSections(tree);
+    source!.beats = [];
+    firstTarget!.title = "剧情分支2.1";
+    secondTarget!.title = "剧情分支2.2";
+    tree.links[0]!.label = "下一集";
+    tree.links[1]!.label = "剧情分支2.2";
+
+    const result = await syncPlayableStoryTree(workspace, undefined, tree);
+    const sections = playableStoryTreeSections(result.tree!);
+    const codebase = await readNodeCodebase(workspace);
+    const node = codebase.graph.nodes.find(
+      (item) => item.id === sections[0]!.canvasNodeId,
+    )!;
+    const html = await readFile(path.join(workspace, node.source.html), "utf8");
+    const buttons = sections[0]!.canvasSnapshot!.storyButtons!;
+
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((button) => html.includes(`data-signal="${button.signal}"`)))
+      .toBe(true);
+    expect(html).toContain("剧情分支2.1");
+    expect(html).toContain("剧情分支2.2");
+  });
+
+  it("restores a missing generic branch button in an existing scene after confirmation", async () => {
+    const workspace = await createWorkspace();
+    const tree = choiceTree(2);
+    const [source, firstTarget, secondTarget] = playableStoryTreeSections(tree);
+    source!.beats = [];
+    firstTarget!.title = "剧情分支2.1";
+    secondTarget!.title = "剧情分支2.2";
+    tree.links[0]!.label = "下一集";
+    tree.links[1]!.label = "剧情分支2.2";
+
+    const first = await syncPlayableStoryTree(workspace, undefined, tree);
+    const sections = playableStoryTreeSections(first.tree!);
+    const codebase = await readNodeCodebase(workspace);
+    const node = codebase.graph.nodes.find(
+      (item) => item.id === sections[0]!.canvasNodeId,
+    )!;
+    const missingSignal = sections[0]!.canvasSnapshot!.exits.find(
+      (exit) => exit.targetSectionId === firstTarget!.id,
+    )!.id;
+    const originalHtml = await readFile(path.join(workspace, node.source.html), "utf8");
+    const missingButton = new RegExp(
+      `<button\\b(?=[^>]*\\bdata-signal=(["'])${missingSignal}\\1)[^>]*>[\\s\\S]*?<\\/button>`,
+      "i",
+    );
+    const legacyHtml = originalHtml.replace(missingButton, "");
+    const legacyTree = structuredClone(first.tree!);
+    const legacySection = playableStoryTreeSections(legacyTree)[0]!;
+    legacySection.canvasSnapshot!.storyButtons =
+      legacySection.canvasSnapshot!.storyButtons!.filter(
+        (button) => button.signal !== missingSignal,
+      );
+    await writeNodeCodebase(workspace, {
+      graph: codebase.graph,
+      editorLayout: codebase.editorLayout,
+      sources: { [node.source.html]: legacyHtml },
+    });
+    const preview = await syncPlayableStoryTree(workspace, legacyTree, legacyTree);
+
+    expect(preview.applied).toBe(false);
+    expect(preview.confirmations[0]!.changes)
+      .toContain("A missing branch option will be restored.");
+
+    const applied = await syncPlayableStoryTree(
+      workspace,
+      legacyTree,
+      legacyTree,
+      true,
+    );
+    const after = await readNodeCodebase(workspace);
+    const html = await readFile(path.join(workspace, node.source.html), "utf8");
+
+    expect(applied.applied).toBe(true);
+    expect(playableStoryTreeSections(applied.tree!)[0]!.canvasSnapshot!.storyButtons)
+      .toHaveLength(2);
+    expect(after.graph.nodes.find((item) => item.id === node.id)!.signals)
+      .toHaveLength(2);
+    expect(html).toContain("剧情分支2.1");
+    expect(html).toContain("剧情分支2.2");
   });
 
   it.each([
@@ -627,7 +717,7 @@ describe("playable story tree canvas sync", () => {
     expect(after.editorLayout).toEqual(before.editorLayout);
   });
 
-  it("generates all three choice buttons and provisionally connects suggested routes", async () => {
+  it("generates all three choice buttons and directly connects suggested routes", async () => {
     const workspace = await createWorkspace();
     const tree = parseScreenplayText([
       "第1集", "1-1 选择", "选项一：【当场拆穿】",
@@ -1951,7 +2041,7 @@ describe("playable story tree canvas sync", () => {
     ).resolves.toEqual({ addedVideos: 1, skippedVideoAssignments: 0 });
   });
 
-  it("refuses video matching until every story route is confirmed", async () => {
+  it("allows video matching while generated routes remain suggested for proofreading", async () => {
     const workspace = await createWorkspace();
     const generated = await syncPlayableStoryTree(
       workspace,
@@ -1972,7 +2062,7 @@ describe("playable story tree canvas sync", () => {
           name: "第1集_开场.mp4",
         },
       }),
-    ).rejects.toThrow("Confirm every story route");
+    ).resolves.toEqual({ addedVideos: 1, skippedVideoAssignments: 0 });
   });
 
   it("preserves an existing scene background instead of replacing it with a matched video", async () => {

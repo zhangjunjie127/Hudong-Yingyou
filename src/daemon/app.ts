@@ -78,7 +78,7 @@ import { CUSTOM_IMAGE_MODEL_APIS, type DiscoverProviderModelsRequest } from "../
 import type { ProviderModelSettings } from "../shared/contracts.js";
 import type { ImageGenerator } from "./openai-image.js";
 import { ProviderImages } from "./provider-images.js";
-import { modelUsageList, modelUsages } from "../shared/custom-models.js";
+import { modelUsageList, modelUsages, normalizeEndpoint } from "../shared/custom-models.js";
 import { ToolRunner, ToolRunError } from "./tools.js";
 import type { VideoGenerator } from "./video-generation.js";
 import { ProviderVideos } from "./provider-videos.js";
@@ -133,11 +133,13 @@ import {
   writePlayableStoryTree,
 } from "./playable-story-tree-store.js";
 import {
+  findNewPlayableScreenplayDuplicates,
   isPlayableStoryTree,
   playableStoryTreeSections,
   type PlayableScreenplayDraftMode,
   type PlayableStoryTree,
 } from "../shared/playable-story-tree.js";
+import { createPlayableStoryTreeWordDocument } from "./playable-story-tree-export.js";
 import {
   PLAYABLE_STORY_SOURCE_MAX_BYTES,
   type PlayableStoryCreationResult,
@@ -327,7 +329,7 @@ const promptSchema = {
           additionalProperties: false,
           required: ["kind", "label", "text"],
           properties: {
-            kind: { enum: ["playable-node", "playable-element", "playable-drawing", "playable-asset", "playable-moment", "design-document", "canvas-board"] },
+            kind: { enum: ["playable-node", "playable-element", "playable-drawing", "playable-asset", "playable-moment", "design-document", "canvas-board", "novel-writing-guide"] },
             label: { type: "string", minLength: 1, maxLength: 200 },
             text: { type: "string", minLength: 1, maxLength: 16_000 },
           },
@@ -646,6 +648,20 @@ export function createApp(options: AppOptions = {}) {
       openAIEndpointRegistered = false;
     }
   };
+  let anthropicEndpointRegistered = false;
+  const syncAnthropicEndpoint = async (runtime: ModelRuntime) => {
+    const signedIn = (await runtime.listCredentials()).some((credential) => credential.providerId === "anthropic" && credential.type === "oauth");
+    const configuredBaseUrl = process.env.ANTHROPIC_BASE_URL?.trim();
+    if (!configuredBaseUrl || signedIn) {
+      if (anthropicEndpointRegistered) {
+        runtime.unregisterProvider("anthropic");
+        anthropicEndpointRegistered = false;
+      }
+      return;
+    }
+    runtime.registerProvider("anthropic", { baseUrl: normalizeEndpoint(configuredBaseUrl) });
+    anthropicEndpointRegistered = true;
+  };
   let modelRuntimePromise: Promise<ModelRuntime> | undefined;
   const getModelRuntime = () => modelRuntimePromise ??= (async () => {
     const runtime = await (options.createModelRuntime ?? (() => ModelRuntime.create({
@@ -653,6 +669,7 @@ export function createApp(options: AppOptions = {}) {
       modelsPath: path.join(piAgentDirectory, "models.json"),
     })))();
     await syncOpenAIEndpoint(runtime);
+    await syncAnthropicEndpoint(runtime);
     return runtime;
   })();
   const resolveModels = (runtime: ModelRuntime, models: RuntimeModel[]) => {
@@ -689,7 +706,10 @@ export function createApp(options: AppOptions = {}) {
   const modelAuth = new ModelAuthManager(getModelRuntime, {
     // Same ID Pi's own CLI uses, persisted in the agent directory's global settings.
     getDeviceId: () => SettingsManager.create(piAgentDirectory, piAgentDirectory).getOrCreateDeviceId(),
-    onCredentialsChanged: syncOpenAIEndpoint,
+    onCredentialsChanged: async (runtime) => {
+      await syncOpenAIEndpoint(runtime);
+      await syncAnthropicEndpoint(runtime);
+    },
   });
   const providerEnabled = (id: string) => providerModelSettings.isEnabled(id);
   const providerImages = new ProviderImages(getModelRuntime, options.imageFetch, () => seedanceSettings.key("volcengine-ark"), providerEnabled, {
@@ -1540,6 +1560,31 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
+  app.post<{
+    Params: { projectId: string };
+    Body: { tree: PlayableStoryTree };
+  }>("/projects/:projectId/playable/story-tree/export/word", {
+    schema: { body: { type: "object" } },
+    bodyLimit: 30 * 1024 * 1024,
+  }, async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    if (project.type !== "interactive-story") {
+      return reply.code(409).send({ error: "Story tree exports require an Interactive Story project" });
+    }
+    if (!isPlayableStoryTree(request.body.tree)) {
+      return reply.code(400).send({ error: "The story tree does not match its schema." });
+    }
+    const document = await createPlayableStoryTreeWordDocument(request.body.tree);
+    return reply
+      .header(
+        "content-type",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      )
+      .header("content-disposition", 'attachment; filename="interactive-screenplay.docx"')
+      .send(document);
+  });
+
   app.get<{
     Params: { projectId: string; creationId: string };
   }>("/projects/:projectId/playable/story-tree/creations/:creationId", async (request, reply) => {
@@ -1630,6 +1675,17 @@ export function createApp(options: AppOptions = {}) {
           defaultReasoningLevel(project.workspacePath, piAgentDirectory),
         ),
       );
+      const currentSection = playableStoryTreeSections(request.body.tree).find(
+        (section) => section.id === request.body.sectionId,
+      );
+      if (
+        findNewPlayableScreenplayDuplicates(
+          currentSection?.scriptText ?? "",
+          draft.scriptText,
+        ).length
+      ) {
+        return reply.code(422).send({ error: "SCREENPLAY_DUPLICATE_TEXT" });
+      }
       const latest = await readPlayableStoryTree(project.workspacePath);
       if (latest.revision !== current.revision) {
         return reply.code(409).send({ error: "The story tree changed during writing. Retry with the latest version." });

@@ -22,14 +22,11 @@ function renderEdge(data: PlayableEdgeData): string {
 }
 
 describe("playable edge flow", () => {
-  it("shows the moving highlight only for selected confirmed connections", () => {
-    expect(renderEdge({ nodeSelected: true, provisional: false })).toContain(
+  it("shows the moving highlight only for connections attached to a selected node", () => {
+    expect(renderEdge({ nodeSelected: true })).toContain(
       "playable-edge-flow-highlight",
     );
-    expect(renderEdge({ nodeSelected: true, provisional: true })).not.toContain(
-      "playable-edge-flow-highlight",
-    );
-    expect(renderEdge({ nodeSelected: false, provisional: false })).not.toContain(
+    expect(renderEdge({ nodeSelected: false })).not.toContain(
       "playable-edge-flow-highlight",
     );
   });

@@ -5,6 +5,7 @@ import type { CanvasDocumentGenerationResult, CanvasMarkdownDocument } from "../
 import { isCanvasTable, type CanvasTable, type CanvasTableGenerationResult } from "../shared/canvas-table.js";
 import {
   fingerprint,
+  findNewPlayableScreenplayDuplicates,
   isPlayableStoryTree,
   parseScreenplayText,
   parsePlayableStoryTreeBeats,
@@ -788,17 +789,19 @@ export async function adaptPlayableNovel(
   let generated: ReturnType<typeof parsePlayableStoryAdaptation> | undefined;
   let parsed: ReturnType<typeof parseScreenplayText> | undefined;
   let branchIssues: string[] = [];
+  let screenplayIssues: string[] = [];
   for (let attempt = 0; attempt < 2 && !generated; attempt += 1) {
     const request = attempt === 0
       ? input
       : JSON.stringify({
           ...JSON.parse(input) as Record<string, unknown>,
-          screenplayIssues: branchIssues,
+          screenplayIssues: [...branchIssues, ...screenplayIssues],
         });
+    const validationIssues = [...branchIssues, ...screenplayIssues];
     const response = await runtime.completeSimple(model, {
       systemPrompt: attempt === 0
         ? PLAYABLE_NOVEL_ADAPTATION_SKILL
-        : `${PLAYABLE_NOVEL_ADAPTATION_SKILL} The previous screenplay omitted or damaged novel-stage branches: ${branchIssues.join("; ")}. Correct the screenplay by faithfully adapting the existing novel branches; do not create new branch content.`,
+        : `${PLAYABLE_NOVEL_ADAPTATION_SKILL} Correct these issues in the previous screenplay: ${validationIssues.join("; ")}. Preserve the existing novel branches and make repeated choice or operation wording distinct.`,
       messages: [{ role: "user", content: request, timestamp: Date.now() }],
     }, {
       maxTokens: Math.min(
@@ -825,14 +828,20 @@ export async function adaptPlayableNovel(
       throw new Error("The adaptation did not contain recognizable episode and scene headings. Retry with a shorter novel.");
     }
     branchIssues = playableNovelBranchingIssues(parsedCandidate.tree, branchPlan);
-    if (!branchIssues.length) {
+    screenplayIssues = playableStoryTreeSections(parsedCandidate.tree).flatMap(
+      (section) =>
+        findNewPlayableScreenplayDuplicates("", section.scriptText).map(
+          (text) => `scene "${section.title}" repeats choice or operation text "${text}"`,
+        ),
+    );
+    if (!branchIssues.length && !screenplayIssues.length) {
       generated = candidate;
       parsed = parsedCandidate;
     }
   }
   if (!generated || !parsed) {
     throw new Error(
-      `The screenplay did not preserve the novel-stage branch structure after automatic retry: ${branchIssues.join("; ")}.`,
+      `The screenplay did not preserve the novel-stage branch structure or contains repeated text after automatic retry: ${[...branchIssues, ...screenplayIssues].join("; ")}.`,
     );
   }
   parsed.tree.source = {

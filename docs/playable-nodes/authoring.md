@@ -102,6 +102,8 @@ Each Scene card shows:
 
 - a live thumbnail of the Scene, rendered by the Runtime, so the canvas looks
   like the game rather than like a diagram;
+- the default appearance of its connected choice buttons, including their
+  current normal-state image assets;
 - the Scene title;
 - one output port per Exit, labeled with the Exit name (Signal label) and,
   when the Exit depends on progress, its condition in small text
@@ -261,7 +263,10 @@ remain provisional: their canvas lines are amber and labeled as awaiting
 confirmation. Explicit action/destination text matches take priority; unmatched
 actions bind to the remaining candidates in tree order. Every choice and
 operation gets its own button and Exit, including choices beyond the starter
-preset's two buttons. When a scene has multiple operation buttons and one
+preset's two buttons. A Scene with multiple destinations also gets one button
+per branch when a route uses a generic label such as "Next episode"; that
+button uses the destination Scene's title. A single generic continuation
+remains automatic. When a scene has multiple operation buttons and one
 non-branching continuation, each button connects to that same destination
 instead of creating a separate continuation Exit. Distinct branches retain
 their own destinations; inferred missing branch routes remain Suggested.

@@ -1,16 +1,46 @@
 import { describe, expect, it } from "vitest";
 import {
   diffPlayableStoryTrees,
+  findNewPlayableScreenplayDuplicates,
   isPlayableStoryTree,
   normalizePlayableStoryTreeSceneTitles,
   parseScreenplayText,
   parsePlayableStoryTreeAffectionChange,
   playableStoryTreeSections,
+  playableStoryTreeScreenplayText,
   reconcilePlayableStoryTree,
   removePlayableStoryTreeEpisode,
 } from "../src/shared/playable-story-tree.js";
 
 describe("playable story tree", () => {
+  it("detects newly repeated choice and operation wording without flagging existing repeats", () => {
+    expect(findNewPlayableScreenplayDuplicates(
+      "选项一：推门\n选项二：离开\n【操作：长按】门把手",
+      "选项一：推门\n选项二：离开\n选项三：推门\n【操作：长按】门把手\n【操作：长按】门把手",
+    )).toEqual(["推门", "【操作：长按】门把手"]);
+    expect(findNewPlayableScreenplayDuplicates(
+      "选项一：推门\n选项二：推门",
+      "选项一：推门\n选项二：推门\n固定剧情",
+    )).toEqual([]);
+  });
+
+  it("exports active screenplay text with headings while preserving scene wording", () => {
+    const tree = parseScreenplayText([
+      "第1篇章，序章",
+      "第1集：初见",
+      "1-1 木屋",
+      "选项一：推门",
+      "选项二：离开",
+      "1-2 旧路",
+      "回到旧路。",
+    ], "screenplay.txt").tree;
+    tree.chapters[0]!.episodes[0]!.sections[1]!.sourceRemoved = true;
+
+    expect(playableStoryTreeScreenplayText(tree)).toBe(
+      "第1篇章，序章\n\n第1集：初见\n\n1-1 木屋\n选项一：推门\n选项二：离开",
+    );
+  });
+
   it("disambiguates repeated scene titles within each episode without changing screenplay text", () => {
     const tree = parseScreenplayText([
       "第1集",

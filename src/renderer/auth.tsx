@@ -134,7 +134,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(t("auth.expired"));
     }
     setState({ status: "signed-out" });
-    synchronizeCloud(null);
     setPageMode("sign-in");
     setPendingProvider(undefined);
     return new Promise((resolve) => {
@@ -254,7 +253,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           onCancelRecovery={() => {
             clearPasswordRecovery();
             setState({ status: "signed-out" });
-            synchronizeCloud(null);
             setPageMode("sign-in");
             setError(undefined);
             if (supabase) void signOut(supabase).catch((signOutError) => setError(errorMessage(signOutError)));
@@ -336,6 +334,14 @@ export async function updatePassword(client: AuthClient, password: string): Prom
 export async function signOut(client: AuthClient): Promise<void> {
   const { error } = await client.auth.signOut();
   if (error) throw error;
+}
+
+export function clearPasswordRecovery(): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete("code");
+  const hash = url.hash.startsWith("#/") ? url.hash : "";
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${hash}`);
 }
 
 function authState(user: User | undefined): AuthState {

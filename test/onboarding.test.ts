@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/daemon/app.js";
 import { OnboardingStore } from "../src/daemon/onboarding.js";
-import { MediaProviderKeyStore } from "../src/daemon/media-provider-settings.js";
+import { OpenAIImageSettingsStore } from "../src/daemon/openai-image-settings.js";
 import { ProviderModelSettingsStore } from "../src/daemon/provider-model-settings.js";
 import { INITIAL_ONBOARDING_STATE } from "../src/shared/onboarding.js";
 
@@ -47,6 +47,8 @@ async function fixture() {
     ],
     getProviderAuthStatus: () => auth,
     listCredentials: async () => [],
+    registerProvider: vi.fn(),
+    unregisterProvider: vi.fn(),
     getAvailable: async () => (auth.configured ? [model] : []),
   } as unknown as ModelRuntime;
   const create = (accessToken?: string) => {
@@ -79,9 +81,11 @@ describe("onboarding persistence", () => {
       status: "pending",
       step: "connect",
     });
-    expect(
-      (await stat(path.join(directory, "onboarding.json"))).mode & 0o777,
-    ).toBe(0o600);
+    if (process.platform !== "win32") {
+      expect(
+        (await stat(path.join(directory, "onboarding.json"))).mode & 0o777,
+      ).toBe(0o600);
+    }
     await Promise.all([
       store.update({ status: "skipped", step: "connect" }),
       store.update({ status: "pending", step: "welcome" }),
@@ -161,8 +165,14 @@ describe("onboarding API", () => {
 
   it("keeps media-only installations in first-run setup", async () => {
     const { directory, create } = await fixture();
-    const media = new MediaProviderKeyStore(directory, "openai-images", "OpenAI Images");
-    await media.update("test-key");
+    const media = new OpenAIImageSettingsStore(directory);
+    await media.load();
+    await media.update({
+      mode: "separate",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "test-key",
+      models: [],
+    });
     expect((await create().inject("/settings/onboarding")).json()).toEqual(
       INITIAL_ONBOARDING_STATE,
     );

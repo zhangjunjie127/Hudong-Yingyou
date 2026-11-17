@@ -17,7 +17,7 @@ describe("offline canvas migration", () => {
     const directory = await mkdtemp(path.join(tmpdir(), "ohmygame-design-migration-")); directories.push(directory);
     const library = new AssetLibrary(directory), projects = new ProjectManager(directory, library);
     await Promise.all([library.load(), projects.load()]);
-    const tools = new ToolRunner(directory, { generate: async () => { throw new Error("Unexpected generation"); } }, undefined, undefined, library);
+    const tools = new ToolRunner(directory, { generate: async () => { throw new Error("Unexpected generation"); } }, undefined, library);
     const store = new CanvasStore(projects, library, tools);
     const project = await projects.create("Existing canvas"), asset = await library.add("reference.png", Buffer.from("reference"));
     const workspace = await store.workspace(project.id), boardId = workspace.boards[0]!.id;

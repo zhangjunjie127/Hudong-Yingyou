@@ -410,8 +410,6 @@ function PreviewControls({
   refreshDisabled,
   refreshLabel,
   viewport,
-  agentPlaytestWatch,
-  agentPlaytestWatchPending,
   onOpenSettings,
   onNavigate,
   onRefresh,

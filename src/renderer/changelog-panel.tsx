@@ -5,17 +5,23 @@ import { t } from "./i18n.js";
 
 export function ChangelogPanel({
   currentVersion,
+  availableRelease,
 }: {
   currentVersion: string;
+  availableRelease?: Omit<ChangelogEntry, "date">;
 }) {
   const [selection, setSelection] = useState<string>();
   const entries: Array<Omit<ChangelogEntry, "date"> & { date?: string }> = [
     ...__APP_CHANGELOG__,
   ];
+  if (availableRelease && !entries.some((entry) => entry.version === availableRelease.version)) {
+    entries.unshift(availableRelease);
+  }
   if (!entries.some((entry) => entry.version === currentVersion))
     entries.unshift({ version: currentVersion, notes: "" });
   const selected =
     entries.find((entry) => entry.version === selection) ??
+    entries.find((entry) => entry.version === availableRelease?.version) ??
     entries.find((entry) => entry.version === currentVersion)!;
   return (
     <section

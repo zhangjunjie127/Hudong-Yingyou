@@ -270,11 +270,19 @@ export async function removeCanvasAssetReferences(workspace: string, assetIds: s
       if (!canvasNodeAssetIds(detail.board.nodes).some((assetId) => ids.has(assetId))) continue;
       const removed = new Set(detail.board.nodes.filter((node) => node.type === "asset" && ids.has(node.data.assetId)).map((node) => node.id));
       detail.board.nodes = detail.board.nodes.filter((node) => !removed.has(node.id)).map((node) => {
-        const data = { ...node.data };
-        if ("assetId" in data && data.assetId && ids.has(data.assetId)) delete data.assetId;
-        if ("images" in data) data.images = data.images.filter((reference) => reference.type === "library" ? !ids.has(reference.assetId) : !removed.has(reference.nodeId));
-        if ("references" in data && data.references) data.references = data.references.filter((reference) => reference.type === "library" ? !ids.has(reference.assetId) : !removed.has(reference.nodeId));
-        if ("source" in data && data.source && (data.source.type === "library" ? ids.has(data.source.assetId) : removed.has(data.source.nodeId))) delete data.source;
+        const data: Record<string, unknown> = { ...node.data };
+        if (typeof data.assetId === "string" && ids.has(data.assetId)) delete data.assetId;
+        const isRemovedReference = (reference: unknown): boolean => {
+          if (!reference || typeof reference !== "object") return false;
+          const value = reference as { type?: unknown; assetId?: unknown; nodeId?: unknown };
+          return value.type === "library"
+            ? typeof value.assetId === "string" && ids.has(value.assetId)
+            : typeof value.nodeId === "string" && removed.has(value.nodeId);
+        };
+        for (const key of ["images", "references"] as const) {
+          if (Array.isArray(data[key])) data[key] = data[key].filter((reference) => !isRemovedReference(reference));
+        }
+        if (isRemovedReference(data.source)) delete data.source;
         return { ...node, data } as AssetCanvasNode;
       });
       detail.board.edges = detail.board.edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target));

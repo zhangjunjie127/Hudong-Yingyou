@@ -12,7 +12,6 @@ const directState: NetworkSettingsState = {
   active: { source: "direct", noProxy: "" },
   detected: { source: "direct", noProxy: "" },
   requiresRestart: false,
-  systemProxyAvailable: true,
 };
 
 beforeEach(() => {

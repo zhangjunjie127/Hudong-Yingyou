@@ -23,7 +23,7 @@ describe("tool runner", () => {
     const library = new AssetLibrary(dataDirectory);
     await library.load();
     const image = await library.add("frame.png", Buffer.from("image"));
-    const runner = new ToolRunner(dataDirectory, fakeGenerator(), undefined, { generate }, library);
+    const runner = new ToolRunner(dataDirectory, fakeGenerator(), { generate }, library);
     await runner.load();
 
     const run = await runner.run("generate-video", {
@@ -64,7 +64,7 @@ describe("tool runner", () => {
       model,
       metadata: { durationMs: 1_250 },
     });
-    const runner = new ToolRunner(dataDirectory, fakeGenerator(), undefined, undefined, library, undefined, { catalog: () => ({ models: [], providers: [] }), generate });
+    const runner = new ToolRunner(dataDirectory, fakeGenerator(), undefined, library, undefined, { catalog: () => ({ models: [], providers: [] }), generate });
     await runner.load();
 
     const run = await runner.run("generate-speech", { text: "  Welcome, traveler  ", voiceId: "narrator", model });
@@ -85,7 +85,7 @@ describe("tool runner", () => {
     const library = new AssetLibrary(dataDirectory);
     await library.load();
     const video = await library.add("motion.mp4", Buffer.from("video"), { duration: 8 });
-    const runner = new ToolRunner(dataDirectory, fakeGenerator(), undefined, { generate }, library);
+    const runner = new ToolRunner(dataDirectory, fakeGenerator(), { generate }, library);
     await runner.load();
 
     await expect(runner.run("generate-video", { prompt: "Animate", model: TEST_VIDEO_MODEL, references: [{ type: "video", assetId: video.id }] }))
@@ -326,7 +326,7 @@ describe("tool runner", () => {
     const generate = vi.fn<ImageGenerator["generate"]>()
       .mockRejectedValueOnce(new ImageGenerationError("Temporary failure", 502))
       .mockResolvedValue({ bytes: Buffer.from("image"), mediaType: "image/png" });
-    const runner = new ToolRunner(await temporaryData(), { generate }, undefined, undefined, undefined, resolve);
+    const runner = new ToolRunner(await temporaryData(), { generate }, undefined, undefined, resolve);
     await runner.load();
     const first = runner.start("generate-image", { prompt: "Icon" });
     await vi.waitFor(() => expect(runner.jobs()[0]?.status).toBe("failed"));

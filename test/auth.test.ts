@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { User } from "@supabase/supabase-js";
 import {
   authUser,
+  clearPasswordRecovery,
   createSupabaseClient,
   getAccessToken,
   sendPasswordReset,
@@ -96,6 +97,24 @@ describe("renderer auth", () => {
 
     expect(resetPasswordForEmail).toHaveBeenCalledWith("di@example.com", { redirectTo: "http://localhost/auth/callback" });
     expect(updateUser).toHaveBeenCalledWith({ password: "new-secret-password" });
+  });
+
+  it("clears a consumed recovery code without dropping the app route", () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", {
+      location: { href: "https://example.com/?code=secret&keep=1#/projects" },
+      history: { state: { route: "projects" }, replaceState },
+    });
+    try {
+      clearPasswordRecovery();
+      expect(replaceState).toHaveBeenCalledWith(
+        { route: "projects" },
+        "",
+        "/?keep=1#/projects",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("surfaces OAuth and sign-out failures", async () => {

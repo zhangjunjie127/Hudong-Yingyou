@@ -26,9 +26,9 @@ afterEach(async () => {
 });
 async function temp() { const directory = await mkdtemp(path.join(tmpdir(), "ohmygame-design-")); directories.push(directory); return directory; }
 const fakeGenerator: ImageGenerator = { generate: async () => ({ bytes: Buffer.from("image"), mediaType: "image/png" }) };
-async function runtime(generator: ImageGenerator = fakeGenerator, projectType: ProjectType = "web-game", resolveInput?: ConstructorParameters<typeof ToolRunner>[5], audioGenerator?: ConstructorParameters<typeof ToolRunner>[6]) {
+async function runtime(generator: ImageGenerator = fakeGenerator, projectType: ProjectType = "web-game", resolveInput?: ConstructorParameters<typeof ToolRunner>[4], audioGenerator?: ConstructorParameters<typeof ToolRunner>[5]) {
   const directory = await temp(), library = new AssetLibrary(directory), projects = new ProjectManager(directory, library);
-  const tools = new ToolRunner(directory, generator, undefined, undefined, library, resolveInput, audioGenerator);
+  const tools = new ToolRunner(directory, generator, undefined, library, resolveInput, audioGenerator);
   await Promise.all([library.load(), projects.load(), tools.load()]);
   const project = await projects.create("Sky garden", projectType), store = new CanvasStore(projects, library, tools);
   stores.push(store);

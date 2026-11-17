@@ -2058,7 +2058,7 @@ function MediaPrompt({ kind, label, placeholder, value, runtime, onChange }: {
   );
 }
 
-function MediaReferenceStrip({ runtime, large = false }: { runtime?: ReferenceStripRuntime; large?: boolean }) {
+function MediaReferenceStrip({ runtime, large = false }: { runtime?: ReferenceMediaNodeRuntime; large?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const references = runtime?.references ?? [];

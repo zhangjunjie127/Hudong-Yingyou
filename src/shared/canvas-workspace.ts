@@ -99,11 +99,22 @@ export function mergeCanvasDocument(base: AssetCanvasDocument, local: AssetCanva
   if (!viewport) return undefined;
   const ids = new Set(nodes.map((node) => node.id));
   const cleaned = nodes.map((node) => {
-    const data = { ...node.data };
-    if ("images" in data) data.images = data.images.filter((ref) => ref.type === "library" || ids.has(ref.nodeId));
-    if ("references" in data && data.references) data.references = data.references.filter((ref) => ref.type === "library" || ids.has(ref.nodeId));
-    if ("source" in data && data.source?.type === "node" && !ids.has(data.source.nodeId)) delete data.source;
-    if ("promptSource" in data && data.promptSource && !ids.has(data.promptSource.nodeId)) delete data.promptSource;
+    const data: Record<string, unknown> = { ...node.data };
+    const referencesExistingNode = (reference: unknown): boolean => {
+      if (!reference || typeof reference !== "object" || !("nodeId" in reference)) return true;
+      const nodeId = (reference as { nodeId?: unknown }).nodeId;
+      return typeof nodeId !== "string" || ids.has(nodeId);
+    };
+    for (const key of ["images", "references"] as const) {
+      if (Array.isArray(data[key])) data[key] = data[key].filter(referencesExistingNode);
+    }
+    for (const key of ["source", "promptSource"] as const) {
+      const reference = data[key];
+      if (reference && typeof reference === "object" && "nodeId" in reference) {
+        const nodeId = (reference as { nodeId?: unknown }).nodeId;
+        if (typeof nodeId === "string" && !ids.has(nodeId)) delete data[key];
+      }
+    }
     return { ...node, data } as AssetCanvasNode;
   });
   return {

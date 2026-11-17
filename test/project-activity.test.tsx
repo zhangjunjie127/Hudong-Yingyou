@@ -166,18 +166,16 @@ describe("project activity refresh", () => {
     expect(snapshot.size).toBe(0);
   });
 
-  it("waits for project loading and refreshes after a runtime restart", async () => {
+  it("waits until enabled and aborts its request when disabled", async () => {
     await act(async () => root.render(<Activity enabled={false} />));
     await tick();
     expect(listActivity).not.toHaveBeenCalled();
     activity = [{ projectId: "active", status: "running" }];
     await act(async () => root.render(<Activity />));
     const signal = listActivity.mock.calls[0]![0]!;
-    activity = [];
-    await act(async () => updateRuntimeConnection({ status: "ready", generation: runtimeConnection().generation + 1, recovered: true }));
+    await act(async () => root.render(<Activity enabled={false} />));
     expect(signal.aborted).toBe(true);
-    expect(listActivity).toHaveBeenCalledTimes(2);
-    expect(snapshot.size).toBe(0);
+    expect(listActivity).toHaveBeenCalledTimes(1);
   });
 
   it("retains the same snapshot when status responses only change order", async () => {

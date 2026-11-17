@@ -264,7 +264,7 @@ describe("agent tools", () => {
         return { bytes: Buffer.from("generated mp4"), mediaType: "video/mp4" };
       },
     };
-    const runner = new ToolRunner(dataDirectory, { generate: async () => ({ bytes: Buffer.from("image"), mediaType: "image/webp" }) }, undefined, videoGenerator, library);
+    const runner = new ToolRunner(dataDirectory, { generate: async () => ({ bytes: Buffer.from("image"), mediaType: "image/webp" }) }, videoGenerator, library);
     await runner.load();
     const tool = createAgentTools(project, runner, projects).find(({ name }) => name === "generate_video");
     if (!tool) throw new Error("Expected video tool");
@@ -287,7 +287,7 @@ describe("agent tools", () => {
     const project = await projects.create("Story");
     const model = { provider: "volcengine-tts", id: "seed-tts-2.0" } as const;
     const generate = vi.fn().mockResolvedValue({ bytes: Buffer.from("generated mp3"), mediaType: "audio/mpeg" as const, model });
-    const runner = new ToolRunner(dataDirectory, { generate: async () => ({ bytes: Buffer.from("image"), mediaType: "image/webp" }) }, undefined, undefined, library, undefined, {
+    const runner = new ToolRunner(dataDirectory, { generate: async () => ({ bytes: Buffer.from("image"), mediaType: "image/webp" }) }, undefined, library, undefined, {
       catalog: () => ({ models: [], providers: [] }), generate,
     });
     await runner.load();

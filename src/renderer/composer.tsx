@@ -1,4 +1,4 @@
-import { Check, FileText, X } from "./icons.js";
+import { Check, FileText, Sparkles, X } from "./icons.js";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { AgentModel, AgentModelRef, AgentReasoningLevel, ConversationCapabilities, PendingPrompt, PlanMode, PlanState, PluginMention, PromptAttachment, PromptContext, PromptImage, PromptMode, PromptReference } from "../shared/contracts.js";
 import { AttachmentStrip, appendAttachments, attachmentFiles, uploadAttachments, type ComposerAttachment } from "./composer-attachments.js";
@@ -20,6 +20,7 @@ import { t } from "./i18n.js";
 import type { AgentContextUsage } from "../shared/contracts.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import { novelWritingGuideContext } from "./novel-writing-guide.js";
+import { PlayableBriefGuide } from "./playable-brief-guide.js";
 
 export type { ComposerDraft } from "./composer-drafts.js";
 
@@ -110,6 +111,7 @@ export function Composer({
   const [runtimeUsage, setRuntimeUsage] = useState<AgentContextUsage>();
   const contextPercent = runtimeUsage?.percent == null ? undefined : Math.round(Math.max(0, Math.min(100, runtimeUsage.percent)));
   const [mentionCursor, setMentionCursor] = useState(0);
+  const [briefGuideOpen, setBriefGuideOpen] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!initialDraft) return;
@@ -478,6 +480,17 @@ export function Composer({
               {novelGuide ? <Check size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
               <span>{novelGuide ? t("composer.novelGuideActive") : t("composer.novelGuide")}</span>
             </button>
+            <button
+              className="composer-novel-guide brief-guide-entry"
+              type="button"
+              title={t("briefGuide.hint")}
+              aria-label={t("briefGuide.entry")}
+              disabled={inputDisabled || stopping || planning}
+              onClick={() => setBriefGuideOpen(true)}
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              <span>{t("briefGuide.entryShort")}</span>
+            </button>
             {planning ? (
               <PlanModeIndicator disabled={running || stopping} onExit={() => { void togglePlanning(); }} />
             ) : null}
@@ -497,6 +510,16 @@ export function Composer({
         onSelectionChange={setMentionCursor}
         value={prompt}
         variant="project"
+      />
+      <PlayableBriefGuide
+        open={briefGuideOpen}
+        onClose={() => setBriefGuideOpen(false)}
+        onConfirm={(briefPrompt) => {
+          setBriefGuideOpen(false);
+          updateDraft({ prompt: briefPrompt, mentions: [], selectedSkill: undefined, selectedPlugin: undefined });
+          setMentionCursor(0);
+          textarea.current?.focus();
+        }}
       />
     </div>
   );

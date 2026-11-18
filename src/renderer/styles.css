@@ -11340,6 +11340,11 @@ button {
   outline-offset: 1px;
 }
 
+.brief-guide-entry {
+  flex: 0 0 auto;
+  padding: 0 6px;
+}
+
 .composer-novel-guide:disabled {
   cursor: default;
   opacity: 0.45;
@@ -19547,4 +19552,166 @@ button {
   background: #e8b563;
   color: #1b1408;
   font-weight: 600;
+}
+
+/* Step-by-step creative brief guide opened from the composer. */
+.brief-guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--color-ink, #111) 28%, transparent);
+}
+
+.brief-guide {
+  width: min(520px, 100%);
+  max-height: min(680px, 88vh);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px 20px;
+  border-radius: 14px;
+  background: var(--color-surface, #fff);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
+}
+
+.brief-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brief-guide-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.brief-guide-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-ink-muted, #6b6b6b);
+}
+
+.brief-guide-progress-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink, #111) 10%, transparent);
+  overflow: hidden;
+}
+
+.brief-guide-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent, #111);
+  transition: width 160ms ease;
+}
+
+.brief-guide-question {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.brief-guide-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brief-guide-option {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-ink, #111) 12%, transparent);
+  border-radius: 10px;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brief-guide-option:hover {
+  background: color-mix(in srgb, var(--color-ink, #111) 5%, transparent);
+}
+
+.brief-guide-option.is-selected {
+  border-color: var(--color-accent, #111);
+  background: color-mix(in srgb, var(--color-accent, #111) 8%, transparent);
+}
+
+.brief-guide-free-text {
+  display: flex;
+  gap: 8px;
+}
+
+.brief-guide-free-text input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--color-ink, #111) 14%, transparent);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.brief-guide-free-text button,
+.brief-guide-secondary,
+.brief-guide-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-ink, #111) 14%, transparent);
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.brief-guide-primary {
+  border-color: transparent;
+  background: var(--color-accent, #111);
+  color: #fff;
+}
+
+.brief-guide-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.brief-guide-summary-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.brief-guide-summary dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.brief-guide-summary-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.brief-guide-summary-row dt {
+  font-weight: 600;
+}
+
+.brief-guide-summary-row dd {
+  margin: 0;
 }

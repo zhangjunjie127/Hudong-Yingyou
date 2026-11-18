@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { SignInPage, type SignInPageMode } from "./sign-in-page.js";
 import type { SignInProvider } from "./sign-in-dialog.js";
 import { useReadyRuntimeGeneration } from "./runtime-connection.js";
-import { isLocalDebugEnabled, isLoopbackHostname, LOCAL_DEBUG_ACCESS_TOKEN, LOCAL_DEBUG_USER } from "../shared/local-debug.js";
+import { isLocalDebugEnabled, isLocalDebugHost, LOCAL_DEBUG_ACCESS_TOKEN, LOCAL_DEBUG_USER } from "../shared/local-debug.js";
 import { t } from "./i18n.js";
 
 export type AuthState =
@@ -28,7 +28,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const supabase = createSupabaseClient();
 export const localDebug = isLocalDebugEnabled(
-  import.meta.env.DEV && typeof window !== "undefined" && isLoopbackHostname(window.location.hostname),
+  import.meta.env.DEV && typeof window !== "undefined" &&
+    isLocalDebugHost(window.location.hostname, import.meta.env.VITE_LOCAL_DEBUG_HOSTS),
   import.meta.env.VITE_SUPABASE_URL,
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 );

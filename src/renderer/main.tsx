@@ -7,9 +7,13 @@ import { parseAppRoute } from "./routes.js";
 import { applyAppearance, readAppearance } from "./appearance.js";
 import { initializeAnalytics } from "./analytics.js";
 import { initializeRuntimeConnection } from "./runtime-connection.js";
+import { installInsecureContextFallbacks } from "./insecure-context.js";
 import { ErrorBoundary } from "./error-boundary.js";
 import "./styles.css";
 import { t } from "./i18n.js";
+
+// Runs before any component reads `crypto.randomUUID` or `navigator.clipboard`.
+installInsecureContextFallbacks();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Renderer root was not found");

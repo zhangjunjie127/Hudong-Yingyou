@@ -17,3 +17,6 @@ coverage/
 .env.*
 !.env.example
 .claude/worktrees/
+
+# Local TLS certificates for the HTTPS development proxy.
+.certs/

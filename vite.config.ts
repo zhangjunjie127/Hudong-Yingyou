@@ -9,7 +9,10 @@ import { parseChangelog } from "./src/shared/changelog.js";
 const packageJson = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
 export default defineConfig(({ mode }) => {
-  const daemonPort = process.env.DAEMON_PORT ?? loadEnv(mode, process.cwd(), "").DAEMON_PORT ?? "43110";
+  const env = loadEnv(mode, process.cwd(), "");
+  const daemonPort = process.env.DAEMON_PORT ?? env.DAEMON_PORT ?? "43110";
+  // Vite blocks unknown hostnames; the LAN or custom domain is listed in .env.local.
+  const allowedHosts = (env.VITE_ALLOWED_HOSTS ?? "").split(",").map((host) => host.trim()).filter(Boolean);
   return {
     base: "./",
     define: {
@@ -38,6 +41,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       strictPort: true,
+      allowedHosts,
       watch: { ignored: ["**/.data/**", "**/dist/**"] },
       proxy: {
         "/api": {

@@ -2485,11 +2485,23 @@ export function createApp(options: AppOptions = {}) {
   app.get<{ Params: { assetId: string } }>("/library/assets/:assetId/content", async (request, reply) => {
     try {
       const { asset, absolutePath } = await library.content(request.params.assetId);
-      return reply.type(asset.contentType)
-        .header("content-length", asset.size)
+      reply.type(asset.contentType)
+        // Players need byte ranges to stream and seek a video instead of waiting
+        // for the whole file, and the range lets a proxy serve it too.
+        .header("accept-ranges", "bytes")
         .header("cache-control", "private, max-age=31536000, immutable")
-        .header("x-content-type-options", "nosniff")
-        .send(createReadStream(absolutePath));
+        .header("x-content-type-options", "nosniff");
+      const range = parseByteRange(request.headers.range, asset.size);
+      if (range === "invalid") {
+        return reply.code(416).header("content-range", `bytes */${asset.size}`).send();
+      }
+      if (range) {
+        return reply.code(206)
+          .header("content-range", `bytes ${range.start}-${range.end}/${asset.size}`)
+          .header("content-length", range.end - range.start + 1)
+          .send(createReadStream(absolutePath, { start: range.start, end: range.end }));
+      }
+      return reply.header("content-length", asset.size).send(createReadStream(absolutePath));
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
       return reply.code(cause instanceof AssetLibraryError ? cause.statusCode : 500).send({ error });
@@ -4293,4 +4305,20 @@ function configuredDefaultModel(cwd: string, agentDir: string): AgentModelRef | 
   const provider = settings.getDefaultProvider();
   const id = settings.getDefaultModel();
   return provider && id ? { provider, id } : undefined;
+}
+
+/** Parses a single `Range: bytes=` request against a known file size. */
+function parseByteRange(header: string | undefined, size: number): { start: number; end: number } | "invalid" | undefined {
+  if (!header?.startsWith("bytes=")) return undefined;
+  const [first] = header.slice("bytes=".length).split(",");
+  const [rawStart, rawEnd] = first.split("-");
+  if (rawStart === "" && rawEnd) {
+    const length = Number(rawEnd);
+    if (!Number.isFinite(length) || length <= 0) return "invalid";
+    return { start: Math.max(0, size - length), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  const end = rawEnd ? Number(rawEnd) : size - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= size || end < start) return "invalid";
+  return { start, end: Math.min(end, size - 1) };
 }

@@ -1305,7 +1305,7 @@ export function playableSandboxUrl(): string {
   return "./playable-sandbox.html";
 }
 
-function apiUrl(path: string): string {
+export function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 

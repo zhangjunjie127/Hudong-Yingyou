@@ -1,6 +1,6 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CanvasAssetCatalogEntry, UnavailableCanvasAsset } from "../shared/canvas-assets.js";
-import { getLibraryAsset, getWorkspaceAsset } from "./api.js";
+import { apiUrl, getLibraryAsset, getWorkspaceAsset } from "./api.js";
 import { t } from "./i18n.js";
 
 export interface LocalCanvasAsset { projectId: string; path: string; name: string; revision: number; error?: string }
@@ -36,6 +36,13 @@ export function useWorkspaceAssetUrl(
   useEffect(() => {
     if (!projectId && !libraryAssetId) {
       setState({ key: resourceKey, loading: false });
+      return;
+    }
+    // Library assets are immutable and byte-range capable, so hand the URL to the
+    // element instead of downloading the whole file into a Blob first: a large
+    // video would otherwise only start playing after a complete download.
+    if (libraryAssetId) {
+      setState({ key: resourceKey, url: apiUrl(`/library/assets/${encodeURIComponent(libraryAssetId)}/content`), loading: false, error: local?.error });
       return;
     }
     let disposed = false;

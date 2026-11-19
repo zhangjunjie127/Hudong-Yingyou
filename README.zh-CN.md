@@ -35,12 +35,12 @@ bun run build:renderer
 bun run test:node-runtime
 ```
 
+贡献流程见[贡献指南](CONTRIBUTING.md)。
+
 ## 使用手册
 
 - [使用者手册](使用者使用手册.md)：工具页面、创作流程、剧本与剧情树、试玩和导出。
 - [开发者手册](开发者使用手册.md)：本地启动、代码结构、验证及共享注意事项。
-
-贡献流程见[贡献指南](CONTRIBUTING.md)。
 
 ## 项目来源与许可
 

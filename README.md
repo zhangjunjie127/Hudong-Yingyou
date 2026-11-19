@@ -35,7 +35,7 @@ bun run build:renderer
 bun run test:node-runtime
 ```
 
-See the [developer manual](开发者使用手册.md) and [contribution guide](CONTRIBUTING.md) for setup details and project structure.
+For setup and project structure, see the [contribution guide](CONTRIBUTING.md).
 
 ## Manuals
 

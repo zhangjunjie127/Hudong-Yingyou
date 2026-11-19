@@ -74,7 +74,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("grants fullscreen to the sandboxed player without broadening its sandbox", async () => {
+it("grants fullscreen and autoplay to the sandboxed player without broadening its sandbox", async () => {
   await act(async () =>
     root.render(
       <NodePlayer
@@ -90,7 +90,7 @@ it("grants fullscreen to the sandboxed player without broadening its sandbox", a
 
   const iframe = container.querySelector<HTMLIFrameElement>("iframe")!;
   expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
-  expect(iframe.getAttribute("allow")).toBe("fullscreen");
+  expect(iframe.getAttribute("allow")).toBe("fullscreen; autoplay");
   expect(iframe.hasAttribute("allowfullscreen")).toBe(true);
 });
 

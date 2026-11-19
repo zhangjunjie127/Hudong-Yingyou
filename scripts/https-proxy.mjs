@@ -58,6 +58,7 @@ server.on("upgrade", (request, socket, head) => {
   socket.on("error", () => upstream.destroy());
 });
 
-server.listen(port, "0.0.0.0", () => {
-  console.log(`https proxy listening on 0.0.0.0:${port} -> ${targetHost}:${targetPort}`);
+const host = process.env.HTTPS_HOST ?? "0.0.0.0";
+server.listen(port, host, () => {
+  console.log(`https proxy listening on ${host}:${port} -> ${targetHost}:${targetPort}`);
 });

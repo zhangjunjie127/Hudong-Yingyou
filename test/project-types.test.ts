@@ -7,7 +7,7 @@ describe("project types", () => {
     expect(PROJECT_TYPES).toEqual([
       { label: "Interactive Story", value: "interactive-story" },
     ]);
-    expect(t("projectType.interactive-story", { lng: "zh-CN" })).toBe("互动故事");
+    expect(t("projectType.interactive-story", { lng: "zh-CN" })).toBe("互动影游");
   });
 
   it("provides labels and default names", () => {

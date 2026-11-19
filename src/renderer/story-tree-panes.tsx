@@ -23,8 +23,10 @@ export const StoryTreePaneMinimumWidthContext = createContext<
 
 export function StoryTreePanes({
   children,
+  screenplayMaximized = false,
 }: {
   children: [ReactNode, ReactNode];
+  screenplayMaximized?: boolean;
 }) {
   const panes = useRef<HTMLDivElement>(null);
   const reportMinimumWidth = useContext(StoryTreePaneMinimumWidthContext);
@@ -76,8 +78,13 @@ export function StoryTreePanes({
     Math.max(minimum, preferredWidth ?? available * DEFAULT_RATIO),
   );
   useLayoutEffect(() => {
-    if (width > 0) reportMinimumWidth(chapterWidth + MIN_TREE_WIDTH + 2);
-  }, [chapterWidth, reportMinimumWidth, width]);
+    if (width > 0)
+      reportMinimumWidth(
+        screenplayMaximized
+          ? MIN_CHAPTER_WIDTH
+          : chapterWidth + MIN_TREE_WIDTH + 2,
+      );
+  }, [chapterWidth, reportMinimumWidth, screenplayMaximized, width]);
   useEffect(() => {
     if (preferredWidth === undefined) return;
     try {
@@ -90,7 +97,7 @@ export function StoryTreePanes({
   return (
     <div
       ref={panes}
-      className="story-tree-panes"
+      className={`story-tree-panes${screenplayMaximized ? " is-screenplay-maximized" : ""}`}
       style={
         width > 0
           ? ({ "--story-chapters-width": `${chapterWidth}px` } as CSSProperties)

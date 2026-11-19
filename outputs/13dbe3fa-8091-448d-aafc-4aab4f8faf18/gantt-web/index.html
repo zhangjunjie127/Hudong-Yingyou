@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f1f4f5">
+  <title>影游工具排期跟进</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --frame: #f1f4f5;
+      --surface: #ffffff;
+      --raised: #f6f8f8;
+      --active: #ebedee;
+      --line: #e5e9e8;
+      --line-strong: #d1d7d5;
+      --ink: #17201e;
+      --muted: #596561;
+      --accent: #1b6c80;
+      --accent-soft: #e6f1f3;
+      --positive: #17643e;
+      --positive-bg: #e6f4eb;
+      --warning: #744b08;
+      --warning-bg: #fbf2d9;
+      --negative: #873b32;
+      --negative-bg: #f9e9e6;
+      --radius: 6px;
+      --font: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { background: var(--frame); }
+    body { margin: 0; color: var(--ink); font: 14px/1.45 var(--font); }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+    textarea:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .shell { min-height: 100vh; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+    .sidebar { padding: 18px 14px; background: var(--frame); }
+    .brand { padding: 0 10px 20px; font-size: 15px; font-weight: 600; }
+    .brand-mark { display: inline-block; width: 9px; height: 9px; margin-right: 9px; background: var(--accent); }
+    .nav-label { margin: 12px 10px 8px; color: var(--muted); font-size: 12px; }
+    .nav-list { display: grid; gap: 4px; }
+    .nav-link {
+      width: 100%; min-height: 38px; padding: 8px 10px; border: 0; border-radius: var(--radius);
+      background: transparent; text-align: left; color: var(--muted); cursor: pointer;
+    }
+    .nav-link:hover { background: #e9eded; color: var(--ink); }
+    .nav-link[aria-current="page"] { background: #e3e8e7; color: var(--ink); font-weight: 600; }
+    .sidebar-note { margin: 22px 10px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .workspace { min-width: 0; padding: 0 8px 8px 0; }
+    .topbar {
+      height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 18px;
+      background: var(--frame);
+    }
+    .mobile-menu { display: none; width: 36px; height: 36px; border: 0; background: transparent; cursor: pointer; }
+    .menu-icon { position: relative; width: 18px; height: 2px; background: currentColor; }
+    .menu-icon::before, .menu-icon::after {
+      position: absolute; left: 0; width: 18px; height: 2px; background: currentColor; content: "";
+    }
+    .menu-icon::before { top: -6px; }
+    .menu-icon::after { top: 6px; }
+    .topbar-title { font-size: 14px; font-weight: 600; }
+    .saved-state { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .sheet {
+      min-height: calc(100vh - 56px); padding: 22px 24px 30px; border: 1px solid var(--line);
+      border-radius: 16px; background: var(--surface);
+    }
+    .page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 600; }
+    .subtitle { margin: 5px 0 0; color: var(--muted); }
+    .heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button {
+      min-height: 34px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+      background: var(--surface); color: var(--ink); cursor: pointer;
+    }
+    .button:hover { background: var(--raised); }
+    .button.primary { border-color: #1d1f20; background: #1d1f20; color: #fff; }
+    .button.primary:hover { background: #343839; }
+    .button.tertiary { border-color: transparent; background: transparent; color: var(--muted); }
+    .button:disabled { opacity: .55; cursor: not-allowed; }
+    .metrics {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0 18px;
+      border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    }
+    .metric { min-height: 70px; padding: 12px 16px 12px 0; }
+    .metric + .metric { padding-left: 16px; border-left: 1px solid var(--line); }
+    .metric-label { color: var(--muted); font-size: 12px; }
+    .metric-value { margin-top: 2px; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .metric-unit { margin-left: 5px; color: var(--muted); font-size: 12px; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+    .field {
+      height: 34px; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+      background: #fff; color: var(--ink);
+    }
+    .search { width: min(290px, 100%); }
+    .result-count { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .notice { margin: 10px 0 14px; color: var(--muted); font-size: 12px; }
+    .collab-warning { padding: 8px 10px; border-left: 3px solid #9c6d16; background: var(--warning-bg); color: var(--warning); }
+    .board-scroll { overflow: auto; border-top: 1px solid var(--line); }
+    .board { min-width: 1240px; }
+    .board-head, .task-row {
+      display: grid;
+      grid-template-columns: minmax(210px, 1.35fr) 70px 92px 170px minmax(610px, 2fr) 64px;
+      align-items: center;
+      column-gap: 10px;
+    }
+    .board-head {
+      position: sticky; top: 0; z-index: 2; min-height: 38px; border-bottom: 1px solid var(--line-strong);
+      background: var(--surface); color: var(--muted); font-size: 12px;
+    }
+    .task-row { min-height: 48px; border-bottom: 1px solid var(--line); }
+    .task-name { min-width: 0; }
+    .task-name strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+    .task-id { margin-right: 7px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .priority, .status {
+      display: inline-flex; align-items: center; min-height: 22px; padding: 2px 7px; border-radius: 4px;
+      font-size: 12px; white-space: nowrap;
+    }
+    .priority-high { background: var(--negative-bg); color: var(--negative); }
+    .priority-medium { background: var(--warning-bg); color: var(--warning); }
+    .priority-low { background: var(--active); color: #414946; }
+    .status-start { background: #eef0f0; color: #3e4744; }
+    .status-review { background: var(--warning-bg); color: var(--warning); }
+    .status-progress { background: var(--accent-soft); color: #15596a; }
+    .status-done { background: var(--positive-bg); color: var(--positive); }
+    .status-condition { background: #f0ece8; color: #654d3c; }
+    .date-range { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .date-range em { color: #757f7b; font-style: normal; }
+    .timeline-head, .timeline-track {
+      position: relative; display: grid; grid-template-columns: repeat(var(--weeks), minmax(64px, 1fr));
+      min-width: 0;
+    }
+    .week-label { padding: 8px 3px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .week-cell { min-height: 38px; border-left: 1px solid #eef0ef; }
+    .week-cell:nth-child(even) { background: #fafbfb; }
+    .timeline-track { align-items: center; height: 40px; }
+    .timeline-track .week-cell { grid-row: 1; grid-column: auto; width: 100%; height: 40px; }
+    .bar {
+      position: absolute; z-index: 1; top: 11px; height: 18px; min-width: 8px; border-radius: 4px;
+      background: var(--accent); color: #fff;
+    }
+    .bar[data-status="已完成"] { background: var(--positive); }
+    .bar[data-status="进行中"] { background: #2f70bb; }
+    .bar[data-status="待验收"] { background: #a86f0c; }
+    .bar[data-status="等条件"] { background: #727b78; }
+    .no-date { grid-column: 1 / -1; align-self: center; color: var(--muted); font-size: 12px; }
+    .edit-button { flex: none; min-height: 30px; padding: 4px 7px; border: 0; border-radius: 4px; background: transparent; color: #245b69; white-space: nowrap; cursor: pointer; }
+    .edit-button:hover { background: var(--accent-soft); }
+    .mobile-tasks { display: none; }
+    .mobile-task { padding: 13px 0; border-bottom: 1px solid var(--line); }
+    .mobile-task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .mobile-task-title { min-width: 0; font-weight: 500; }
+    .mobile-task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .mobile-track { height: 8px; margin-top: 10px; border-radius: 2px; background: #eef1f0; overflow: hidden; }
+    .mobile-track span { display: block; height: 100%; min-width: 5px; border-radius: 2px; background: var(--accent); }
+    .mobile-track span[data-status="已完成"] { background: var(--positive); }
+    .mobile-track span[data-status="待验收"] { background: #a86f0c; }
+    .mobile-track span[data-status="进行中"] { background: #2f70bb; }
+    .mobile-track span[data-status="等条件"] { background: #727b78; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 8px; }
+    .section-heading h2 { margin: 0; font-size: 16px; font-weight: 600; }
+    .detail-list { border-top: 1px solid var(--line); }
+    .detail-item { border-bottom: 1px solid var(--line); }
+    .detail-item summary {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px;
+      padding: 8px 4px; cursor: pointer; list-style-position: inside;
+    }
+    .detail-item summary::marker { color: var(--muted); }
+    .detail-title { font-weight: 500; }
+    .detail-id { margin-right: 8px; color: var(--muted); font-size: 12px; }
+    .detail-days { flex: none; color: var(--muted); font-size: 12px; }
+    .detail-content { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 0 12px 16px 28px; }
+    .detail-content h3 { margin: 0 0 5px; color: var(--muted); font-size: 12px; font-weight: 500; }
+    .detail-content p { margin: 0; }
+    .module-list { border-top: 1px solid var(--line); }
+    .module-row {
+      display: grid; grid-template-columns: minmax(150px, .7fr) minmax(260px, 1.5fr) minmax(220px, 1.2fr) 110px;
+      gap: 16px; align-items: start; padding: 14px 4px; border-bottom: 1px solid var(--line);
+    }
+    .module-name { font-weight: 500; }
+    .module-copy { color: #303936; }
+    .module-copy small { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+    .status-cell { justify-self: start; }
+    .mobile-drawer {
+      display: none; position: fixed; z-index: 5; inset: 48px 0 auto; padding: 12px 16px 16px;
+      border-bottom: 1px solid var(--line); background: var(--surface);
+    }
+    .mobile-drawer.open { display: block; }
+    dialog {
+      width: min(720px, calc(100% - 24px)); max-height: min(90vh, 900px); padding: 0;
+      border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink);
+    }
+    dialog::backdrop { background: rgb(14 20 18 / 35%); }
+    .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+    .dialog-head h2 { margin: 0; font-size: 18px; }
+    .dialog-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; padding: 16px 18px; overflow: auto; }
+    .form-field { display: grid; gap: 5px; min-width: 0; }
+    .form-field.full { grid-column: 1 / -1; }
+    .form-field label { font-size: 12px; color: var(--muted); }
+    .form-field input, .form-field select, .form-field textarea {
+      width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 5px; background: #fff; color: var(--ink);
+    }
+    .form-field textarea { min-height: 78px; resize: vertical; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
+    .toast { position: fixed; right: 18px; bottom: 18px; z-index: 8; padding: 10px 14px; background: #17201e; color: #fff; border-radius: 5px; }
+    .toast[hidden] { display: none; }
+    .empty { padding: 28px 8px; color: var(--muted); }
+    .print-only { display: none; }
+
+    @media (max-width: 980px) {
+      .shell { grid-template-columns: 180px minmax(0, 1fr); }
+      .sheet { padding: 18px; }
+      .module-row { grid-template-columns: minmax(130px, .7fr) minmax(220px, 1.5fr) minmax(190px, 1.2fr) 100px; gap: 12px; }
+    }
+    @media (max-width: 700px) {
+      .shell { display: block; }
+      .sidebar { display: none; }
+      .workspace { padding: 0; }
+      .topbar { position: sticky; top: 0; z-index: 4; height: 48px; padding: 0 12px; }
+      .mobile-menu { display: inline-flex; align-items: center; justify-content: center; }
+      .sheet { min-height: calc(100vh - 48px); padding: 18px 16px 28px; border: 0; border-radius: 0; }
+      .page-heading { display: block; }
+      h1 { font-size: 20px; }
+      .heading-actions { margin-top: 12px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; }
+      .metric { min-height: 64px; padding: 9px 8px 9px 0; }
+      .metric:nth-child(3) { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); }
+      .metric:nth-child(4) { border-top: 1px solid var(--line); }
+      .metric-value { font-size: 20px; }
+      .toolbar { align-items: stretch; }
+      .search { flex: 1 1 100%; width: 100%; }
+      .toolbar .field { flex: 1 1 42%; }
+      .result-count { width: 100%; margin: 0; }
+      .board-scroll, .gantt-desktop { display: none; }
+      .mobile-tasks { display: block; border-top: 1px solid var(--line); }
+      .detail-content { grid-template-columns: 1fr; gap: 12px; }
+      .module-row { grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; }
+      .module-name { grid-column: 1; }
+      .module-row .status-cell { grid-column: 2; grid-row: 1; }
+      .module-copy { grid-column: 1 / -1; }
+      .dialog-body { grid-template-columns: 1fr; }
+      .form-field.full { grid-column: auto; }
+      .saved-state { font-size: 11px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+    @media print {
+      body, html, .shell { background: #fff; }
+      .sidebar, .topbar, .heading-actions, .toolbar, .notice, .edit-button, .mobile-menu { display: none !important; }
+      .shell { display: block; }
+      .workspace { padding: 0; }
+      .sheet { padding: 0; border: 0; border-radius: 0; }
+      .view { display: block !important; break-after: page; }
+      .board-scroll { overflow: visible; }
+      .board { min-width: 0; }
+      .board-head, .task-row { grid-template-columns: 1.5fr 50px 80px 125px 1.4fr; }
+      .timeline-head, .timeline-track { grid-template-columns: repeat(var(--weeks), minmax(24px, 1fr)); }
+      .timeline-track .week-cell { min-height: 32px; height: 32px; }
+      .bar { top: 8px; height: 16px; }
+      .print-only { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="页面导航">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>影游工具</div>
+      <div class="nav-label">排期工作区</div>
+      <nav class="nav-list">
+        <button class="nav-link" data-view="schedule" aria-current="page">甘特排期</button>
+        <button class="nav-link" data-view="details">排期任务说明</button>
+        <button class="nav-link" data-view="features">功能模块</button>
+      </nav>
+      <p class="sidebar-note">排期按工作日估算。新创作流程优先，已有功能按重要度跟进。</p>
+    </aside>
+    <main class="workspace">
+      <header class="topbar">
+        <button class="mobile-menu" id="menuButton" aria-label="打开导航" aria-expanded="false"><span class="menu-icon" aria-hidden="true"></span></button>
+        <div class="topbar-title">影游工具 · 排期跟进</div>
+        <div class="saved-state" id="savedState" role="status">正在连接协作数据…</div>
+      </header>
+      <nav class="mobile-drawer" id="mobileDrawer" aria-label="页面导航">
+        <div class="nav-list">
+          <button class="nav-link" data-view="schedule" aria-current="page">甘特排期</button>
+          <button class="nav-link" data-view="details">排期任务说明</button>
+          <button class="nav-link" data-view="features">功能模块</button>
+        </div>
+      </nav>
+      <section class="sheet">
+        <section class="view active" id="view-schedule" aria-labelledby="scheduleTitle">
+          <div class="page-heading">
+            <div>
+              <h1 id="scheduleTitle">排期跟进</h1>
+              <p class="subtitle">AI辅助估时，日期、优先级和状态都可编辑。</p>
+            </div>
+            <div class="heading-actions">
+              <a class="button" href="../影游工具功能_甘特统计暂无排期.xlsx" download>下载 Excel</a>
+              <button class="button" id="exportButton">导出备份</button>
+              <button class="button" id="importButton">导入备份</button>
+              <input id="importFile" type="file" accept="application/json,.json" hidden>
+            </div>
+          </div>
+          <div class="metrics" id="metrics" aria-label="排期统计"></div>
+          <div class="toolbar">
+            <input class="field search" id="taskSearch" type="search" placeholder="搜索排期任务" aria-label="搜索排期任务">
+            <select class="field" id="statusFilter" aria-label="按状态筛选">
+              <option value="">全部状态</option>
+              <option>待开始</option><option>进行中</option><option>待验收</option><option>已完成</option><option>等条件</option>
+            </select>
+            <select class="field" id="priorityFilter" aria-label="按优先级筛选">
+              <option value="">全部优先级</option><option>高</option><option>中</option><option>低</option>
+            </select>
+            <button class="button primary" id="addTaskButton">新增任务</button>
+            <span class="result-count" id="resultCount"></span>
+          </div>
+          <p class="notice collab-warning">公开协作链接：任何拿到链接的人都能查看和修改。修改会自动同步；需保持本机协作服务开启。</p>
+          <p class="notice">网页修改会同步到共同排期。Excel 下载仍是原工作簿；需要分享当前修改时，请使用“导出备份”。</p>
+          <div class="board-scroll">
+            <div class="board" id="ganttBoard"></div>
+          </div>
+          <div class="mobile-tasks" id="mobileTasks"></div>
+        </section>
+
+        <section class="view" id="view-details" aria-labelledby="detailsTitle">
+          <div class="page-heading">
+            <div><h1 id="detailsTitle">排期任务说明</h1><p class="subtitle">每项任务的具体要求、验收方向和预计工期。</p></div>
+            <div class="heading-actions"><button class="button" data-print>打印 / 保存为 PDF</button></div>
+          </div>
+          <p class="notice">估时口径：1名开发者使用AI辅助，包含实现、联调和基础测试；不含优化、反馈等待及外部平台条件。</p>
+          <div class="detail-list" id="detailList"></div>
+        </section>
+
+        <section class="view" id="view-features" aria-labelledby="featuresTitle">
+          <div class="page-heading">
+            <div><h1 id="featuresTitle">功能模块</h1><p class="subtitle">工具现有能力、用途和需要验收的部分。</p></div>
+            <div class="heading-actions"><button class="button" data-print>打印 / 保存为 PDF</button></div>
+          </div>
+          <p class="notice">灰色“待开发”是计划新增的独立创作流程，不会替代普通聊天或现有剧本编辑。</p>
+          <div class="module-list" id="moduleList"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <dialog id="taskDialog" aria-labelledby="dialogTitle">
+    <form id="taskForm">
+      <div class="dialog-head"><h2 id="dialogTitle">编辑排期任务</h2><button class="button tertiary" type="button" id="closeDialog">关闭</button></div>
+      <div class="dialog-body">
+        <input id="formId" type="hidden">
+        <div class="form-field full"><label for="formTitle">任务名称</label><input id="formTitle" required></div>
+        <div class="form-field"><label for="formPriority">优先级</label><select id="formPriority"><option>高</option><option>中</option><option>低</option></select></div>
+        <div class="form-field"><label for="formStatus">状态</label><select id="formStatus"><option>待开始</option><option>进行中</option><option>待验收</option><option>已完成</option><option>等条件</option></select></div>
+        <div class="form-field"><label for="formStart">计划开始</label><input id="formStart" type="date"></div>
+        <div class="form-field"><label for="formEnd">计划结束</label><input id="formEnd" type="date"></div>
+        <div class="form-field"><label for="formDays">预计工期（工作日）</label><input id="formDays" type="number" min="1" step="1"></div>
+        <div class="form-field full"><label for="formRequirement">详细需求说明</label><textarea id="formRequirement"></textarea></div>
+        <div class="form-field full"><label for="formPurpose">作用</label><textarea id="formPurpose"></textarea></div>
+      </div>
+      <div class="dialog-actions"><button class="button" type="button" id="cancelDialog">取消</button><button class="button primary" type="submit" id="saveTaskButton">保存修改</button></div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script>
+    const STORAGE_KEY = "yingyou-gantt-web-v1";
+    const seed = {
+      tasks: [
+        {id:"S01",title:"对标剧本上传/粘贴与解析",days:2,priority:"高",status:"待开始",start:"2026-11-23",end:"2026-11-24",requirement:"支持上传剧本文本文件或直接粘贴文本；校验格式、空内容和读取失败；保留原文并展示解析预览，识别可用的章节、场景和角色线索。",purpose:"把不同来源的剧本文本整理成统一输入，减少手工清洗，让后续分析有稳定材料。",group:"新创作流程"},
+        {id:"S02",title:"对标设定、主线与剧情脉络分析",days:2,priority:"高",status:"待开始",start:"2026-11-25",end:"2026-11-26",requirement:"从对标剧本提取世界规则、主要人物关系、核心冲突、主线推进和关键情节转折；结果按主题分组，并标出依据段落或注明属于AI推断的内容。",purpose:"把参考作品拆解成可核对的结构，减少凭印象创作和无依据补写。",group:"新创作流程"},
+        {id:"S03",title:"原创世界观、人设与主线设计",days:2,priority:"高",status:"待开始",start:"2026-11-27",end:"2026-11-30",requirement:"结合分析结果提出原创世界观、角色目标与关系、核心矛盾和主线；明确与对标作品的差异，检查设定、人设和主线之间是否互相冲突。",purpose:"将参考分析转化为独立的新故事基础，避免照搬并减少后续推翻设定。",group:"新创作流程"},
+        {id:"S04",title:"前三集大纲、选择点与分支去向",days:2,priority:"高",status:"待开始",start:"2026-12-01",end:"2026-12-02",requirement:"生成前三集的剧情大纲；逐一说明选择点、可选项、每个选择后的剧情去向，以及分支如何继续或汇合，保持人物动机和事件顺序一致。",purpose:"先验证开篇节奏和互动分支是否成立，再投入正文创作。",group:"新创作流程"},
+        {id:"S05",title:"第1章首个选择点逐段创作与审核",days:3,priority:"高",status:"待开始",start:"2026-12-03",end:"2026-12-07",requirement:"只创作第1章第一个选择点及其选项后续；用户可审核、修改或要求重写，确认通过后才进入下一个选择点，不自动一次生成整章。",purpose:"把长篇内容拆成可审核的小步骤，让用户掌握质量和创作方向。",group:"新创作流程"},
+        {id:"S06",title:"创作流程串联与端到端验收",days:2,priority:"高",status:"待开始",start:"2026-12-08",end:"2026-12-09",requirement:"串联上传、分析、原创设定、大纲和逐点创作；保留各步结果，支持回看修改；引导开启时按步骤运行，普通聊天未开启引导时保持原有对话方式。",purpose:"验证新流程从输入到正文可完整使用，同时不改变现有聊天和剧本编辑流程。",group:"新创作流程"},
+        {id:"S07",title:"AI 对话与小说写作引导实测",days:2,priority:"高",status:"待验收",start:"2026-12-10",end:"2026-12-11",requirement:"分别验证普通聊天和主动开启的小说引导；检查发送后有响应、引导阶段和选项可见、会话内容能衔接；配置或请求失败时显示可理解的错误信息。",purpose:"确保用户点击发送有反馈，并能清楚区分普通聊天与分步创作。",group:"已有功能"},
+        {id:"S08",title:"剧本、剧情树与节点连线完整检查",days:2,priority:"高",status:"待验收",start:"2026-12-14",end:"2026-12-15",requirement:"核对剧本场景顺序、选项和操作与剧情树节点、连线是否一致；每个真实分支对应正确去向；人工修改后内容仍保留，重复项按规则拦截。",purpose:"让剧本文字、分支结构和画布结果一致，避免错连或漏连。",group:"已有功能"},
+        {id:"S09",title:"干净环境安装、测试与构建",days:2,priority:"高",status:"待验收",start:"2026-12-16",end:"2026-12-17",requirement:"在全新检出环境安装依赖并运行类型检查、自动化测试和构建；确认所有被引用的新文件均在版本库中，且不依赖开发者本机数据或私有密钥。",purpose:"提前发现漏提交文件和本机环境依赖，确保他人拉取后能启动开发。",group:"已有功能"},
+        {id:"S10",title:"检查导出包能否完整复现",days:1,priority:"中",status:"待开始",start:"2026-12-18",end:"2026-12-18",requirement:"从项目导出试玩包，在新的空目录解压并按说明启动；逐项检查页面、剧本、分支和素材能否加载，记录缺失文件或路径错误。",purpose:"确认交付给他人的试玩包不是只在开发机上可用。",group:"已有功能"},
+        {id:"S11",title:"试玩包和可编辑项目包换机检查",days:2,priority:"中",status:"待验收",start:"2026-12-21",end:"2026-12-22",requirement:"分别在另一目录或设备打开试玩包与可编辑项目包；验证试玩能运行、项目能重新导入和继续编辑，场景关系及素材路径保持有效。",purpose:"验证两类交付物都能脱离当前工作目录使用，便于分享和协作。",group:"已有功能"},
+        {id:"S12",title:"检查剧情分支是否走不通",days:2,priority:"中",status:"待开始",start:"2026-12-23",end:"2026-12-24",requirement:"从入口逐条走查选项，检查目标节点缺失、不可达节点、意外死路和非预期循环；将明确设计的结局或循环与错误分支区分。",purpose:"防止玩家选项后卡住、跳错内容或无法到达结局。",group:"已有功能"},
+        {id:"S13",title:"中文提示与 AI 回复语言一致",days:1,priority:"中",status:"待验收",start:"2026-12-25",end:"2026-12-25",requirement:"以中文界面和中文输入测试提示文本、引导选项及AI回复；检查是否无故切换语言或中英混杂，并验证失败提示使用用户可理解的语言。",purpose:"让中文用户能连续阅读和完成创作，不被语言不一致打断。",group:"已有功能"},
+        {id:"S14",title:"添加视频后能记住上次打开位置",days:1,priority:"中",status:"待验收",start:"2026-12-28",end:"2026-12-28",requirement:"点击添加视频时直接打开视频文件选择器；后续选择尽量定位到上次目录，同时保留手动更换位置的方式；权限或浏览器不支持时给出明确反馈。",purpose:"减少重复浏览文件夹的操作，加快场景素材配置。",group:"已有功能"},
+        {id:"S15",title:"节点缩略图与按钮预览检查",days:1,priority:"中",status:"待验收",start:"2026-12-29",end:"2026-12-29",requirement:"画布节点缩略图只显示已配置的视频或图片，按钮效果显示在节点下方；按钮预览缩小后每行最多三个并自动换行；替换底图后同步刷新，场景编辑模式保持原有行为。",purpose:"让画布重点呈现场景素材，同时清晰核对各选项对应的按钮。",group:"已有功能"},
+        {id:"S16",title:"旧功能清理与导出说明核对",days:1,priority:"中",status:"待验收",start:"2026-12-30",end:"2026-12-30",requirement:"检查已决定删除的功能是否仍出现在界面、菜单、文档或交付包；同步修订导出说明，确保文档步骤与当前界面一致。",purpose:"避免用户看到已移除功能或按过时说明操作。",group:"已有功能"},
+        {id:"S17",title:"检查图片和视频素材是否匹配",days:1,priority:"低",status:"待开始",start:"2026-12-31",end:"2026-12-31",requirement:"逐场景核对配置的图片、视频及预览内容；检查丢失文件、错误关联和导出后路径变化，并确认试玩时显示的是该场景素材。",purpose:"防止场景画面错配或导出后素材无法显示。",group:"已有功能"},
+        {id:"S18",title:"确认目标平台的发布条件",days:1,priority:"低",status:"等条件",start:"",end:"",requirement:"逐个平台确认支持的包格式、账号权限、SDK、审核和签名等前置条件；未确认的平台标为待条件，不承诺可发布。条件齐备后再用1个工作日验证发布流程。",purpose:"区分工具能力和平台门槛，避免把尚未满足的外部条件误判为工具故障。",group:"已有功能"}
+      ],
+      modules: [
+        {name:"项目入口",requirement:"从互动故事入口或项目列表直接新建、打开项目；项目名称与进入操作清楚，不需要先走无关步骤。",purpose:"让用户快速进入实际创作，不必先理解工程目录或额外流程。",status:"已实现"},
+        {name:"AI 对话",requirement:"普通聊天默认保持常规问答；只有主动开启小说写作引导时才进入分步流程。发送后应有响应，配置或请求失败时显示清晰提示。",purpose:"既保留自由聊天，也给需要帮助的新手提供可选引导。",status:"待验收"},
+        {name:"剧本",requirement:"按集和场景编辑正文并按顺序连续查看；支持 TXT、DOCX 文本导入和导出，保留用户编辑内容。",purpose:"集中撰写和校对剧本文字，便于备份、交流与交付。",status:"已实现"},
+        {name:"重复内容拦截",requirement:"同一节点中新增或手动修改选项、操作时检查文字是否完全相同；发现重复就阻止保存并指出重复项，不自动删除旧内容。",purpose:"避免同一个场景出现重复选项或操作，同时保护已有剧本。",status:"已实现"},
+        {name:"剧情树",requirement:"按剧本顺序展示节点、分支与去向；支持直接生成节点和连线，用户可逐项人工校对和修改。",purpose:"用图形结构检查故事分支，快速找到缺失或错误的连接。",status:"已实现"},
+        {name:"画布联动",requirement:"从剧本选择和剧情树生成对应节点与连线；重新生成时保留独立编辑的内容，选项与目标分支一一对应。",purpose:"减少重复搭建，并让文本剧本与可运行画布保持一致。",status:"待验收"},
+        {name:"场景编辑",requirement:"为场景配置视频或图片、选项文字、按钮素材和跳转目标；每个有效选项都能对应自己的按钮和去向。",purpose:"设置玩家看到的画面与可执行的互动内容。",status:"已实现"},
+        {name:"按钮预览",requirement:"画布模式下节点缩略图只呈现场景视频或图片；按钮预览放在节点下方，每行最多三个并自动换行。替换底图后更新预览，场景编辑模式保持原行为。",purpose:"在不遮挡场景缩略图的情况下核对按钮外观和分支选项。",status:"待验收"},
+        {name:"添加视频",requirement:"点击后直接选择视频文件，并记住上次打开的位置；用户可以重新选择目录。浏览器不支持或未授权时明确提示。",purpose:"减少每次导入视频时重复定位素材文件夹的操作。",status:"待验收"},
+        {name:"浏览器试玩",requirement:"在浏览器按节点连线播放场景，选择选项后进入对应分支，并能走到设计结局和重新试玩。",purpose:"无需导出即可快速检查互动体验和剧情走向。",status:"已实现"},
+        {name:"可试玩导出",requirement:"生成可在浏览器运行的试玩包，并包含所需页面、脚本、素材和启动说明；解压到新目录后验证资源仍能加载。",purpose:"把作品交给他人体验，不要求对方先安装开发环境。",status:"待验收"},
+        {name:"可编辑导出",requirement:"导出可重新导入的项目包，保留剧本、节点、连线、场景设置和素材引用；导入后可继续修改并再次导出。",purpose:"便于移交项目给开发者或协作者继续制作。",status:"待验收"},
+        {name:"平台发布",requirement:"列出已验证的平台和包格式；区分部分支持与暂不支持的平台，并说明账号、SDK、签名或审核等前提。",purpose:"避免把尚未具备的发布能力误当成工具已支持。",status:"部分支持"},
+        {name:"使用手册",requirement:"先说明模块用途，再按真实操作顺序提供简短步骤；截图标注1、2、3等编号，面向不熟悉开发工具的用户。",purpose:"让新手能照着界面完成操作，减少口头指导。",status:"已实现"},
+        {name:"分享隐私",requirement:"分享前明确检查并排除 .data、output、环境变量文件、密钥和个人数据，同时保留正常运行需要的代码与资源。",purpose:"降低把本地账号信息、个人素材或运行数据误发给他人的风险。",status:"待验收"},
+        {name:"独立剧本创作流程（计划新增）",requirement:"可上传或粘贴对标剧本；依次分析世界观、主线和剧情脉络，设计原创世界观、人设与主线，生成前三集大纲和选择分支；随后逐个创作第1章选择点，用户确认后再继续。",purpose:"把复杂写作拆成可审核的小步骤，帮助新手推进创作；作为独立、可选流程，不改变普通聊天和现有剧本/剧情树用法。",status:"待开发"}
+      ]
+    };
+
+    const clone = value => JSON.parse(JSON.stringify(value));
+    let data = loadData();
+    let toastTimer;
+    let sharedRevision = 0;
+    let sharedReady = false;
+    let saveInFlight = false;
+    const byId = id => document.getElementById(id);
+    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[ch]);
+    const statusClass = value => ({ "待开始":"status-start", "进行中":"status-progress", "待验收":"status-review", "已完成":"status-done", "等条件":"status-condition", "待开发":"status-start", "已实现":"status-done", "部分支持":"status-review" })[value] || "status-start";
+    const priorityClass = value => ({ "高":"priority-high", "中":"priority-medium", "低":"priority-low" })[value] || "priority-low";
+    function loadData() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (!saved) return clone(seed);
+        const parsed = JSON.parse(saved);
+        if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.modules)) return clone(seed);
+        return parsed;
+      } catch { return clone(seed); }
+    }
+    function saveLocalData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        return true;
+      } catch {
+        byId("savedState").textContent = "本地缓存不可用";
+        return false;
+      }
+    }
+    function applySharedSnapshot(snapshot) {
+      if (!Number.isInteger(snapshot.revision) || !snapshot.data ||
+          !Array.isArray(snapshot.data.tasks) || !Array.isArray(snapshot.data.modules)) {
+        throw new Error("共享排期数据格式不正确");
+      }
+      sharedRevision = snapshot.revision;
+      data = snapshot.data;
+      saveLocalData();
+      renderAll();
+    }
+    async function saveData() {
+      saveLocalData();
+      if (!sharedReady) return { ok: false, reason: "offline" };
+      if (saveInFlight) return { ok: false, reason: "busy" };
+
+      saveInFlight = true;
+      const body = JSON.stringify({ baseRevision: sharedRevision, data: clone(data) });
+      byId("savedState").textContent = "正在同步…";
+      try {
+        const response = await fetch("/api/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body
+        });
+        const snapshot = await response.json();
+        if (response.status === 409) {
+          applySharedSnapshot(snapshot);
+          byId("savedState").textContent = "已收到协作者更新";
+          return { ok: false, reason: "conflict" };
+        }
+        if (!response.ok) throw new Error(snapshot.error || "共享保存失败");
+        sharedRevision = snapshot.revision;
+        byId("savedState").textContent = "协作已同步";
+        return { ok: true };
+      } catch (error) {
+        byId("savedState").textContent = "同步失败，修改尚未共享";
+        console.error("Shared schedule save failed", error);
+        return { ok: false, reason: "offline" };
+      } finally {
+        saveInFlight = false;
+      }
+    }
+    async function connectSharedData() {
+      try {
+        const response = await fetch("/api/state", { cache: "no-store" });
+        if (!response.ok) throw new Error("协作服务暂不可用");
+        const snapshot = await response.json();
+        if (snapshot.data) {
+          applySharedSnapshot(snapshot);
+          sharedReady = true;
+        } else {
+          sharedRevision = snapshot.revision;
+          sharedReady = true;
+          const result = await saveData();
+          if (!result.ok && result.reason !== "conflict") throw new Error("无法初始化共享排期");
+        }
+        byId("savedState").textContent = "协作已连接 · 自动同步";
+      } catch (error) {
+        sharedReady = false;
+        byId("savedState").textContent = "协作服务未连接";
+        console.error("Shared schedule connection failed", error);
+      }
+    }
+    async function refreshSharedData() {
+      if (!sharedReady || saveInFlight || document.visibilityState !== "visible") return;
+      try {
+        const response = await fetch("/api/state", { cache: "no-store" });
+        if (!response.ok) throw new Error("协作服务暂不可用");
+        const snapshot = await response.json();
+        if (snapshot.revision > sharedRevision && snapshot.data) {
+          applySharedSnapshot(snapshot);
+          byId("savedState").textContent = "已同步协作者的修改";
+        }
+      } catch {
+        byId("savedState").textContent = "协作连接中断，正在重试";
+      }
+    }
+    function notify(message) {
+      const toast = byId("toast");
+      toast.textContent = message;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 2400);
+    }
+    function parseDate(value) {
+      if (!value) return null;
+      const [y,m,d] = value.split("-").map(Number);
+      return new Date(Date.UTC(y, m - 1, d));
+    }
+    function fmtDate(value) { return value ? value.replaceAll("-", "/") : "待定"; }
+    function weekStart(date) {
+      const d = new Date(date);
+      const day = (d.getUTCDay() + 6) % 7;
+      d.setUTCDate(d.getUTCDate() - day);
+      return d;
+    }
+    function dateIso(date) { return date.toISOString().slice(0, 10); }
+    function getWeeks() {
+      const baseStart = new Date(Date.UTC(2026, 10, 23));
+      const baseEnd = new Date(Date.UTC(2027, 0, 18));
+      const starts = data.tasks.map(t => parseDate(t.start)).filter(Boolean);
+      const ends = data.tasks.map(t => parseDate(t.end)).filter(Boolean);
+      const min = starts.reduce((a,b) => a < b ? a : b, baseStart);
+      const max = ends.reduce((a,b) => a > b ? a : b, baseEnd);
+      let cursor = weekStart(min);
+      const last = weekStart(max);
+      const weeks = [];
+      while (cursor <= last) {
+        weeks.push(new Date(cursor));
+        cursor = new Date(cursor);
+        cursor.setUTCDate(cursor.getUTCDate() + 7);
+      }
+      return weeks;
+    }
+    function countWorkdays(start, end) {
+      const a = parseDate(start), b = parseDate(end);
+      if (!a || !b || b < a) return 0;
+      let count = 0;
+      for (let d = new Date(a); d <= b; d.setUTCDate(d.getUTCDate() + 1)) {
+        if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) count++;
+      }
+      return count;
+    }
+    function addWorkdays(start, count) {
+      const d = parseDate(start);
+      if (!d || !count) return "";
+      let remaining = Math.max(1, Number(count));
+      while (remaining > 1) {
+        d.setUTCDate(d.getUTCDate() + 1);
+        if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) remaining--;
+      }
+      return dateIso(d);
+    }
+    function totals() {
+      const statusCounts = Object.fromEntries(["待开始","进行中","待验收","已完成","等条件"].map(s => [s, data.tasks.filter(t => t.status === s).length]));
+      const newFlowDays = data.tasks.filter(t => t.group === "新创作流程").reduce((sum,t) => sum + Number(t.days || 0), 0);
+      const scheduledDays = data.tasks.filter(t => t.start && t.end && t.status !== "等条件").reduce((sum,t) => sum + Number(t.days || 0), 0);
+      return { statusCounts, newFlowDays, scheduledDays };
+    }
+    function renderMetrics() {
+      const t = totals();
+      const metrics = [
+        ["新创作流程", t.newFlowDays, "工作日"],
+        ["可排期工作", t.scheduledDays, "工作日"],
+        ["待验收", t.statusCounts["待验收"], "项"],
+        ["待开始", t.statusCounts["待开始"], "项"]
+      ];
+      byId("metrics").innerHTML = metrics.map(([label,value,unit]) => `<div class="metric"><div class="metric-label">${label}</div><div class="metric-value">${value}<span class="metric-unit">${unit}</span></div></div>`).join("");
+    }
+    function taskFiltered() {
+      const query = byId("taskSearch").value.trim().toLowerCase();
+      const status = byId("statusFilter").value;
+      const priority = byId("priorityFilter").value;
+      return data.tasks.filter(task =>
+        (!query || `${task.id} ${task.title} ${task.requirement} ${task.purpose}`.toLowerCase().includes(query)) &&
+        (!status || task.status === status) && (!priority || task.priority === priority)
+      );
+    }
+    function timelineHtml(task, weeks) {
+      const weekCells = weeks.map(w => `<div class="week-cell" aria-hidden="true"></div>`).join("");
+      if (!task.start || !task.end) return `<div class="timeline-track" style="--weeks:${weeks.length}">${weekCells}<span class="no-date">等条件具备后排期</span></div>`;
+      const axisStart = weeks[0];
+      const axisEnd = new Date(weeks[weeks.length - 1]);
+      axisEnd.setUTCDate(axisEnd.getUTCDate() + 7);
+      const start = parseDate(task.start), end = parseDate(task.end);
+      const total = (axisEnd - axisStart) / 86400000;
+      const left = Math.max(0, (start - axisStart) / 86400000 / total * 100);
+      const width = Math.max(0.8, Math.min(100 - left, ((end - start) / 86400000 + 1) / total * 100));
+      return `<div class="timeline-track" style="--weeks:${weeks.length}">${weekCells}<span class="bar" data-status="${escapeHtml(task.status)}" title="${escapeHtml(task.title)}：${fmtDate(task.start)} 至 ${fmtDate(task.end)}" style="left:${left}%;width:${width}%"></span></div>`;
+    }
+    function renderSchedule() {
+      const visible = taskFiltered();
+      const weeks = getWeeks();
+      const board = byId("ganttBoard");
+      board.style.setProperty("--weeks", weeks.length);
+      const labels = weeks.map(w => `<div class="week-label">${String(w.getUTCMonth()+1).padStart(2,"0")}/${String(w.getUTCDate()).padStart(2,"0")}</div>`).join("");
+      board.innerHTML = `
+        <div class="board-head">
+          <div>排期任务</div><div>优先级</div><div>状态</div><div>计划周期</div>
+          <div class="timeline-head" style="--weeks:${weeks.length}">${labels}</div><div>操作</div>
+        </div>
+        ${visible.map(task => `<div class="task-row">
+          <div class="task-name"><strong><span class="task-id">${escapeHtml(task.id)}</span>${escapeHtml(task.title)} <span class="task-id">(${Number(task.days)||0}天)</span></strong></div>
+          <div><span class="priority ${priorityClass(task.priority)}">${escapeHtml(task.priority)}</span></div>
+          <div><span class="status ${statusClass(task.status)}">${escapeHtml(task.status)}</span></div>
+          <div class="date-range">${task.start ? fmtDate(task.start) : "待定"} <em>至</em> ${task.end ? fmtDate(task.end) : "待定"}</div>
+          ${timelineHtml(task,weeks)}
+          <div><button class="edit-button" data-edit="${escapeHtml(task.id)}">修改</button></div>
+        </div>`).join("") || `<div class="empty">没有符合筛选条件的任务。</div>`}`;
+      byId("resultCount").textContent = `显示 ${visible.length} / ${data.tasks.length} 项任务`;
+      byId("mobileTasks").innerHTML = visible.map(task => {
+        const starts = data.tasks.filter(t => t.start).map(t=>parseDate(t.start)).sort((a,b)=>a-b);
+        const ends = data.tasks.filter(t => t.end).map(t=>parseDate(t.end)).sort((a,b)=>a-b);
+        const start = parseDate(task.start), end = parseDate(task.end);
+        let left=0,width=0;
+        if (start && end && starts.length) {
+          const axisStart=weekStart(starts[0]), axisEnd=weekStart(ends.at(-1)); axisEnd.setUTCDate(axisEnd.getUTCDate()+7);
+          const total=(axisEnd-axisStart)/86400000;
+          left=Math.max(0,(start-axisStart)/86400000/total*100);
+          width=Math.max(2,(end-start+86400000)/86400000/total*100);
+        }
+        return `<article class="mobile-task">
+          <div class="mobile-task-top"><div class="mobile-task-title"><span class="task-id">${escapeHtml(task.id)}</span>${escapeHtml(task.title)}</div><button class="edit-button" data-edit="${escapeHtml(task.id)}">修改</button></div>
+          <div class="mobile-task-meta"><span class="priority ${priorityClass(task.priority)}">${escapeHtml(task.priority)}优先</span><span class="status ${statusClass(task.status)}">${escapeHtml(task.status)}</span><span>${task.start ? fmtDate(task.start) : "待定"} 至 ${task.end ? fmtDate(task.end) : "待定"}</span><span>${Number(task.days)||0}工作日</span></div>
+          <div class="mobile-track">${start&&end?`<span data-status="${escapeHtml(task.status)}" style="margin-left:${left}%;width:${width}%"></span>`:""}</div>
+        </article>`;
+      }).join("") || `<div class="empty">没有符合筛选条件的任务。</div>`;
+      renderMetrics();
+    }
+    function renderDetails() {
+      byId("detailList").innerHTML = data.tasks.map(task => `<details class="detail-item">
+        <summary><span class="detail-title"><span class="detail-id">${escapeHtml(task.id)}</span>${escapeHtml(task.title)}</span><span class="detail-days">${Number(task.days)||0} 工作日</span></summary>
+        <div class="detail-content"><div><h3>详细需求说明</h3><p>${escapeHtml(task.requirement)}</p></div><div><h3>作用</h3><p>${escapeHtml(task.purpose)}</p></div></div>
+      </details>`).join("");
+    }
+    function renderModules() {
+      byId("moduleList").innerHTML = data.modules.map((module,index) => `<article class="module-row">
+        <div class="module-name">${escapeHtml(module.name)}</div>
+        <div class="module-copy"><small>详细需求说明</small>${escapeHtml(module.requirement)}</div>
+        <div class="module-copy"><small>作用</small>${escapeHtml(module.purpose)}</div>
+        <div class="status-cell"><span class="status ${statusClass(module.status)}">${escapeHtml(module.status)}</span></div>
+      </article>`).join("");
+    }
+    function renderAll() { renderSchedule(); renderDetails(); renderModules(); }
+    function showView(view) {
+      document.querySelectorAll(".view").forEach(el => el.classList.toggle("active", el.id === `view-${view}`));
+      document.querySelectorAll("[data-view]").forEach(el => {
+        if (el.dataset.view === view) el.setAttribute("aria-current","page");
+        else el.removeAttribute("aria-current");
+      });
+      history.replaceState(null,"",`#/${view}`);
+      byId("mobileDrawer").classList.remove("open");
+      byId("menuButton").setAttribute("aria-expanded","false");
+      if (view === "schedule") byId("taskSearch").focus({preventScroll:true});
+    }
+    function openEditor(id) {
+      const task = id ? data.tasks.find(t=>t.id===id) : null;
+      byId("dialogTitle").textContent = task ? "编辑排期任务" : "新增排期任务";
+      byId("formId").value = task?.id || "";
+      byId("formTitle").value = task?.title || "";
+      byId("formPriority").value = task?.priority || "中";
+      byId("formStatus").value = task?.status || "待开始";
+      byId("formStart").value = task?.start || "";
+      byId("formEnd").value = task?.end || "";
+      byId("formDays").value = task?.days || 1;
+      byId("formRequirement").value = task?.requirement || "";
+      byId("formPurpose").value = task?.purpose || "";
+      byId("taskDialog").showModal();
+    }
+    async function saveTask(event) {
+      event.preventDefault();
+      if (!sharedReady) {
+        notify("协作服务未连接，暂时无法提交修改");
+        return;
+      }
+      const id = byId("formId").value || `S${String(Math.max(0,...data.tasks.map(t=>Number(t.id.slice(1))||0))+1).padStart(2,"0")}`;
+      const prior = data.tasks.find(t=>t.id===id);
+      const task = {
+        id, title:byId("formTitle").value.trim(), days:Math.max(1,Number(byId("formDays").value)||1),
+        priority:byId("formPriority").value, status:byId("formStatus").value,
+        start:byId("formStart").value, end:byId("formEnd").value,
+        requirement:byId("formRequirement").value.trim(), purpose:byId("formPurpose").value.trim(),
+        group:prior?.group || "已有功能"
+      };
+      if (task.start && task.end) task.days = countWorkdays(task.start,task.end) || task.days;
+      if (task.start && task.end && task.end < task.start) {
+        notify("计划结束日期不能早于开始日期");
+        return;
+      }
+      if (prior) Object.assign(prior,task);
+      else data.tasks.push(task);
+      const saveButton = byId("saveTaskButton");
+      saveButton.disabled = true;
+      const result = await saveData();
+      saveButton.disabled = false;
+      if (!result.ok) {
+        notify(result.reason === "conflict"
+          ? "其他人刚更新了排期，已载入最新版本；请核对后再次保存"
+          : "修改尚未同步，请检查连接后重试");
+        return;
+      }
+      renderAll(); byId("taskDialog").close(); notify("任务已同步");
+    }
+    function downloadJson() {
+      if (!sharedReady) {
+        notify("协作数据尚未连接");
+        return;
+      }
+      const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json;charset=utf-8"});
+      const url=URL.createObjectURL(blob); const a=document.createElement("a");
+      a.href=url; a.download="影游工具排期备份.json"; a.click(); URL.revokeObjectURL(url);
+      notify("已导出 JSON 备份");
+    }
+    async function importJson(file) {
+      try {
+        if (!sharedReady) throw new Error("协作服务未连接");
+        const parsed=JSON.parse(await file.text());
+        if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.modules)) throw new Error("文件格式不正确");
+        const previous = data;
+        data=parsed;
+        const result = await saveData();
+        if (!result.ok) {
+          if (result.reason !== "conflict") {
+            data = previous;
+            saveLocalData();
+            renderAll();
+          }
+          throw new Error(result.reason === "conflict" ? "协作者刚更新了排期，请重新导入" : "同步失败，请稍后重试");
+        }
+        renderAll(); notify("备份已同步到共享排期");
+      } catch (error) { notify(`导入失败：${error.message}`); }
+      byId("importFile").value="";
+    }
+    byId("ganttBoard").addEventListener("click",event => {
+      const button=event.target.closest("[data-edit]");
+      if (button) openEditor(button.dataset.edit);
+    });
+    byId("mobileTasks").addEventListener("click",event => {
+      const button=event.target.closest("[data-edit]");
+      if (button) openEditor(button.dataset.edit);
+    });
+    byId("taskForm").addEventListener("submit",saveTask);
+    byId("formStart").addEventListener("change",() => {
+      const days=Number(byId("formDays").value)||1;
+      if (byId("formStart").value) byId("formEnd").value=addWorkdays(byId("formStart").value,days);
+    });
+    byId("formDays").addEventListener("input",() => {
+      if (byId("formStart").value) byId("formEnd").value=addWorkdays(byId("formStart").value,Number(byId("formDays").value));
+    });
+    byId("formEnd").addEventListener("change",() => {
+      const days=countWorkdays(byId("formStart").value,byId("formEnd").value);
+      if (days) byId("formDays").value=days;
+    });
+    byId("taskSearch").addEventListener("input",renderSchedule);
+    byId("statusFilter").addEventListener("change",renderSchedule);
+    byId("priorityFilter").addEventListener("change",renderSchedule);
+    document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click",()=>showView(button.dataset.view)));
+    byId("addTaskButton").addEventListener("click",()=>openEditor(""));
+    byId("exportButton").addEventListener("click",downloadJson);
+    byId("importButton").addEventListener("click",()=>byId("importFile").click());
+    byId("importFile").addEventListener("change",event => { if (event.target.files[0]) importJson(event.target.files[0]); });
+    byId("closeDialog").addEventListener("click",()=>byId("taskDialog").close());
+    byId("cancelDialog").addEventListener("click",()=>byId("taskDialog").close());
+    byId("menuButton").addEventListener("click",() => {
+      const drawer=byId("mobileDrawer"), open=drawer.classList.toggle("open");
+      byId("menuButton").setAttribute("aria-expanded",String(open));
+    });
+    document.querySelectorAll("[data-print]").forEach(button => button.addEventListener("click",()=>window.print()));
+    window.addEventListener("hashchange",()=>showView(location.hash.replace("#/","") || "schedule"));
+    const initial=location.hash.replace("#/","") || "schedule";
+    showView(["schedule","details","features"].includes(initial) ? initial : "schedule");
+    renderAll();
+    connectSharedData();
+    setInterval(refreshSharedData, 1800);
+  </script>
+</body>
+</html>

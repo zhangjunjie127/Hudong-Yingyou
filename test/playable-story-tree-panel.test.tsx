@@ -294,6 +294,50 @@ it("keeps screenplay and the read-only story tree visible side by side", async (
   expect(branchToggle?.getAttribute("aria-expanded")).toBe("true");
 });
 
+it("maximizes screenplay and restores the story-tree split", async () => {
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree,
+    revision: "revision-1",
+  });
+  const onScreenplayMaximizedChange = vi.fn();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+        onScreenplayMaximizedChange,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  const panes = host.querySelector(".story-tree-panes");
+  const toggle = host.querySelector<HTMLButtonElement>(
+    ".story-tree-maximize-button",
+  );
+  expect(toggle?.getAttribute("aria-label")).toBe("最大化剧本");
+  expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+  expect(panes?.classList.contains("is-screenplay-maximized")).toBe(false);
+  expect(host.querySelector(".story-tree-outline-pane")).not.toBeNull();
+
+  await act(async () => toggle?.click());
+  expect(onScreenplayMaximizedChange).toHaveBeenLastCalledWith(true);
+  expect(toggle?.getAttribute("aria-label")).toBe("恢复分栏");
+  expect(toggle?.getAttribute("aria-pressed")).toBe("true");
+  expect(panes?.classList.contains("is-screenplay-maximized")).toBe(true);
+  expect(host.querySelector(".story-tree-outline-pane")).not.toBeNull();
+
+  await act(async () => toggle?.click());
+  expect(onScreenplayMaximizedChange).toHaveBeenLastCalledWith(false);
+  expect(toggle?.getAttribute("aria-label")).toBe("最大化剧本");
+  expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+  expect(panes?.classList.contains("is-screenplay-maximized")).toBe(false);
+});
+
 it("shows every scene screenplay in order and emphasizes choices and operations", async () => {
   const orderedTree = structuredClone(tree) as PlayableStoryTree;
   const [opening, branch] = orderedTree.chapters[0]!.episodes[0]!.sections;

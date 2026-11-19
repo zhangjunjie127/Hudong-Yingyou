@@ -49,6 +49,9 @@ The workspace keeps the current Interactive Story layout:
   Dragging the Story Tree/canvas divider changes only the Story Tree and canvas:
   Screenplay keeps its width. The divider stops at the Story Tree's minimum width
   instead of squeezing Screenplay. Screenplay has its own divider and saved width.
+- Maximize Screenplay from its header to fill the workspace area beside the
+  chat, temporarily hiding the canvas. Restoring the split view brings back the
+  saved Screenplay width and Story Tree state.
 - The main area shows either the **Story** tab, the flow canvas, or the
   Workbench of one Scene, with a breadcrumb (`Story › Case archive`) to
   return. The tab is named for the whole story it shows, not for one Scene.
@@ -690,10 +693,9 @@ When something breaks, a short note says so and offers **Ask AI to fix**, which
 brings the editor forward on that Scene and fills the chat with where the player was,
 the Exits they took, and the errors, ready to send.
 
-Playtest also remembers which Scenes the author has seen and which Exits
-they took, across replays, as players' games do; a [Story map](#story-map)
-shows it. **Forget seen Scenes**, in the same editor menu, starts that record
-over without clearing the saved game, and reloads the Playtest session.
+The [Story map](#story-map) shows which Scenes and Exits the author has
+reached during the current Runtime session. It does not keep a separate
+progress record or change the saved game.
 
 The Agent reads the full record (current Scene, back stack, Exits taken,
 State, errors, save) in serializable form, so it can verify a flow it just
@@ -725,9 +727,10 @@ lead to it, and branches spread side by side. What it leaves out:
   The Scenes before and after one are joined, so a menu between two Scenes
   links them directly.
 
-Players see the Scenes they have reached, by name, and the Scenes one step
-past them as locked **???**, with a line for each way they went and a count
-of Scenes and endings found. What they have seen lasts across new games.
+Players see the Scenes they have reached during the current Runtime session,
+by name, and the Scenes one step past them as locked **???**, with a line for
+each way they went and a count of Scenes and endings found. This progress is
+not saved across Runtime sessions.
 
 The author decides only what the map cannot guess, from a Scene's context
 menu: **On Story map**, and **Ending**. A Scene with no Exits other than
@@ -736,7 +739,8 @@ name players see when it should differ from the Scene's title. Asking the
 Agent changes how the map looks, since it is the Scene's own code.
 
 The Workbench previews a Story map Scene with everything seen, so the author
-sees the whole map while editing; Playtest shows what they have played.
+sees the whole map while editing; Playtest shows progress from its current
+Runtime session.
 
 ## Relationship with Asset Canvas
 

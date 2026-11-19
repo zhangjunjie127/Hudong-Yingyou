@@ -244,53 +244,24 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
   text-align: center;
 }
 
-.playable-player-settings-trigger {
+.playable-player-pause-menu-trigger {
   position: absolute;
-  z-index: 7;
+  z-index: 8;
   display: grid;
   padding: 0;
   place-items: center;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 34%);
   color: #f2f5f4;
   cursor: pointer;
-  backdrop-filter: none;
-  transform: translate(-50%, -50%);
-  touch-action: none;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
 }
 
-.playable-player-button-icon {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
-}
-
-.playable-player-settings-trigger.is-editable {
-  cursor: grab;
-}
-
-.playable-player-settings-trigger.is-editable:active {
-  cursor: grabbing;
-}
-
-.playable-player-settings-trigger:focus-visible {
+.playable-player-pause-menu-trigger:focus-visible {
   outline: 2px solid rgb(123 211 193 / 42%);
   outline-offset: 2px;
-}
-
-.playable-player-settings-selection-box {
-  position: absolute;
-  z-index: 1;
-  inset: -6px;
-  box-sizing: border-box;
-  border: 1px dashed #d5fff4;
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 82%);
-  pointer-events: none;
 }
 
 .playable-game-settings-backdrop {
@@ -531,35 +502,6 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
 
 .playable-game-settings-actions .playable-game-settings-save:hover {
   background: #424242;
-}
-
-.playable-player-return-trigger {
-  position: absolute;
-  z-index: 8;
-  display: grid;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #fff;
-  cursor: pointer;
-  backdrop-filter: none;
-}
-
-.playable-player-return-trigger:focus-visible {
-  outline: 2px solid rgb(255 255 255 / 34%);
-  outline-offset: 2px;
-}
-
-.playable-player-return-trigger.is-editable {
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.playable-player-return-trigger.is-editable:active {
-  cursor: grabbing;
 }
 
 .playable-pause-menu,

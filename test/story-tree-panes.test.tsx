@@ -54,11 +54,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render() {
+async function render(screenplayMaximized = false) {
   await act(async () =>
     root.render(
       <StoryTreePaneMinimumWidthContext.Provider value={minimumWidthChanged}>
-        <StoryTreePanes>
+        <StoryTreePanes screenplayMaximized={screenplayMaximized}>
           <section>
             <input defaultValue="Existing chapter" />
           </section>
@@ -95,6 +95,30 @@ it("keeps the default 2:3 split and supports keyboard resizing without remountin
     handle().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
   );
   expect(chapterWidth()).toBe(240);
+});
+
+it("maximizes screenplay without changing its saved split width", async () => {
+  await render();
+  expect(host.querySelector(".story-tree-panes")?.classList.contains(
+    "is-screenplay-maximized",
+  )).toBe(false);
+  expect(chapterWidth()).toBe(240);
+  expect(minimumWidthChanged).toHaveBeenLastCalledWith(494);
+
+  await render(true);
+  expect(host.querySelector(".story-tree-panes")?.classList.contains(
+    "is-screenplay-maximized",
+  )).toBe(true);
+  expect(chapterWidth()).toBe(240);
+  expect(minimumWidthChanged).toHaveBeenLastCalledWith(168);
+  expect(localStorage.getItem("ohmygame-story-chapters-width")).toBe("240");
+
+  await render(false);
+  expect(host.querySelector(".story-tree-panes")?.classList.contains(
+    "is-screenplay-maximized",
+  )).toBe(false);
+  expect(chapterWidth()).toBe(240);
+  expect(minimumWidthChanged).toHaveBeenLastCalledWith(494);
 });
 
 it("clamps left-button drags, cleans the shield on cancellation, and ignores other buttons", async () => {

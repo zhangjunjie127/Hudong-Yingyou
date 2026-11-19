@@ -423,7 +423,7 @@ describe("pick protocol messages", () => {
         instanceId: "a",
         seen: { version: 1, nodes: {}, edges: {} },
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isPlayableFrameMessage({
         kind: "putenggame:playable:seen",

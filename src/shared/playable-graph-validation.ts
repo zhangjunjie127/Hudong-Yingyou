@@ -13,8 +13,6 @@ export interface NodeGraphValidationIssue {
     | "missing-signal"
     | "duplicate-route"
     | "missing-asset"
-    | "invalid-settings-button-asset"
-    | "invalid-return-button-asset"
     | "missing-file"
     | "file-list-required"
     | "unconnected-signal"
@@ -152,28 +150,6 @@ export function validateNodeGraph(
       );
     }
   }
-  if (graph.settingsButton?.iconAssetId) {
-    const icon = graph.assets[graph.settingsButton.iconAssetId];
-    if (!icon || icon.type !== "image") {
-      issue(
-        issues,
-        "invalid-settings-button-asset",
-        "/settingsButton/iconAssetId",
-        `Settings button Asset "${graph.settingsButton.iconAssetId}" must reference an image in graph.assets.`,
-      );
-    }
-  }
-  if (graph.returnButton?.iconAssetId) {
-    const icon = graph.assets[graph.returnButton.iconAssetId];
-    if (!icon || icon.type !== "image") {
-      issue(
-        issues,
-        "invalid-return-button-asset",
-        "/returnButton/iconAssetId",
-        `Return button Asset "${graph.returnButton.iconAssetId}" must reference an image in graph.assets.`,
-      );
-    }
-  }
   const routedSignals = new Set<string>();
   for (const [edgeIndex, edge] of graph.edges.entries()) {
     const sourceSignals = sources.get(edge.source.nodeId);
@@ -232,46 +208,52 @@ export function validateNodeGraph(
   return { ok: issues.length === 0, issues };
 }
 
-/** Drops a setting removed from the graph contract while reading older projects. */
+/** Removes retired graph settings and their unreferenced control-only Assets. */
 export function removeRetiredPlayableGraphSettings(value: unknown): unknown {
   if (
     value === null ||
     typeof value !== "object" ||
-    Array.isArray(value) ||
-    !Object.hasOwn(value, "buttonSoundAssetId")
+    Array.isArray(value)
   )
     return value;
   const graph = { ...value } as Record<string, unknown>;
-  const soundAssetId = graph.buttonSoundAssetId;
+  const retiredAssetIds = new Set<string>();
+  if (typeof graph.buttonSoundAssetId === "string")
+    retiredAssetIds.add(graph.buttonSoundAssetId);
   delete graph.buttonSoundAssetId;
+  for (const property of ["settingsButton", "returnButton"]) {
+    const button = graph[property];
+    const iconAssetId =
+      button !== null &&
+      typeof button === "object" &&
+      !Array.isArray(button)
+        ? (button as Record<string, unknown>).iconAssetId
+        : undefined;
+    if (typeof iconAssetId === "string") retiredAssetIds.add(iconAssetId);
+    delete graph[property];
+  }
   if (
-    typeof soundAssetId === "string" &&
     graph.assets !== null &&
     typeof graph.assets === "object" &&
-    !Array.isArray(graph.assets)
+    !Array.isArray(graph.assets) &&
+    retiredAssetIds.size > 0
   ) {
-    const isReferencedByNode =
-      Array.isArray(graph.nodes) &&
-      graph.nodes.some(
-        (node) =>
-          node !== null &&
-          typeof node === "object" &&
-          Array.isArray((node as Record<string, unknown>).assets) &&
-          ((node as Record<string, unknown>).assets as unknown[]).includes(
-            soundAssetId,
-          ),
-      );
-    const isReferencedByPlayerButton = [graph.settingsButton, graph.returnButton].some(
-      (button) =>
-        button !== null &&
-        typeof button === "object" &&
-        (button as Record<string, unknown>).iconAssetId === soundAssetId,
-    );
-    if (!isReferencedByNode && !isReferencedByPlayerButton) {
-      const assets = { ...(graph.assets as Record<string, unknown>) };
-      delete assets[soundAssetId];
-      graph.assets = assets;
+    const assets = { ...(graph.assets as Record<string, unknown>) };
+    for (const assetId of retiredAssetIds) {
+      const usedByNode =
+        Array.isArray(graph.nodes) &&
+        graph.nodes.some(
+          (node) =>
+            node !== null &&
+            typeof node === "object" &&
+            Array.isArray((node as Record<string, unknown>).assets) &&
+            ((node as Record<string, unknown>).assets as unknown[]).includes(
+              assetId,
+            ),
+        );
+      if (!usedByNode) delete assets[assetId];
     }
+    graph.assets = assets;
   }
   return graph;
 }

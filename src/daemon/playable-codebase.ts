@@ -112,7 +112,7 @@ Each Node module exports \`mount(context)\`. The Runtime supplies:
 - \`context.state.get(key)\`, \`set(key, value)\`, \`patch(values)\`, and \`subscribe(listener)\`.
 - \`context.navigation.emit(signalId)\` for normal outcomes, \`fail(signalId)\` for failed interactions/timeouts, \`back()\`, and \`connected(signalId)\`, which is true when this Node declares the Signal and an edge routes it. A Scene configured to continue without input suppresses only connected failure Exits sent through \`fail()\`; success via \`emit()\` is unaffected.
 - \`context.session.hasSave()\`, \`save()\`, \`continue()\`, \`restart()\`, and \`reset()\`.
-- \`context.story.map()\`: the story laid out from the graph in rows from the Start, with what the player has seen across every game. Nodes have \`id\`, \`label\`, \`row\`, \`column\` (from the left of its row of \`rowSize\`), \`ending\`, and \`seen\`; edges have \`from\`, \`to\`, and \`seen\`. It leaves out \`push\` side screens, navigation Signals, steps back up the story, and Nodes with \`story.hidden\`.
+- \`context.story.map()\`: the story laid out from the graph in rows from the Start, with what the player has reached during this Runtime session. Nodes have \`id\`, \`label\`, \`row\`, \`column\` (from the left of its row of \`rowSize\`), \`ending\`, and \`seen\`; edges have \`from\`, \`to\`, and \`seen\`. It leaves out \`push\` side screens, navigation Signals, steps back up the story, and Nodes with \`story.hidden\`.
 - \`context.lifecycle.signal\`: aborted before cleanup when the Node exits.
 - \`context.lifecycle.onExit(listener)\`: optionally registers async work that must finish before the Node exits.
 

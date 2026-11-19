@@ -322,7 +322,7 @@ export const PLAYABLE_PRESETS: PlayablePreset[] = [
     label: "Story map",
     summary: "The branches the player has found so far",
     brief:
-      "Shows the map from `context.story.map()`: the Scenes the player has seen, the locked ones a step past them, and the endings found, with a line for each way taken. Reach it from a menu, a pause button, or an ending through an Exit with Allow Back; Back and Esc return there. Keep Scenes that are not steps in the story, such as menus and settings, off the map with `story.hidden` in graph.json, set `story.ending` where the guess from Signals is wrong, and set `story.label` when players should see another name than the title. Set `SHOW_ALL` to show every Scene, locked.",
+      "Shows the map from `context.story.map()`: the Scenes reached during this Runtime session, the locked ones a step past them, and the endings found, with a line for each way taken. Reach it from a menu, a pause menu, or an ending through an Exit with Allow Back; Back and Esc return there. Keep Scenes that are not steps in the story, such as menus and settings, off the map with `story.hidden` in graph.json, set `story.ending` where the guess from Signals is wrong, and set `story.label` when players should see another name than the title. Set `SHOW_ALL` to show every Scene, locked.",
     signals: [],
     story: { hidden: true },
     source: (title) => ({

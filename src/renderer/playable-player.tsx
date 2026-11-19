@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import type {
   PlayableAppearanceTimingCommand,
@@ -42,22 +41,12 @@ import {
   normalizePlayableGameSettings,
   type PlayableGameSettings,
 } from "../shared/playable-settings.js";
-import {
-  normalizePlayableSettingsButtonPosition,
-  normalizePlayableSettingsButtonSize,
-  PLAYABLE_SETTINGS_BUTTON_SIZE,
-} from "../shared/playable-settings-button.js";
-import {
-  normalizePlayableReturnButton,
-  normalizePlayableReturnButtonPosition,
-  PLAYABLE_RETURN_BUTTON_SIZE,
-} from "../shared/playable-return-button.js";
 import { cssFontFamilyName } from "../shared/playable-fonts.js";
 import { readLanguage, t, translateText } from "./i18n.js";
 import "./playable-player.css";
 import { PlayableVrViewer } from "./playable-vr-viewer.js";
 import { PlayableGameSettingsOverlay } from "./playable-game-settings-overlay.js";
-import { ArrowLeft, Pause, Play, Settings as SettingsIcon } from "./icons.js";
+import { Pause, Play } from "./icons.js";
 
 const PAUSE_MENU_ITEMS = [
   "continue",
@@ -75,44 +64,20 @@ export interface NodePlayerProps {
   title?: string;
   frameUrl?: string;
   storage?: Storage;
-  /** Player preferences use a slot separate from story progress. */
+  /** Player preferences use a slot separate from story saves. */
   settingsKey?: string;
-  /**
-   * Where what the player has seen is kept, for the Story Map. It outlasts
-   * the save: by default `${saveKey}:seen` in localStorage, even when saves
-   * use other storage.
-   */
-  seenKey?: string;
-  seenStorage?: Storage;
   /** Resolves only the Assets needed by a destination Scene. */
   onLoadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
   /** Authoring preview options; omit from the exported Player. */
   preview?: PlayablePreviewOptions;
   /** Shows playback controls in the exported player. */
   showPlaybackControls?: boolean;
-  /** Shows the player-owned settings menu; editor-only previews opt out. */
-  showGameSettings?: boolean;
-  /** Shows the persistent return button and pause menu in a game player. */
+  /** Enables the player-owned pause menu in Playtest and exported games. */
   showPauseMenu?: boolean;
   /** Hides the pause-menu trigger while keeping keyboard access to the menu. */
   showPauseMenuButton?: boolean;
   /** Limits pause-menu entries for a specific player surface. */
   pauseMenuItems?: readonly PauseMenuItem[];
-  /** Shows the return button in an editor preview without enabling the pause menu. */
-  showReturnButton?: boolean;
-  /** Highlights the settings entry while it is selected in the editor. */
-  settingsButtonSelected?: boolean;
-  settingsButtonSizePreview?: number;
-  /** Temporarily previews a replacement icon before the editor commits it. */
-  settingsButtonIconPreview?: Blob;
-  /** Lets the editor drag the game-wide settings entry without restarting playback. */
-  onSettingsButtonPositionChange?: (position: { x: number; y: number }) => Promise<boolean>;
-  onSelectSettingsButton?: () => void;
-  returnButtonSelected?: boolean;
-  returnButtonIconPreview?: Blob;
-  returnButtonSizePreview?: number;
-  onSelectReturnButton?: () => void;
-  onReturnButtonPositionChange?: (position: { x: number; y: number }) => Promise<boolean>;
   /** Hands the preview's input to an authoring tool; requires `preview`. */
   tool?: PlayablePreviewTool;
   /** Forwards keyboard shortcuts pressed while the preview iframe has focus. */
@@ -165,26 +130,12 @@ export function NodePlayer({
   frameUrl = "./playable-sandbox.html",
   storage = window.localStorage,
   settingsKey = `${saveKey}:settings`,
-  seenKey = `${saveKey}:seen`,
-  seenStorage = window.localStorage,
   onLoadAssets,
   preview,
   showPlaybackControls = false,
-  showGameSettings = true,
   showPauseMenu = false,
   showPauseMenuButton = true,
   pauseMenuItems = PAUSE_MENU_ITEMS,
-  showReturnButton = false,
-  settingsButtonSelected = false,
-  settingsButtonSizePreview,
-  settingsButtonIconPreview,
-  onSettingsButtonPositionChange,
-  onSelectSettingsButton,
-  returnButtonSelected = false,
-  returnButtonIconPreview,
-  returnButtonSizePreview,
-  onSelectReturnButton,
-  onReturnButtonPositionChange,
   tool,
   onPreviewShortcut,
   onPick,
@@ -246,7 +197,6 @@ export function NodePlayer({
   const [gameExited, setGameExited] = useState(false);
   const pauseMenuOpenRef = useRef(false);
   const pauseMenuResumeAfterClose = useRef(true);
-  const pauseMenuButton = useRef<HTMLButtonElement>(null);
   const pauseMenuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [gameSettingsSaveStatus, setGameSettingsSaveStatus] = useState<
     "idle" | "saving" | "saved" | "error"
@@ -280,385 +230,23 @@ export function NodePlayer({
   const vrRequestId = useRef("");
   const clipboardSequence = useRef(0);
   const previousDisplayMode = useRef<PlayableGameSettings["displayMode"]>("fullscreen");
-  const settingsButtonConfig = definition.graph.settingsButton;
-  const displayedSettingsButtonSize = normalizePlayableSettingsButtonSize(
-    settingsButtonSizePreview ??
-      settingsButtonConfig?.size ??
-      PLAYABLE_SETTINGS_BUTTON_SIZE,
-  );
-  const settingsButtonPositionFromGraph = normalizePlayableSettingsButtonPosition(
-    settingsButtonConfig,
-    definition.graph.viewport,
-  );
-  const [settingsButtonPosition, setSettingsButtonPosition] = useState(
-    settingsButtonPositionFromGraph,
-  );
-  const settingsButtonPositionRef = useRef(settingsButtonPosition);
-  const settingsButtonDrag = useRef<
-    | {
-        pointerId: number;
-        startX: number;
-        startY: number;
-        offsetX: number;
-        offsetY: number;
-        moved: boolean;
-      }
-    | undefined
-  >(undefined);
-  const settingsButtonAssetId = settingsButtonConfig?.iconAssetId;
-  const providedSettingsButtonIcon = settingsButtonAssetId
-    ? assets[settingsButtonAssetId]
-    : undefined;
-  const [settingsButtonIcon, setSettingsButtonIcon] = useState<Blob>();
-  const [settingsButtonIconUrl, setSettingsButtonIconUrl] = useState<string>();
-  const displayedSettingsButtonIcon =
-    settingsButtonIconPreview ?? settingsButtonIcon;
-  const returnButtonConfig = definition.graph.returnButton;
-  const returnButtonFromGraph = normalizePlayableReturnButton(
-    returnButtonConfig,
-    definition.graph.viewport,
-  );
-  const returnButtonPositionFromGraph = normalizePlayableReturnButtonPosition(
-    returnButtonConfig,
-    definition.graph.viewport,
-  );
-  const [returnButtonPosition, setReturnButtonPosition] = useState({
-    x: returnButtonPositionFromGraph.x,
-    y: returnButtonPositionFromGraph.y,
-  });
-  const returnButtonPositionRef = useRef(returnButtonPosition);
-  const returnButtonDrag = useRef<
-    | {
-        pointerId: number;
-        startX: number;
-        startY: number;
-        offsetX: number;
-        offsetY: number;
-        moved: boolean;
-      }
-    | undefined
-  >(undefined);
-  const displayedReturnButtonSize = normalizePlayableReturnButton(
-    {
-      ...returnButtonConfig,
-      size: returnButtonSizePreview ?? returnButtonFromGraph.size,
-    },
-    definition.graph.viewport,
-  ).size;
-  const displayedReturnButtonPosition = normalizePlayableReturnButtonPosition(
-    returnButtonPosition,
-    definition.graph.viewport,
-  );
-  const returnButtonAssetId = returnButtonConfig?.iconAssetId;
-  const providedReturnButtonIcon = returnButtonAssetId
-    ? assets[returnButtonAssetId]
-    : undefined;
-  const [returnButtonIcon, setReturnButtonIcon] = useState<Blob>();
-  const [returnButtonIconUrl, setReturnButtonIconUrl] = useState<string>();
-  const displayedReturnButtonIcon = returnButtonIconPreview ?? returnButtonIcon;
 
   pauseMenuOpenRef.current = pauseMenuOpen;
-  settingsButtonPositionRef.current = settingsButtonPosition;
-  returnButtonPositionRef.current = returnButtonPosition;
 
   useEffect(() => {
-    setSettingsButtonPosition(settingsButtonPositionFromGraph);
-    settingsButtonPositionRef.current = settingsButtonPositionFromGraph;
-  }, [
-    settingsButtonConfig?.x,
-    settingsButtonConfig?.y,
-    definition.graph.viewport.width,
-    definition.graph.viewport.height,
-  ]);
-
-  useEffect(() => {
-    setReturnButtonPosition({
-      x: returnButtonPositionFromGraph.x,
-      y: returnButtonPositionFromGraph.y,
-    });
-    returnButtonPositionRef.current = {
-      x: returnButtonPositionFromGraph.x,
-      y: returnButtonPositionFromGraph.y,
-    };
-  }, [
-    returnButtonConfig?.x,
-    returnButtonConfig?.y,
-    definition.graph.viewport.width,
-    definition.graph.viewport.height,
-  ]);
-
-  useEffect(() => {
-    let active = true;
-    if (!settingsButtonAssetId) {
-      setSettingsButtonIcon(undefined);
-      return () => {
-        active = false;
-      };
+    const retiredKey = `${saveKey}:seen`;
+    try {
+      storage.removeItem(retiredKey);
+    } catch {
+      // Retired progress data must not block the current game.
     }
-    if (providedSettingsButtonIcon) {
-      setSettingsButtonIcon(providedSettingsButtonIcon);
-      return () => {
-        active = false;
-      };
+    try {
+      if (storage !== window.localStorage)
+        window.localStorage.removeItem(retiredKey);
+    } catch {
+      // Browser storage can be unavailable in a restricted context.
     }
-    setSettingsButtonIcon(undefined);
-    if (!onLoadAssets) return;
-    void onLoadAssets([settingsButtonAssetId]).then(
-      (loaded) => {
-        if (active) setSettingsButtonIcon(loaded[settingsButtonAssetId]);
-      },
-      (cause) => {
-        if (active)
-          onDiagnostic(
-            `Could not load the settings button image: ${errorMessage(cause)}`,
-          );
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [
-    settingsButtonAssetId,
-    providedSettingsButtonIcon,
-    onLoadAssets,
-    onDiagnostic,
-  ]);
-
-  useEffect(() => {
-    if (!displayedSettingsButtonIcon) {
-      setSettingsButtonIconUrl(undefined);
-      return;
-    }
-    const url = URL.createObjectURL(displayedSettingsButtonIcon);
-    setSettingsButtonIconUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [displayedSettingsButtonIcon]);
-
-  useEffect(() => {
-    let active = true;
-    if (!returnButtonAssetId) {
-      setReturnButtonIcon(undefined);
-      return () => {
-        active = false;
-      };
-    }
-    if (providedReturnButtonIcon) {
-      setReturnButtonIcon(providedReturnButtonIcon);
-      return () => {
-        active = false;
-      };
-    }
-    setReturnButtonIcon(undefined);
-    if (!onLoadAssets) return () => {
-      active = false;
-    };
-    void onLoadAssets([returnButtonAssetId]).then(
-      (loaded) => {
-        if (active) setReturnButtonIcon(loaded[returnButtonAssetId]);
-      },
-      (cause) => {
-        if (active)
-          onDiagnostic(
-            `Could not load the return button image: ${errorMessage(cause)}`,
-          );
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [
-    returnButtonAssetId,
-    providedReturnButtonIcon,
-    onLoadAssets,
-    onDiagnostic,
-  ]);
-
-  useEffect(() => {
-    if (!displayedReturnButtonIcon) {
-      setReturnButtonIconUrl(undefined);
-      return;
-    }
-    const url = URL.createObjectURL(displayedReturnButtonIcon);
-    setReturnButtonIconUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [displayedReturnButtonIcon]);
-
-  const startSettingsButtonDrag = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    const selectButton = tool === "select" && onSelectSettingsButton;
-    if (selectButton) {
-      event.preventDefault();
-      event.stopPropagation();
-      onSelectSettingsButton();
-    }
-    if (!onSettingsButtonPositionChange) return;
-    const stage = playerStage.current;
-    const stageBounds = stage?.getBoundingClientRect();
-    const buttonBounds = event.currentTarget.getBoundingClientRect();
-    if (!stage || !stageBounds || !stageBounds.width || !stageBounds.height)
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    settingsButtonDrag.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      offsetX: (event.clientX - buttonBounds.left - buttonBounds.width / 2) / stageBounds.width,
-      offsetY: (event.clientY - buttonBounds.top - buttonBounds.height / 2) / stageBounds.height,
-      moved: false,
-    };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  };
-
-  const moveSettingsButton = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    const drag = settingsButtonDrag.current;
-    const stageBounds = playerStage.current?.getBoundingClientRect();
-    if (
-      !drag ||
-      drag.pointerId !== event.pointerId ||
-      !stageBounds ||
-      !stageBounds.width ||
-      !stageBounds.height
-    )
-      return;
-    const crossedDragThreshold =
-      !drag.moved &&
-      Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 3;
-    if (crossedDragThreshold) {
-      drag.moved = true;
-    }
-    if (!drag.moved) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const next = normalizePlayableSettingsButtonPosition(
-      {
-        x:
-          (event.clientX - stageBounds.left) / stageBounds.width -
-          drag.offsetX,
-        y:
-          (event.clientY - stageBounds.top) / stageBounds.height -
-          drag.offsetY,
-      },
-      definition.graph.viewport,
-    );
-    settingsButtonPositionRef.current = next;
-    setSettingsButtonPosition(next);
-  };
-
-  const finishSettingsButtonDrag = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    const drag = settingsButtonDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    settingsButtonDrag.current = undefined;
-    if (!drag.moved) {
-      if (
-        event.type === "pointerup" &&
-        !(tool === "select" && onSelectSettingsButton)
-      )
-        activateSettingsButton();
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    const savePosition = onSettingsButtonPositionChange;
-    if (!savePosition) return;
-    void savePosition(settingsButtonPositionRef.current).catch((cause) => {
-      onDiagnostic(
-        `Could not save the settings button position: ${errorMessage(cause)}`,
-      );
-    });
-  };
-
-  const startReturnButtonDrag = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    if (
-      tool !== "select" ||
-      !onSelectReturnButton ||
-      !onReturnButtonPositionChange
-    )
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    onSelectReturnButton();
-    const stage = playerStage.current;
-    const stageBounds = stage?.getBoundingClientRect();
-    const buttonBounds = event.currentTarget.getBoundingClientRect();
-    if (!stage || !stageBounds || !stageBounds.width || !stageBounds.height)
-      return;
-    returnButtonDrag.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      offsetX:
-        (event.clientX - buttonBounds.left - buttonBounds.width / 2) /
-        stageBounds.width,
-      offsetY:
-        (event.clientY - buttonBounds.top - buttonBounds.height / 2) /
-        stageBounds.height,
-      moved: false,
-    };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-  };
-
-  const moveReturnButton = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = returnButtonDrag.current;
-    const stageBounds = playerStage.current?.getBoundingClientRect();
-    if (
-      !drag ||
-      drag.pointerId !== event.pointerId ||
-      !stageBounds ||
-      !stageBounds.width ||
-      !stageBounds.height
-    )
-      return;
-    if (
-      !drag.moved &&
-      Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 3
-    )
-      drag.moved = true;
-    if (!drag.moved) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const next = normalizePlayableReturnButton(
-      {
-        x:
-          (event.clientX - stageBounds.left) / stageBounds.width -
-          drag.offsetX,
-        y:
-          (event.clientY - stageBounds.top) / stageBounds.height -
-          drag.offsetY,
-        size: displayedReturnButtonSize,
-      },
-      definition.graph.viewport,
-    );
-    const position = { x: next.x, y: next.y };
-    returnButtonPositionRef.current = position;
-    setReturnButtonPosition(position);
-  };
-
-  const finishReturnButtonDrag = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    const drag = returnButtonDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    returnButtonDrag.current = undefined;
-    if (!drag.moved) return;
-    event.preventDefault();
-    event.stopPropagation();
-    void onReturnButtonPositionChange?.(returnButtonPositionRef.current).catch(
-      (cause) => {
-        onDiagnostic(
-          `Could not save the return button position: ${errorMessage(cause)}`,
-        );
-      },
-    );
-  };
-
+  }, [saveKey, storage]);
   const revealPlaybackControls = () => {
     if (!showPlaybackControls) return;
     setPlaybackControlsVisible(true);
@@ -725,14 +313,6 @@ export function NodePlayer({
     setGameSettingsOpen(true);
     sendSettingsAction("pause");
   };
-
-  function activateSettingsButton() {
-    if (tool === "select" && onSelectSettingsButton) {
-      onSelectSettingsButton();
-      return;
-    }
-    openGameSettings();
-  }
 
   const openPauseMenu = () => {
     if (!showPauseMenu || gameExited || gameSettingsOpen) return;
@@ -935,14 +515,6 @@ export function NodePlayer({
               "*",
             ),
           );
-      } else if (message.kind === "putenggame:playable:seen") {
-        try {
-          seenStorage.setItem(seenKey, JSON.stringify(message.seen));
-        } catch (cause) {
-          onDiagnostic(
-            `Could not keep which Scenes were seen: ${errorMessage(cause)}`,
-          );
-        }
       } else if (message.kind === "putenggame:playable:snapshot") {
         setReady(true);
         setCurrentNodeId(message.snapshot.currentNodeId);
@@ -1072,8 +644,6 @@ export function NodePlayer({
     saveKey,
     settingsKey,
     storage,
-    seenKey,
-    seenStorage,
     showPlaybackControls,
     mediaState.paused,
   ]);
@@ -1400,7 +970,6 @@ export function NodePlayer({
           assets: transferredAssets,
           save,
           settings,
-          seen: readSeen(seenStorage, seenKey),
           pauseMenuEnabled: showPauseMenu,
           ...(preview ? { preview } : {}),
         },
@@ -1532,131 +1101,22 @@ export function NodePlayer({
         }
       />
       <div ref={playerStage} className="playable-player-stage" style={stageStyle}>
-        {showGameSettings && ready ? (
+        {showPauseMenu && showPauseMenuButton && ready ? (
           <button
-            className={`playable-player-settings-trigger${onSettingsButtonPositionChange ? " is-editable" : ""}${settingsButtonSelected && tool === "select" ? " is-selected" : ""}`}
+            className="playable-player-pause-menu-trigger"
             type="button"
-            aria-label={translateText(
-              tool === "select" && onSelectSettingsButton
-                ? "Select game settings button"
-                : "Open game settings",
-              readLanguage(),
-            )}
-            aria-pressed={settingsButtonSelected && tool === "select"}
-            title={
-              tool === "select" && onSelectSettingsButton
-                ? translateText("Select the settings button or drag to move it", readLanguage())
-                : onSettingsButtonPositionChange
-                  ? translateText("Drag to move the settings button", readLanguage())
-                  : translateText("Open game settings", readLanguage())
-            }
-            onPointerDown={startSettingsButtonDrag}
-            onPointerMove={moveSettingsButton}
-            onPointerUp={finishSettingsButtonDrag}
-            onPointerCancel={finishSettingsButtonDrag}
+            aria-label={t("pauseMenu.open")}
+            title={t("pauseMenu.open")}
             onClick={(event) => {
               event.stopPropagation();
-              if (tool === "select" && onSelectSettingsButton) return;
-              if (onSettingsButtonPositionChange && event.detail !== 0) return;
-              if (!settingsButtonDrag.current) activateSettingsButton();
+              openPauseMenu();
             }}
             style={{
-              left: `${settingsButtonPosition.x * 100}%`,
-              top: `${settingsButtonPosition.y * 100}%`,
-              width: displayedSettingsButtonSize * (scale ?? 1),
-              height: displayedSettingsButtonSize * (scale ?? 1),
+              width: 42 * (scale ?? 1),
+              height: 42 * (scale ?? 1),
             }}
           >
-            {settingsButtonIconUrl ? (
-              <img
-                className="playable-player-button-icon"
-                src={settingsButtonIconUrl}
-                alt=""
-                draggable={false}
-                style={{ objectFit: "contain" }}
-              />
-            ) : (
-              <SettingsIcon
-                size={
-                  (19 * displayedSettingsButtonSize) /
-                  PLAYABLE_SETTINGS_BUTTON_SIZE *
-                  (scale ?? 1)
-                }
-              />
-            )}
-            {settingsButtonSelected && tool === "select" ? (
-              <span
-                className="playable-player-settings-selection-box"
-                aria-hidden="true"
-              />
-            ) : null}
-          </button>
-        ) : null}
-        {(
-          showReturnButton ||
-          (showPauseMenu &&
-            showPauseMenuButton &&
-            currentNodeId !== definition.graph.entryNodeId)
-        ) &&
-        ready ? (
-          <button
-            ref={pauseMenuButton}
-            className={`playable-player-return-trigger${showReturnButton && onReturnButtonPositionChange ? " is-editable" : ""}${returnButtonSelected && tool === "select" ? " is-selected" : ""}`}
-            type="button"
-            aria-label={
-              tool === "select" && onSelectReturnButton
-                ? t("playableWorkbench.selectReturnButton")
-                : t("pauseMenu.open")
-            }
-            aria-pressed={returnButtonSelected && tool === "select"}
-            title={
-              tool === "select" && onSelectReturnButton
-                ? t("playableWorkbench.selectReturnButtonHint")
-                : showPauseMenu
-                  ? t("pauseMenu.open")
-                  : onReturnButtonPositionChange
-                    ? t("playableWorkbench.dragReturnButton")
-                    : t("pauseMenu.open")
-            }
-            onPointerDown={startReturnButtonDrag}
-            onPointerMove={moveReturnButton}
-            onPointerUp={finishReturnButtonDrag}
-            onPointerCancel={finishReturnButtonDrag}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (tool === "select" && onSelectReturnButton) return;
-              if (!returnButtonDrag.current && showPauseMenu) openPauseMenu();
-            }}
-            style={{
-              left: `${displayedReturnButtonPosition.x * 100}%`,
-              top: `${displayedReturnButtonPosition.y * 100}%`,
-              width: displayedReturnButtonSize * (scale ?? 1),
-              height: displayedReturnButtonSize * (scale ?? 1),
-            }}
-          >
-            {returnButtonIconUrl ? (
-              <img
-                className="playable-player-button-icon"
-                src={returnButtonIconUrl}
-                alt=""
-                draggable={false}
-                style={{ objectFit: "contain" }}
-              />
-            ) : (
-              <ArrowLeft
-                size={
-                  (20 * displayedReturnButtonSize) /
-                  PLAYABLE_RETURN_BUTTON_SIZE *
-                  (scale ?? 1)
-                }
-              />
-            )}
-            {returnButtonSelected && tool === "select" ? (
-              <span
-                className="playable-player-settings-selection-box"
-                aria-hidden="true"
-              />
-            ) : null}
+            <Pause size={18 * (scale ?? 1)} />
           </button>
         ) : null}
         <div className="playable-player-canvas" style={canvasStyle}>
@@ -1978,16 +1438,6 @@ function readStoredJson(storage: Storage, key: string): unknown {
     return JSON.parse(stored) as unknown;
   } catch {
     storage.removeItem(key);
-    return undefined;
-  }
-}
-
-/** What the player has seen; a record that cannot be read starts over. */
-function readSeen(storage: Storage, key: string): unknown {
-  try {
-    const stored = storage.getItem(key);
-    return stored === null ? undefined : (JSON.parse(stored) as unknown);
-  } catch {
     return undefined;
   }
 }

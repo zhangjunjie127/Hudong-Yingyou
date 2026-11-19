@@ -73,7 +73,7 @@ describe("project return navigation", () => {
       await i18next.changeLanguage("zh-CN");
       await mount("#/interactive-story");
       await navigate(projectHash("project"));
-      expect(container.textContent).toBe("返回互动故事");
+      expect(container.textContent).toBe("返回互动影游");
     } finally {
       await i18next.changeLanguage(previousLanguage);
     }

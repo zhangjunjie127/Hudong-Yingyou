@@ -459,14 +459,8 @@ function Probe({
     revision,
     skip,
   );
-  const settingsButton = runtime.definition?.graph.settingsButton;
   return (
-    <output
-      data-settings-icon={settingsButton?.iconAssetId}
-      data-settings-x={settingsButton?.x}
-    >
-      {runtime.definition?.graph.title ?? "loading"}
-    </output>
+    <output>{runtime.definition?.graph.title ?? "loading"}</output>
   );
 }
 
@@ -789,41 +783,6 @@ it("skips each consecutive source-save revision without reloading the preview", 
   expect(getNodeRuntime).toHaveBeenCalledTimes(2);
 });
 
-it("refreshes settings button metadata without restarting unchanged scene content", async () => {
-  const skip = { current: 0 };
-  await act(async () => root.render(<Probe revision={0} skip={skip} />));
-  const updatedDefinition: NodePlayerDefinition = {
-    ...definition,
-    graph: {
-      ...definition.graph,
-      settingsButton: { x: 0.63, y: 0.71, iconAssetId: "settings-icon" },
-      assets: {
-        "settings-icon": {
-          type: "image",
-          source: { kind: "library", assetId: "library-settings-icon" },
-        },
-      },
-    },
-  };
-  getNodeRuntime.mockResolvedValueOnce({
-    available: true,
-    definition: updatedDefinition,
-  });
-
-  await act(async () => {
-    root.render(<Probe revision={1} skip={skip} />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-
-  expect(getNodeRuntime).toHaveBeenCalledTimes(2);
-  expect(container.querySelector("output")?.getAttribute("data-settings-icon")).toBe(
-    "settings-icon",
-  );
-  expect(container.querySelector("output")?.getAttribute("data-settings-x")).toBe(
-    "0.63",
-  );
-});
-
 it("consumes batched source-save skips without hiding the next external refresh", async () => {
   const skip = { current: 0 };
   await act(async () => root.render(<Probe revision={0} skip={skip} />));
@@ -1103,42 +1062,6 @@ it("routes undo and redo to brush strokes before scene history", async () => {
   });
   await act(async () => window.dispatchEvent(undoScene));
   expect(onHistoryCommand).toHaveBeenCalledWith("undo");
-});
-
-it("does not duplicate settings button controls in the preview toolbar", async () => {
-  await act(async () =>
-    root.render(
-      <PreviewToolbar
-        tool="select"
-        disabled={false}
-        strokes={0}
-        redoStrokes={0}
-        picks={0}
-        motionSignals={[]}
-        mediaState={{ currentTime: 0, duration: 0, paused: true }}
-        onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
-        onInteractionTiming={vi.fn()}
-        onApplyMotion={vi.fn(async () => {})}
-        onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onRedoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
-      />,
-    ),
-  );
-
-  expect(
-    container.querySelector(
-      `button[aria-label="${t("playableWorkbench.chooseSettingsButtonIcon")}"]`,
-    ),
-  ).toBeNull();
-  expect(
-    container.querySelector(
-      `button[aria-label="${t("playableWorkbench.confirmSettingsButtonIcon")}"]`,
-    ),
-  ).toBeNull();
 });
 
 it("groups selected text style controls in a separate settings panel", async () => {

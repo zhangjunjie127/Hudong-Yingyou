@@ -5,6 +5,10 @@ The [中文快速指引](contributing.zh-CN.md) summarizes the same workflow in 
 [maintaining.md](maintaining.md) covers triage, review, the `dev`/`main` transition,
 and release preparation.
 
+Product usage and project development workflows are described in the root-level
+[user manual](../使用者使用手册.md) and
+[developer manual](../开发者使用手册.md).
+
 ## Where to change things
 
 The browser renderer talks to a local Fastify daemon over HTTP and SSE. The

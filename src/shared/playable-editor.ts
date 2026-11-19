@@ -266,24 +266,12 @@ export function playableRuntimeKey(definition: NodePlayerDefinition): string {
   const {
     title: _title,
     nodes,
-    settingsButton,
-    returnButton,
     globalFontFamily: _globalFontFamily,
-    assets,
     ...graph
   } = definition.graph;
-  const sceneAssets = Object.fromEntries(
-    Object.entries(assets).filter(
-      ([assetId]) =>
-        (assetId !== settingsButton?.iconAssetId &&
-          assetId !== returnButton?.iconAssetId) ||
-        nodes.some((node) => node.assets.includes(assetId)),
-    ),
-  );
   return JSON.stringify({
     graph: {
       ...graph,
-      assets: sceneAssets,
       nodes: nodes.map(({ title: _nodeTitle, signals, ...node }) => ({
         ...node,
         signals: signals.map((signal) => signal.id),

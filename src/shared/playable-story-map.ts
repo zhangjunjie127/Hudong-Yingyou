@@ -1,15 +1,9 @@
 import type { NodeGraph, PlayableEdge, PlayableNode, PlayableStoryOptions } from "./playable-nodes.js";
 
-/**
- * What the player has seen, across every game they start: when each Node was
- * first entered and each edge first taken. The Runtime keeps it apart from
- * the save, so starting a new game or editing the graph keeps it. IDs that
- * are no longer in the graph are ignored.
- */
+/** What the player has seen during the current Runtime session. */
 export interface PlayableSeen {
-  version: 1;
-  nodes: Record<string, string>;
-  edges: Record<string, string>;
+  nodes: Record<string, true>;
+  edges: Record<string, true>;
 }
 
 /**
@@ -55,13 +49,7 @@ export interface PlayableStoryLayout {
 }
 
 export function emptyPlayableSeen(): PlayableSeen {
-  return { version: 1, nodes: {}, edges: {} };
-}
-
-/** Reads a stored record; anything unreadable starts over. */
-export function parsePlayableSeen(value: unknown): PlayableSeen {
-  if (!isRecord(value) || value.version !== 1 || !isTimes(value.nodes) || !isTimes(value.edges)) return emptyPlayableSeen();
-  return { version: 1, nodes: { ...value.nodes }, edges: { ...value.edges } };
+  return { nodes: {}, edges: {} };
 }
 
 /** A Node is an ending when it says so, or else when every Signal it has is navigation. */
@@ -199,10 +187,6 @@ export function playableStoryMap(layout: PlayableStoryLayout, seen: PlayableSeen
       seen: all || (Object.hasOwn(seen.edges, link.via) && Object.hasOwn(seen.nodes, link.to)),
     })),
   };
-}
-
-function isTimes(value: unknown): value is Record<string, string> {
-  return isRecord(value) && Object.values(value).every((time) => typeof time === "string");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

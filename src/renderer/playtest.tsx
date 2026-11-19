@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getNodeRuntime, playableSandboxUrl } from "./api.js";
 import { createMemoryStorage, NodePlayer } from "./playable-player.js";
-import { PlaytestOverlay, playtestSaveKey, playtestSeenKey, requestAskAgent, takePlaytestStart, usePlaytestStartRequests, type PlaytestStart } from "./playable-playtest.js";
+import { PlaytestOverlay, playtestSaveKey, requestAskAgent, takePlaytestStart, usePlaytestStartRequests, type PlaytestStart } from "./playable-playtest.js";
 import { PlayableStateHistory, playableDebugRecord } from "../shared/playable-debug.js";
 import { loadPlayableAssets } from "./playable-assets.js";
 import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
@@ -85,10 +85,6 @@ export function PlaytestPage({ projectId }: { projectId: string }) {
           record={record}
           diagnostics={diagnostics}
           onRestart={() => restart(undefined, !start)}
-          onForgetSeen={() => {
-            window.localStorage.removeItem(playtestSeenKey(projectId));
-            restart(start, false);
-          }}
           onAskAgent={(text) => {
             requestAskAgent(projectId, text);
           }}

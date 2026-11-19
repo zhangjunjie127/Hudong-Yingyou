@@ -6,12 +6,14 @@ import {
 } from "react";
 import {
   Check,
+  Columns2,
   Diskette,
   Download,
   FileText,
   Film,
   GitBranch,
   LoaderCircle,
+  Maximize,
   Pencil,
   Plus,
   Sparkles,
@@ -73,6 +75,7 @@ import type { PlayableStoryCreationResult } from "../shared/playable-story-gener
 interface PlayableStoryTreePanelProps {
   projectId: string;
   visible: boolean;
+  screenplayMaximized?: boolean;
   refreshRevision?: number;
   creationId?: string;
   model?: AgentModelRef;
@@ -85,6 +88,7 @@ interface PlayableStoryTreePanelProps {
     mode: "generate" | "update" | "videos" | undefined,
   ) => void;
   onCanvasStatusChange?: (status: PlayableStoryTreeCanvasStatus) => void;
+  onScreenplayMaximizedChange?: (maximized: boolean) => void;
 }
 
 type Confirmation = {
@@ -138,6 +142,7 @@ const confirmationChangeKeys = {
 export function PlayableStoryTreePanel({
   projectId,
   visible,
+  screenplayMaximized: controlledScreenplayMaximized,
   refreshRevision = 0,
   creationId,
   model,
@@ -148,6 +153,7 @@ export function PlayableStoryTreePanel({
   onCanvasSyncComplete,
   onCanvasSyncProgressChange,
   onCanvasStatusChange,
+  onScreenplayMaximizedChange,
 }: PlayableStoryTreePanelProps) {
   const [tree, setTree] = useState<PlayableStoryTree>();
   const [revision, setRevision] = useState<string>();
@@ -172,6 +178,10 @@ export function PlayableStoryTreePanel({
   const [creationReview, setCreationReview] =
     useState<Pick<PlayableStoryCreationResult, "materials" | "savedFiles">>();
   const [dirty, setDirty] = useState(false);
+  const [localScreenplayMaximized, setLocalScreenplayMaximized] =
+    useState(false);
+  const screenplayMaximized =
+    controlledScreenplayMaximized ?? localScreenplayMaximized;
   const [operation, setOperation] = useState<"chapters" | "tree">("chapters");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -1176,7 +1186,7 @@ export function PlayableStoryTreePanel({
           {error}
         </div>
       ) : (
-        <StoryTreePanes>
+        <StoryTreePanes screenplayMaximized={screenplayMaximized}>
           <section
             className="story-tree-pane story-tree-chapters-pane"
             aria-label={t("storyTree.chapterTab")}
@@ -1230,6 +1240,32 @@ export function PlayableStoryTreePanel({
                     void importFile(event.currentTarget.files?.[0])
                   }
                 />
+                <button
+                  className="story-tree-maximize-button"
+                  type="button"
+                  title={t(
+                    screenplayMaximized
+                      ? "storyTree.restoreScreenplaySplit"
+                      : "storyTree.maximizeScreenplay",
+                  )}
+                  aria-label={t(
+                    screenplayMaximized
+                      ? "storyTree.restoreScreenplaySplit"
+                      : "storyTree.maximizeScreenplay",
+                  )}
+                  aria-pressed={screenplayMaximized}
+                  onClick={() => {
+                    const maximized = !screenplayMaximized;
+                    setLocalScreenplayMaximized(maximized);
+                    onScreenplayMaximizedChange?.(maximized);
+                  }}
+                >
+                  {screenplayMaximized ? (
+                    <Columns2 size={15} aria-hidden="true" />
+                  ) : (
+                    <Maximize size={15} aria-hidden="true" />
+                  )}
+                </button>
               </div>
             </header>
             <div

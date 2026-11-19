@@ -3,8 +3,6 @@ import type {
   PlayableSettingsService,
   PlayableTranscriptionService,
 } from "./playable-settings.js";
-import type { PlayableSettingsButton } from "./playable-settings-button.js";
-import type { PlayableReturnButton } from "./playable-return-button.js";
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | JsonObject;
@@ -101,10 +99,6 @@ export interface NodeGraph {
    */
   variables?: Record<string, string>;
   assets: Record<string, PlayableAssetDefinition>;
-  /** One settings entry shared by every Scene in the game. */
-  settingsButton?: PlayableSettingsButton;
-  /** One return-to-pause-menu entry shared by every Scene in the game. */
-  returnButton?: PlayableReturnButton;
   /** One font family that overrides text and button fonts across every Scene. */
   globalFontFamily?: string;
   nodes: PlayableNode[];
@@ -137,7 +131,7 @@ export interface NodeRuntimeContext {
   settings?: PlayableSettingsService;
   /** Optional host integration; unavailable until a transcription provider is configured. */
   transcription?: PlayableTranscriptionService;
-  /** The story the player has seen so far, across every game they started. */
+  /** The story seen during this Runtime session. */
   story: { map(): PlayableStoryMap };
   lifecycle: {
     signal: AbortSignal;

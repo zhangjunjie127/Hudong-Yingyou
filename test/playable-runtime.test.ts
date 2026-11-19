@@ -6,16 +6,13 @@ import type {
 import type { NodeGraph, PlayableNodeContext } from "../src/shared/playable-nodes.js";
 import {
   MemoryPlayableSaveStore,
-  MemoryPlayableSeenStore,
   NodeRuntime,
   type NodeRuntimeOptions,
   type PlayableMountedSurface,
   type PlayableSave,
   type PlayableSaveStore,
-  type PlayableSeenStore,
   type PlayableSurfaceHost,
 } from "../src/shared/playable-runtime.js";
-import type { PlayableSeen } from "../src/shared/playable-story-map.js";
 import { createPlayableSettingsService } from "../src/shared/playable-settings.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 
@@ -880,8 +877,7 @@ describe("Node Runtime connected Signals", () => {
 
 describe("Node Runtime Story Map", () => {
   it("remembers the Nodes entered and edges taken, and maps them", async () => {
-    const seenStore = new MemoryPlayableSeenStore();
-    const { runtime, host } = createRuntime({ seenStore });
+    const { runtime, host } = createRuntime();
     await runtime.start();
     await nodeContext(host, "menu").navigation.emit("start");
 
@@ -896,60 +892,50 @@ describe("Node Runtime Story Map", () => {
       { from: "lobby", to: "archive", seen: false },
     ]);
     await runtime.dispose();
-    expect(await seenStore.load()).toEqual({
-      version: 1,
-      nodes: { menu: "2026-09-28T00:00:00.000Z", lobby: "2026-09-28T00:00:00.000Z" },
-      edges: { "start-game": "2026-09-28T00:00:00.000Z" },
-    });
   });
 
-  it("keeps what was seen when a new game starts", async () => {
-    const seenStore = new MemoryPlayableSeenStore(seenRecord(["menu", "lobby", "archive"]));
-    const { runtime, host } = createRuntime({ seenStore });
+  it("keeps the current session's progress when a new game starts", async () => {
+    const { runtime, host } = createRuntime();
     await runtime.start();
-    await nodeContext(host, "menu").session.restart();
+    await nodeContext(host, "menu").navigation.emit("start");
+    await nodeContext(host, "lobby").navigation.emit("archive");
+    await nodeContext(host, "archive").session.restart();
 
     expect(nodeContext(host, "menu").story.map().nodes.every((node) => node.seen)).toBe(true);
   });
 
+  it("starts a fresh story map in a new runtime session", async () => {
+    const first = createRuntime();
+    await first.runtime.start();
+    await nodeContext(first.host, "menu").navigation.emit("start");
+    await first.runtime.dispose();
+
+    const next = createRuntime();
+    await next.runtime.start();
+
+    expect(
+      nodeContext(next.host, "menu").story.map().nodes.map((node) => [
+        node.id,
+        node.seen,
+      ]),
+    ).toEqual([
+      ["menu", true],
+      ["lobby", false],
+      ["archive", false],
+    ]);
+    await next.runtime.dispose();
+  });
+
   it("shows the whole map in a preview without adding to what was seen", async () => {
-    const saved: PlayableSeen[] = [];
-    const seenStore: PlayableSeenStore = {
-      load: async () => seenRecord(["menu"]),
-      save: async (seen) => { saved.push(seen); },
-    };
-    const { runtime, host } = createRuntime({ seenStore, policy: "report", startNodeId: "lobby" });
+    const { runtime, host } = createRuntime({ policy: "report", startNodeId: "lobby" });
     await runtime.start();
     await nodeContext(host, "lobby").navigation.emit("archive");
 
     const map = nodeContext(host, "lobby").story.map();
     expect(map.nodes.every((node) => node.seen) && map.edges.every((edge) => edge.seen)).toBe(true);
     await runtime.dispose();
-    expect(saved).toEqual([]);
-  });
-
-  it("plays on when what was seen cannot be read or kept", async () => {
-    const errors: unknown[] = [];
-    const seenStore: PlayableSeenStore = {
-      load: async () => { throw new Error("storage is unavailable"); },
-      save: async () => { throw new Error("storage is full"); },
-    };
-    const { runtime, host } = createRuntime({ seenStore, onError: (error) => errors.push(error) });
-    await runtime.start();
-    await nodeContext(host, "menu").navigation.emit("start");
-    await runtime.dispose();
-
-    expect(runtime.snapshot().errors.map((error) => error.message)).toEqual([
-      "storage is unavailable",
-      "storage is full",
-    ]);
-    expect(errors).toHaveLength(2);
   });
 });
-
-function seenRecord(nodes: string[]): PlayableSeen {
-  return { version: 1, nodes: Object.fromEntries(nodes.map((id) => [id, "2026-09-27T00:00:00.000Z"])), edges: {} };
-}
 
 describe("NodeRuntime preview tooling", () => {
   it("registers a newly added button Signal in the running preview", async () => {
@@ -1054,7 +1040,6 @@ function createRuntime(
     compiled?: CompiledNodeGraph;
     host?: FakeSurfaceHost;
     saveStore?: PlayableSaveStore;
-    seenStore?: PlayableSeenStore;
     assetUrls?: Record<string, string>;
     ensureAssets?: NodeRuntimeOptions["ensureAssets"];
     onError?: (error: unknown) => void;
@@ -1078,7 +1063,6 @@ function createRuntime(
       graphSignature: "fixture-v1",
       surfaceHost: host,
       saveStore: options.saveStore ?? new MemoryPlayableSaveStore(),
-      ...(options.seenStore ? { seenStore: options.seenStore } : {}),
       assetUrls: options.assetUrls ?? {
         background: "asset://background",
         theme: "asset://theme",

@@ -6200,6 +6200,37 @@ button {
   grid-template-areas: "viewer agent-side-panel resizer agent";
 }
 
+.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+  grid-template-columns:
+    clamp(320px, var(--agent-width, 430px), 65vw)
+    1px
+    minmax(0, 1fr)
+    0;
+  grid-template-areas: "agent resizer agent-side-panel viewer";
+}
+
+.workspace-shell-chat-right.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+  grid-template-columns:
+    0
+    minmax(0, 1fr)
+    1px
+    clamp(320px, var(--agent-width, 430px), 65vw);
+  grid-template-areas: "viewer agent-side-panel resizer agent";
+}
+
+.workspace-shell-agent-collapsed.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+  grid-template-columns: 0 0 minmax(0, 1fr) 0;
+}
+
+.workspace-shell-chat-right.workspace-shell-agent-collapsed.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+  grid-template-columns: 0 minmax(0, 1fr) 0 0;
+}
+
+.workspace-shell-screenplay-maximized .workspace-story-resizer,
+.workspace-shell-screenplay-maximized > .viewer-pane {
+  display: none;
+}
+
 .workspace-agent-side-panel {
   position: relative;
   grid-area: agent-side-panel;
@@ -6279,6 +6310,15 @@ button {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+}
+
+.story-tree-panes.is-screenplay-maximized {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.story-tree-panes.is-screenplay-maximized
+  > :is(.story-tree-pane-resizer, .story-tree-outline-pane) {
+  display: none;
 }
 
 .story-tree-pane {
@@ -7823,6 +7863,18 @@ button {
   .workspace-shell-chat-right.workspace-shell-agent-collapsed.workspace-shell-has-agent-side-panel {
     grid-template-rows: 0 minmax(340px, 52dvh) minmax(320px, 48dvh);
     grid-template-areas: "agent" "agent-side-panel" "viewer";
+  }
+
+  .workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel,
+  .workspace-shell-chat-right.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(340px, 42dvh) minmax(0, 1fr) 0;
+    grid-template-areas: "agent" "agent-side-panel" "viewer";
+  }
+
+  .workspace-shell-agent-collapsed.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel,
+  .workspace-shell-chat-right.workspace-shell-agent-collapsed.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+    grid-template-rows: 0 minmax(0, 1fr) 0;
   }
 
   .workspace-shell-has-agent-side-panel:has(.workspace-agent-side-panel .is-hidden),
@@ -13682,6 +13734,24 @@ button {
   .workspace-shell-chat-right.workspace-shell-has-agent-side-panel {
     grid-template-rows: minmax(380px, 58dvh) minmax(340px, 42dvh) minmax(320px, 48dvh);
     grid-template-areas: "viewer" "agent" "agent-side-panel";
+  }
+
+  .workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+    grid-template-rows: minmax(340px, 42dvh) minmax(380px, 58dvh) 0;
+    grid-template-areas: "agent" "agent-side-panel" "viewer";
+  }
+
+  .workspace-shell-chat-right.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+    grid-template-rows: 0 minmax(340px, 42dvh) minmax(380px, 58dvh);
+    grid-template-areas: "viewer" "agent" "agent-side-panel";
+  }
+
+  .workspace-shell-agent-collapsed.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+    grid-template-rows: 0 minmax(380px, 100dvh) 0;
+  }
+
+  .workspace-shell-chat-right.workspace-shell-agent-collapsed.workspace-shell-screenplay-maximized.workspace-shell-has-agent-side-panel {
+    grid-template-rows: 0 0 minmax(380px, 100dvh);
   }
 
   .workspace-shell-has-agent-side-panel:has(.workspace-agent-side-panel .is-hidden) {

@@ -15,9 +15,7 @@ import {
 import {
   type PlayableSave,
   type PlayableSaveStore,
-  type PlayableSeenStore,
 } from "../shared/playable-runtime.js";
-import type { PlayableSeen } from "../shared/playable-story-map.js";
 import { DocumentPlayableSurfaceHost } from "../shared/playable-sandbox.js";
 import { translateSandboxTextNodes } from "./playable-sandbox-language.js";
 
@@ -317,7 +315,6 @@ async function startSession(
       surfaceHost: host,
       saveStore,
       settings: settingsStore.service,
-      seenStore: new ParentSeenStore(message.instanceId, message.seen),
       assetUrls,
       ensureAssets,
       ...message.preview,
@@ -492,25 +489,6 @@ class ParentSaveStore implements PlayableSaveStore {
         new Error("Exported Player closed before the save completed."),
       );
     this.#pending.clear();
-  }
-}
-
-class ParentSeenStore implements PlayableSeenStore {
-  constructor(
-    readonly instanceId: string,
-    readonly initialSeen: unknown,
-  ) {}
-
-  async load(): Promise<unknown> {
-    return this.initialSeen;
-  }
-
-  async save(seen: PlayableSeen): Promise<void> {
-    post({
-      kind: "putenggame:playable:seen",
-      instanceId: this.instanceId,
-      seen,
-    });
   }
 }
 

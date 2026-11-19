@@ -67,18 +67,6 @@ describe("Node Graph contract", () => {
     expect(validateNodeGraph(graph)).toEqual({ ok: true, issues: [] });
   });
 
-  it("accepts one game-wide settings button with an image Asset", () => {
-    const graph = createNodeGraphFixture();
-    graph.settingsButton = {
-      x: 0.04,
-      y: 0.08,
-      size: 84,
-      iconAssetId: "background",
-    };
-
-    expect(validateNodeGraph(graph)).toEqual({ ok: true, issues: [] });
-  });
-
   it("accepts one game-wide font family", () => {
     const graph = createNodeGraphFixture();
     graph.globalFontFamily = "Example UI";
@@ -86,113 +74,58 @@ describe("Node Graph contract", () => {
     expect(validateNodeGraph(graph)).toEqual({ ok: true, issues: [] });
   });
 
-  it("rejects a settings button size outside the shared function-button range", () => {
+  it("removes retired player controls from older graphs without dropping Scene assets", () => {
     const graph = createNodeGraphFixture();
-    graph.settingsButton = { x: 0.04, y: 0.08, size: 200 };
-
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "schema",
-        path: "/settingsButton/size",
-      }),
-    );
-  });
-
-  it("rejects a settings button icon that is missing or not an image", () => {
-    const graph = createNodeGraphFixture();
-    graph.settingsButton = { x: 0.04, y: 0.08, iconAssetId: "theme" };
-
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "invalid-settings-button-asset",
-        path: "/settingsButton/iconAssetId",
-      }),
-    );
-    graph.settingsButton.iconAssetId = "missing";
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "invalid-settings-button-asset",
-        path: "/settingsButton/iconAssetId",
-      }),
-    );
-  });
-
-  it("rejects settings button coordinates outside the viewport", () => {
-    const graph = createNodeGraphFixture();
-    graph.settingsButton = { x: 1.1, y: 0.08 };
-
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "schema",
-        path: "/settingsButton/x",
-      }),
-    );
-  });
-
-  it("accepts a return button with an image Asset", () => {
-    const graph = createNodeGraphFixture();
-    graph.returnButton = {
-      x: 0.96,
-      y: 0.05,
-      size: 48,
-      iconAssetId: "background",
+    graph.globalFontFamily = "Example UI";
+    graph.nodes[0]!.assets.push("shared-icon");
+    const legacyGraph = {
+      ...graph,
+      buttonSoundAssetId: "old-click",
+      settingsButton: { x: 0.8, y: 0.1, iconAssetId: "old-settings-icon" },
+      returnButton: {
+        x: 0.2,
+        y: 0.1,
+        size: 42,
+        iconAssetId: "shared-icon",
+      },
+      assets: {
+        ...graph.assets,
+        "old-click": {
+          type: "audio" as const,
+          source: { kind: "library" as const, assetId: "library-click" },
+        },
+        "old-settings-icon": {
+          type: "image" as const,
+          source: { kind: "library" as const, assetId: "settings-icon" },
+        },
+        "shared-icon": {
+          type: "image" as const,
+          source: { kind: "library" as const, assetId: "shared-icon" },
+        },
+      },
     };
-
-    expect(validateNodeGraph(graph)).toEqual({ ok: true, issues: [] });
-  });
-
-  it("rejects a return button icon that is missing or not an image", () => {
-    const graph = createNodeGraphFixture();
-    graph.returnButton = {
-      x: 0.96,
-      y: 0.05,
-      size: 42,
-      iconAssetId: "theme",
-    };
-
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "invalid-return-button-asset",
-        path: "/returnButton/iconAssetId",
-      }),
-    );
-    graph.returnButton.iconAssetId = "missing";
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "invalid-return-button-asset",
-        path: "/returnButton/iconAssetId",
-      }),
-    );
-  });
-
-  it("removes the retired game-wide sound setting from older graph files", () => {
-    const graph = createNodeGraphFixture();
-    const legacyGraph = { ...graph, buttonSoundAssetId: "old-click" };
     const normalized = removeRetiredPlayableGraphSettings(legacyGraph);
 
     expect(normalized).not.toHaveProperty("buttonSoundAssetId");
+    expect(normalized).not.toHaveProperty("settingsButton");
+    expect(normalized).not.toHaveProperty("returnButton");
+    expect(normalized).toMatchObject({ globalFontFamily: "Example UI" });
+    expect(normalized).toMatchObject({
+      assets: {
+        "shared-icon": {
+          type: "image",
+          source: { kind: "library", assetId: "shared-icon" },
+        },
+      },
+    });
+    expect((normalized as typeof legacyGraph).assets).not.toHaveProperty(
+      "old-click",
+    );
+    expect((normalized as typeof legacyGraph).assets).not.toHaveProperty(
+      "old-settings-icon",
+    );
     expect(validateNodeGraph(legacyGraph)).toEqual({ ok: true, issues: [] });
   });
-
-  it("rejects a return button outside the viewport or outside its size range", () => {
-    const graph = createNodeGraphFixture();
-    graph.returnButton = { x: 1.1, y: 0.05, size: 42 };
-
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "schema",
-        path: "/returnButton/x",
-      }),
-    );
-    graph.returnButton = { x: 0.96, y: 0.05, size: 200 };
-    expect(validateNodeGraph(graph).issues).toContainEqual(
-      expect.objectContaining({
-        code: "schema",
-        path: "/returnButton/size",
-      }),
-    );
-  });
-
   it("rejects descriptions of Variables with no starting value", () => {
     const graph = createNodeGraphFixture();
     graph.initialState = {};

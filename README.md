@@ -37,6 +37,11 @@ bun run test:node-runtime
 
 See the [developer manual](开发者使用手册.md) and [contribution guide](CONTRIBUTING.md) for setup details and project structure.
 
+## Manuals
+
+- [User manual](使用者使用手册.md): product areas and the interactive-story workflow.
+- [Developer manual](开发者使用手册.md): local setup, architecture, verification, and sharing boundaries.
+
 ## Source and license
 
 This browser edition is based on [WhiteTowerAI/ohmygame](https://github.com/WhiteTowerAI/ohmygame). The source is distributed under [Apache-2.0](LICENSE); retain the license and applicable attribution notices when redistributing it.

@@ -3,7 +3,6 @@ import type { NodeGraph, PlayableEdge, PlayableNode } from "../src/shared/playab
 import {
   isPlayableStoryEnding,
   layoutPlayableStory,
-  parsePlayableSeen,
   playableStoryMap,
   withPlayableStoryOption,
 } from "../src/shared/playable-story-map.js";
@@ -100,9 +99,8 @@ describe("playableStoryMap", () => {
       edges("a.left>b", "a.right>c"),
     );
     const map = playableStoryMap(layoutPlayableStory(story), {
-      version: 1,
-      nodes: { a: "2026-10-06T00:00:00.000Z", b: "2026-10-06T00:01:00.000Z" },
-      edges: { "a-left": "2026-10-06T00:01:00.000Z", "a-right": "2026-10-06T00:02:00.000Z" },
+      nodes: { a: true, b: true },
+      edges: { "a-left": true, "a-right": true },
     });
 
     expect(map.nodes.map((entry) => [entry.id, entry.seen])).toEqual([["a", true], ["b", true], ["c", false]]);
@@ -131,9 +129,4 @@ describe("story options", () => {
     expect(withPlayableStoryOption({ ...scene, story: { hidden: true, label: "Night" } }, "hidden", false).story).toEqual({ label: "Night" });
   });
 
-  it("starts an unreadable seen record over", () => {
-    expect(parsePlayableSeen({ version: 1, nodes: { a: 1 }, edges: {} })).toEqual({ version: 1, nodes: {}, edges: {} });
-    expect(parsePlayableSeen("nope")).toEqual({ version: 1, nodes: {}, edges: {} });
-    expect(parsePlayableSeen({ version: 1, nodes: { a: "t" }, edges: {} }).nodes).toEqual({ a: "t" });
-  });
 });

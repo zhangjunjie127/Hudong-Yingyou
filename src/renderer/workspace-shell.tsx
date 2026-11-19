@@ -13,10 +13,11 @@ const STORY_WIDTH_STORAGE_KEY = "ohmygame-story-panel-width";
 const MIN_STORY_WIDTH = 420;
 
 /** Shared chrome and layout for game and plugin workspaces. */
-export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = false, onHome, onExpandAgent, homeLabel = t("sidebar.home"), homeIcon = House, className = "", agent, children, agentSidePanel, agentSidePanelVisible = true }: {
+export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = false, screenplayMaximized = false, onHome, onExpandAgent, homeLabel = t("sidebar.home"), homeIcon = House, className = "", agent, children, agentSidePanel, agentSidePanelVisible = true }: {
   chatLayout: ChatLayout;
   agentCollapsed: boolean;
   viewerCollapsed?: boolean;
+  screenplayMaximized?: boolean;
   onHome: () => void;
   onExpandAgent: () => void;
   homeLabel?: string;
@@ -106,7 +107,7 @@ export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = f
     saveWidth(widthRef.current);
   }
 
-  return <main ref={shell} className={`workspace-shell workspace-shell-chat-${chatLayout}${agentSidePanel !== undefined ? " workspace-shell-has-agent-side-panel" : ""}${agentCollapsed ? " workspace-shell-agent-collapsed" : ""}${viewerCollapsed ? " workspace-shell-viewer-collapsed" : ""}${resizingAgent ? " workspace-shell-resizing" : ""} ${className}`}
+  return <main ref={shell} className={`workspace-shell workspace-shell-chat-${chatLayout}${agentSidePanel !== undefined ? " workspace-shell-has-agent-side-panel" : ""}${agentCollapsed ? " workspace-shell-agent-collapsed" : ""}${viewerCollapsed ? " workspace-shell-viewer-collapsed" : ""}${screenplayMaximized ? " workspace-shell-screenplay-maximized" : ""}${resizingAgent ? " workspace-shell-resizing" : ""} ${className}`}
     style={{ "--agent-width": `${agentWidth}px`, "--story-panel-width": `${sidePanelWidth}px` } as CSSProperties}>
     {resizingAgent ? <div className="workspace-resize-shield" /> : null}
     {chatLayout === "left" ? <div className="workspace-navigation-actions" role="toolbar" aria-label={t("workspace.navigation")}>
@@ -132,7 +133,7 @@ export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = f
       <StoryTreePaneMinimumWidthContext.Provider value={setStoryMinimumWidth}>
         {agentSidePanel}
       </StoryTreePaneMinimumWidthContext.Provider>
-      {sidePanelVisible && !viewerCollapsed ? <PanelResizeHandle
+      {sidePanelVisible && !viewerCollapsed && !screenplayMaximized ? <PanelResizeHandle
         className="workspace-story-resizer"
         label={t("workspace.resizeStoryPanel")}
         value={sidePanelWidth}

@@ -133,28 +133,6 @@ export const PLAYABLE_GRAPH_SCHEMA = {
         },
       },
     },
-    settingsButton: {
-      type: "object",
-      additionalProperties: false,
-      required: ["x", "y"],
-      properties: {
-        x: { type: "number", minimum: 0, maximum: 1 },
-        y: { type: "number", minimum: 0, maximum: 1 },
-        size: { type: "number", minimum: 24, maximum: 128 },
-        iconAssetId: { $ref: "#/$defs/identifier" },
-      },
-    },
-    returnButton: {
-      type: "object",
-      additionalProperties: false,
-      required: ["x", "y", "size"],
-      properties: {
-        x: { type: "number", minimum: 0, maximum: 1 },
-        y: { type: "number", minimum: 0, maximum: 1 },
-        size: { type: "number", minimum: 24, maximum: 128 },
-        iconAssetId: { $ref: "#/$defs/identifier" },
-      },
-    },
     globalFontFamily: { type: "string", minLength: 1, maxLength: 120 },
     nodes: {
       type: "array",

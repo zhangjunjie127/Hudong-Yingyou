@@ -30,7 +30,6 @@ import {
 import {
   emptyPlayableSeen,
   layoutPlayableStory,
-  parsePlayableSeen,
   playableStoryMap,
   type PlayableSeen,
   type PlayableStoryLayout,
@@ -64,12 +63,6 @@ export interface PlayableSaveStore {
   save(save: PlayableSave): Promise<void>;
 }
 
-/** Where the Runtime keeps what the player has seen; apart from the save slot. */
-export interface PlayableSeenStore {
-  load(): Promise<unknown | undefined>;
-  save(seen: PlayableSeen): Promise<void>;
-}
-
 export interface PlayableMountedSurface {
   cleanup?: PlayableCleanup;
   destroy(): void | Promise<void>;
@@ -96,8 +89,6 @@ export interface NodeRuntimeOptions {
   graphSignature: string;
   surfaceHost: PlayableSurfaceHost;
   saveStore: PlayableSaveStore;
-  /** Defaults to memory, so nothing seen outlasts the session. */
-  seenStore?: PlayableSeenStore;
   assetUrls: Readonly<Record<string, string>>;
   /** Loads the destination Node's Assets before its surface mounts. */
   ensureAssets?: (assetIds: readonly string[]) => Promise<void>;
@@ -221,7 +212,6 @@ export class NodeRuntime {
   readonly #graphSignature: string;
   readonly #surfaceHost: PlayableSurfaceHost;
   readonly #saveStore: PlayableSaveStore;
-  readonly #seenStore: PlayableSeenStore;
   readonly #settings: PlayableSettingsService;
   readonly #transcriptionProvider?: PlayableTranscriptionProvider;
   readonly #ensureAssets?: NodeRuntimeOptions["ensureAssets"];
@@ -256,8 +246,6 @@ export class NodeRuntime {
   #disposePromise?: Promise<void>;
   #saveQueue: Promise<void> = Promise.resolve();
   #seen: PlayableSeen = emptyPlayableSeen();
-  #seenQueue: Promise<void> = Promise.resolve();
-  #seenSaveFailed = false;
   #storyLayout?: PlayableStoryLayout;
 
   constructor(options: NodeRuntimeOptions) {
@@ -266,7 +254,6 @@ export class NodeRuntime {
     this.#graphSignature = options.graphSignature;
     this.#surfaceHost = options.surfaceHost;
     this.#saveStore = options.saveStore;
-    this.#seenStore = options.seenStore ?? new MemoryPlayableSeenStore();
     this.#settings = options.settings ?? createPlayableSettingsService();
     this.#transcriptionProvider = options.transcriptionProvider;
     this.#ensureAssets = options.ensureAssets;
@@ -323,8 +310,6 @@ export class NodeRuntime {
       const stored = await this.#saveStore.load();
       this.#cachedSave = this.#parseSave(stored);
       this.#incompatibleSave = stored !== undefined && stored !== null && !this.#cachedSave;
-      // What the player has seen only feeds the Story Map; losing it never stops the game.
-      this.#seen = parsePlayableSeen(await this.#seenStore.load().catch((cause: unknown) => this.#reportError(cause)));
       this.#assertNotDisposed();
       this.#started = true;
       this.#activeNode = await this.#mountNode(this.#navigation.currentNodeId);
@@ -485,7 +470,6 @@ export class NodeRuntime {
     } catch {
       // The state or navigation caller receives the storage error.
     }
-    await this.#seenQueue;
     await this.#disposeActiveSurface(this.#activeNode);
     this.#activeNode = undefined;
     this.#stateListeners.clear();
@@ -806,7 +790,7 @@ export class NodeRuntime {
         map: this.#guard(token, () => {
           this.#assertSurfaceActive(token);
           this.#storyLayout ??= layoutPlayableStory(this.#graph);
-          // A preview shows the author the whole map, not one player's progress.
+          // A preview shows the whole map; play tracks progress for this session only.
           return playableStoryMap(this.#storyLayout, this.#policy === "report" ? "all" : this.#seen);
         }),
       },
@@ -1049,23 +1033,10 @@ export class NodeRuntime {
     await this.#saveQueue;
   }
 
-  /**
-   * Records the first time the player enters a Node or takes an edge. Only
-   * play counts: the `report` policy previews a Node without the player.
-   * A failed write does not stop the game; the first one is reported, and
-   * later writes still try.
-   */
+  /** Tracks the current session's path; previews show the full map instead. */
   #see(kind: "nodes" | "edges", id: string): void {
     if (this.#policy === "report" || Object.hasOwn(this.#seen[kind], id)) return;
-    this.#seen = { ...this.#seen, [kind]: { ...this.#seen[kind], [id]: this.#now().toISOString() } };
-    const seen = this.#seen;
-    this.#seenQueue = this.#seenQueue
-      .then(() => this.#seenStore.save(seen))
-      .catch((cause: unknown) => {
-        if (this.#seenSaveFailed) return;
-        this.#seenSaveFailed = true;
-        this.#reportError(cause);
-      });
+    this.#seen = { ...this.#seen, [kind]: { ...this.#seen[kind], [id]: true } };
   }
 
   #parseSave(value: unknown): PlayableSave | undefined {
@@ -1215,22 +1186,6 @@ export class MemoryPlayableSaveStore implements PlayableSaveStore {
 
   async save(save: PlayableSave): Promise<void> {
     this.#value = structuredClone(save);
-  }
-}
-
-export class MemoryPlayableSeenStore implements PlayableSeenStore {
-  #value: PlayableSeen | undefined;
-
-  constructor(initial?: PlayableSeen) {
-    this.#value = initial ? structuredClone(initial) : undefined;
-  }
-
-  async load(): Promise<unknown | undefined> {
-    return this.#value ? structuredClone(this.#value) : undefined;
-  }
-
-  async save(seen: PlayableSeen): Promise<void> {
-    this.#value = structuredClone(seen);
   }
 }
 

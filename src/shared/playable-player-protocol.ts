@@ -2,7 +2,6 @@ import type { CompiledNodeGraph } from "./playable-compiled.js";
 import type { JsonObject, NodeGraph } from "./playable-nodes.js";
 import type { PlayableTransform, PlayableTranslate } from "./playable-move.js";
 import type { PlayablePickResult } from "./playable-picker.js";
-import type { PlayableSeen } from "./playable-story-map.js";
 import {
   isPlayableGameSettings,
   type PlayableGameSettings,
@@ -307,8 +306,6 @@ export type PlayableHostMessage =
       assets: Record<string, PlayableRuntimeAsset>;
       save?: unknown;
       settings?: unknown;
-      /** What the player has seen in earlier sessions, for the Story Map. */
-      seen?: unknown;
       /** Enables the player-owned pause menu in Playtest and exported games. */
       pauseMenuEnabled?: boolean;
       preview?: PlayablePreviewOptions;
@@ -447,12 +444,6 @@ export type PlayableFrameMessage =
       kind: "putenggame:playable:settings-change";
       instanceId: string;
       settings: PlayableGameSettings;
-    }
-  | {
-      /** Keep this record; there is no reply, since losing it never stops the game. */
-      kind: "putenggame:playable:seen";
-      instanceId: string;
-      seen: PlayableSeen;
     }
   | {
       kind: "putenggame:playable:snapshot";
@@ -1033,7 +1024,6 @@ export function isPlayableFrameMessage(
     );
   if (value.kind === "putenggame:playable:settings-change")
     return isPlayableGameSettings(value.settings);
-  if (value.kind === "putenggame:playable:seen") return isRecord(value.seen);
   if (value.kind === "putenggame:playable:pause-menu-toggle") return true;
   if (value.kind === "putenggame:playable:snapshot")
     return isRecord(value.snapshot);

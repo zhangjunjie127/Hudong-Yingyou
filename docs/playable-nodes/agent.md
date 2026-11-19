@@ -132,11 +132,11 @@ only where they override the style.
 
 **Show the story map.** Create a node from the `story-map` Preset and
 connect to it with a `push` edge from where the player opens it, such as a
-Main menu's `story-map` Exit, a pause button, or an ending. Check that menus
+Main menu's `story-map` Exit, a pause menu, or an ending. Check that menus
 and other screens
 outside the story are `story.hidden`, and that the endings are right. Change
 how the map looks in that node's code; `context.story.map()` already gives
-the layout and what the player has seen.
+the layout and what the player has reached in this Runtime session.
 
 ## Tools
 

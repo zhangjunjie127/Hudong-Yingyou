@@ -10,7 +10,7 @@ The Runtime owns everything that must survive a node:
 - navigation and the back stack;
 - asset resolution;
 - the save slot;
-- what the player has seen, for the Story Map;
+- current-session Story Map progress;
 - node lifecycle;
 - the sandbox that hosts node code.
 
@@ -216,34 +216,17 @@ interface NodeContext extends RuntimeContext {
 }
 ```
 
-`PlayableGameSettings` contains video, music and UI sound levels; brightness; display
-mode and resolution; subtitle visibility, size and timed cues; message hints;
-and language. Setting changes apply to the current session immediately.
+`PlayableGameSettings` contains video, music and UI sound levels; brightness;
+display mode and resolution; subtitle visibility, size and timed cues; message
+hints; and language. Setting changes apply to the current session immediately.
 `save()` persists them in a host-owned slot separate from the story save and
 Project State. `reset()` changes the draft to defaults, and `discard()` restores
 the last saved settings. The sandbox does not use its own `localStorage`.
 
-The player owns one Game settings button for the whole graph, outside individual
-Scene content. It remains available while navigating between Scenes, and its
-optional image and normalized viewport position are stored on the graph as
-`settingsButton`. Authors can choose the image from the Library and drag the
-button in the Workbench preview. When neither button has a saved position, they
-appear side by side in the upper-right corner, with Return on the left and
-Settings on the right, separated by 12 reference-resolution pixels. Saved
-normalized positions take precedence. The settings and Return buttons each
-have an independent size, edited with the same proportional scale control; old
-graphs without a saved size use the 42-pixel default. Resizing preserves each
-button's saved center position, and these edits do not restart the running Node.
-
-An optional `buttonSoundAssetId` on the graph selects one audio Asset for all
-Scene buttons and player-owned controls. The player applies the saved UI sound
-enabled state and volume to it; the graph-level reference keeps the sound
-available across Scenes and in exported games.
-
-The Return button is also stored once on the graph and shared by every Scene.
-The game menu opens from it or with Escape. The button stays hidden on the
-Entry Scene and appears after the player enters another Scene; the Workbench
-keeps it visible in Select mode so it can still be edited there.
+Scene content has no built-in Settings or Return buttons. Playtest and exported
+games can expose a player-owned pause menu; its Settings entry opens the
+player-owned settings overlay, and Escape also opens the menu. Player settings
+remain separate from Scene content and the story save.
 
 The Runtime applies brightness, subtitle cues, subtitle size, and backdrop
 video volume in each Scene. Audio elements can opt into the shared music or UI
@@ -428,12 +411,11 @@ One save slot:
 
 ## Story Map
 
-Besides the save slot, the Runtime keeps what the player has **seen**: when
-each node was first entered and each edge first taken. It lasts across new
-games, `reset()`, `restart()`, and graph edits, since it is kept by ID, apart
-from the save; IDs no longer in the graph are ignored. Only play adds to it,
-not the `report` preview policy. Losing it never stops the game: a record
-that cannot be read starts over, and a failed write is reported once.
+The Runtime tracks which nodes and edges the player has **seen** during the
+current Runtime session. It is not stored with the game save or in browser
+storage, and a new Runtime session starts with fresh progress. Only play adds
+to it; the `report` preview policy shows the entire map without recording a
+path.
 
 `context.story.map()` returns the story laid out for a player to see, with
 what they have seen:
@@ -480,9 +462,8 @@ The Runtime accepts a navigation policy:
 - `report` (Workbench preview): a Signal is validated and reported to the host
   with the edge it would follow, and the node stays mounted. `back()`,
   `restart()`, and `continue()` are reported the same way. Report kinds are
-  `signal`, `back`, `restart`, and `continue`. Nothing it previews adds to
-  what the player has seen, and `story.map()` shows every node and edge as
-  seen, so the author previews the whole map.
+  `signal`, `back`, `restart`, and `continue`. `story.map()` shows every node
+  and edge as seen, so the author previews the whole map.
 
 The Workbench preview may also start with a **preview state**: `initialState`
 with author-chosen overrides, validated against the declared keys.

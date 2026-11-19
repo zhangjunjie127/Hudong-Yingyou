@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { History, InfoCircle, RotateCcw, Sparkles, X } from "./icons.js";
+import { InfoCircle, RotateCcw, Sparkles, X } from "./icons.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import type { PlayableDebugRecord } from "../shared/playable-debug.js";
 import { playableNodeById } from "../shared/playable-graph.js";
@@ -12,9 +12,6 @@ const RECENT_LIMIT = 8;
 
 /** Where Playtest keeps the project's saved game. */
 export const playtestSaveKey = (projectId: string) => `putenggame:playable:project:${projectId}`;
-
-/** What the author has seen while playtesting, which the Story Map shows. */
-export const playtestSeenKey = (projectId: string) => `${playtestSaveKey(projectId)}:seen`;
 
 const startKey = (projectId: string) => `putenggame:playtest:start:${projectId}`;
 
@@ -86,15 +83,13 @@ export function usePlaytestAskRequests(projectId: string | undefined, onAsk: (te
 /**
  * What the Playtest window shows over the game: nothing while it works. When
  * something breaks, a short note offers to hand the problem to the AI, with
- * what the player was doing. Replay, and forgetting which Scenes were seen,
- * appear on hover in the corner.
+ * what the player was doing. Replay appears on hover in the corner.
  */
-export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onForgetSeen, onAskAgent }: {
+export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onAskAgent }: {
   graph: NodeGraph;
   record?: PlayableDebugRecord;
   diagnostics: readonly string[];
   onRestart: () => void;
-  onForgetSeen: () => void;
   onAskAgent?: (text: string) => void;
 }) {
   const errors = [...(record?.errors ?? []).map((error) => error.message), ...diagnostics];
@@ -105,7 +100,6 @@ export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onForge
 
   return <>
     <div className="playable-playtest-corner">
-      <button type="button" title={translateText("Forget which Scenes were seen, so the Story map starts over")} aria-label={translateText("Forget seen Scenes")} onClick={onForgetSeen}><History size={13} /></button>
       <button type="button" title={translateText("Replay from the start with a new game")} aria-label={translateText("Replay")} onClick={onRestart}><RotateCcw size={13} /></button>
     </div>
     {shown ? <aside className="playable-playtest-problem" role="alert">

@@ -2160,7 +2160,6 @@ export function PlayableNodeWorkbench({
           saveKey={`putenggame:playable:preview:${projectId}`}
           storage={storage}
           preview={preview}
-          showGameSettings={false}
           showPauseMenu={tool === "play"}
           showPauseMenuButton={false}
           pauseMenuItems={NODE_PREVIEW_PAUSE_MENU_ITEMS}

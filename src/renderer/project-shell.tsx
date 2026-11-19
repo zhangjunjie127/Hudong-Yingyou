@@ -136,6 +136,7 @@ export function ProjectShell({
   );
   const [designOpen, setDesignOpen] = useState(view === "design");
   const [storyTreeVisible, setStoryTreeVisible] = useState(false);
+  const [screenplayMaximized, setScreenplayMaximized] = useState(false);
   const [storyTreeCanvasStatus, setStoryTreeCanvasStatus] = useState<{
     projectId: string;
     status: PlayableStoryTreeCanvasStatus;
@@ -832,12 +833,19 @@ export function ProjectShell({
 
   return (
     <WorkspaceShell chatLayout={chatLayout} agentCollapsed={agentIsCollapsed} viewerCollapsed={viewerCollapsed}
+      screenplayMaximized={
+        project?.type === "interactive-story" &&
+        storyTreeVisible &&
+        screenplayMaximized
+      }
       agentSidePanelVisible={storyTreeVisible}
       onHome={requestHome} homeLabel={homeLabel} homeIcon={ArrowLeft} onExpandAgent={() => setAgentCollapsed(false)}
       agentSidePanel={project?.type === "interactive-story"
         ? <PlayableStoryTreePanel
             projectId={project.id}
             visible={storyTreeVisible}
+            screenplayMaximized={screenplayMaximized}
+            onScreenplayMaximizedChange={setScreenplayMaximized}
             refreshRevision={workspaceRevision}
             creationId={storyCreationId}
             model={effectiveModel && !isAgentRuntimeId(effectiveModel.provider)
@@ -1083,7 +1091,10 @@ export function ProjectShell({
         onHome={requestHome}
         onToggleChat={() => setAgentCollapsed((collapsed) => !collapsed)}
         onChatContextChange={setPlayableChat}
-        onStoryTreeVisibilityChange={setStoryTreeVisible}
+        onStoryTreeVisibilityChange={(visible) => {
+          setStoryTreeVisible(visible);
+          if (!visible) setScreenplayMaximized(false);
+        }}
         onAskAgent={requestPrompt}
         onSendToAgent={sendEditorRequest}
       />}

@@ -27,8 +27,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const supabase = createSupabaseClient();
+// A production build can serve the app for a small team too, where the daemon
+// still runs in development mode and has no product auth configured.
+const localDebugBuild = import.meta.env.DEV || import.meta.env.VITE_LOCAL_DEBUG === "1";
 export const localDebug = isLocalDebugEnabled(
-  import.meta.env.DEV && typeof window !== "undefined" &&
+  localDebugBuild && typeof window !== "undefined" &&
     isLocalDebugHost(window.location.hostname, import.meta.env.VITE_LOCAL_DEBUG_HOSTS),
   import.meta.env.VITE_SUPABASE_URL,
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,

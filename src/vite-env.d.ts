@@ -6,4 +6,6 @@ declare const __APP_CHANGELOG__: readonly import("./shared/changelog.js").Change
 interface ImportMetaEnv {
   /** Comma-separated extra hostnames allowed to use local debug sign-in (LAN development). */
   readonly VITE_LOCAL_DEBUG_HOSTS?: string;
+  /** Keeps local debug sign-in enabled in a production build. */
+  readonly VITE_LOCAL_DEBUG?: string;
 }

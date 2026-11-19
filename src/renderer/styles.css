@@ -11305,10 +11305,17 @@ button {
   margin-left: auto;
 }
 
+/* Keep the leading chips together; the model selector gives up space instead,
+   otherwise the chips overflow into it. */
+.prompt-box-leading {
+  flex: 0 0 auto;
+}
+
 .composer-novel-guide {
   display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
+  /* Label chips keep their text: shrinking them let the text spill over the
+     neighbouring chip. The model selector gives up the space instead. */
+  flex: 0 0 auto;
   min-height: 28px;
   align-items: center;
   gap: 5px;
@@ -11343,6 +11350,13 @@ button {
 .brief-guide-entry {
   flex: 0 0 auto;
   padding: 0 6px;
+}
+
+/* The composer row is narrow: keep the two label chips from colliding. */
+@media (max-width: 900px) {
+  .composer-novel-guide span {
+    display: none;
+  }
 }
 
 .composer-novel-guide:disabled {

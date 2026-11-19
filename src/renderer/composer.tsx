@@ -489,7 +489,6 @@ export function Composer({
               onClick={() => setBriefGuideOpen(true)}
             >
               <Sparkles size={14} aria-hidden="true" />
-              <span>{t("briefGuide.entryShort")}</span>
             </button>
             {planning ? (
               <PlanModeIndicator disabled={running || stopping} onExit={() => { void togglePlanning(); }} />

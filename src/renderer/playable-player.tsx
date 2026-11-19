@@ -1665,7 +1665,10 @@ export function NodePlayer({
             className="playable-player-frame"
             src={frameUrl}
             sandbox={PLAYABLE_IFRAME_SANDBOX}
-            allow="fullscreen"
+            // `autoplay` lets the inline controls start a muted Scene video:
+            // without it the frame has no user activation of its own and the
+            // browser pauses whatever the parent asks it to play.
+            allow="fullscreen; autoplay"
             allowFullScreen
             title={title}
             onLoad={() => {

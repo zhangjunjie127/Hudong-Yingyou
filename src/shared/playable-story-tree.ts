@@ -141,11 +141,119 @@ export interface PlayableStoryTreeLink {
   };
 }
 
+export interface PlayableStoryTreeWorldProfile {
+  timeAndPlace: string;
+  socialOrder: string;
+  rules: string[];
+  stakes: string[];
+}
+
+export interface PlayableStoryTreeNarrativeProfile {
+  perspective: string;
+  timeStructure: string;
+  informationRelease: string;
+  rhythmTone: string;
+}
+
+export interface PlayableStoryTreeCoreElements {
+  characters: string[];
+  scenes: string[];
+  props: string[];
+  characterLooks: Array<{ characterName: string; outfit: string }>;
+}
+
+export interface PlayableStoryTreeCoreElementOccurrences {
+  characters: Array<{ name: string; appearances: number }>;
+  scenes: Array<{ name: string; appearances: number }>;
+  props: Array<{ name: string; appearances: number }>;
+  characterLooks: Array<{ characterName: string; outfit: string }>;
+}
+
+export interface PlayableStoryTreeRemovedCoreElements {
+  characters: string[];
+  scenes: string[];
+  props: string[];
+  characterLooks: Array<{ characterName: string; outfit: string }>;
+}
+
+export interface PlayableStoryTreeOverview {
+  sourceFingerprint: string;
+  wholeStorySummaryVersion?: number;
+  goalSummaryVersion?: number;
+  world: string;
+  worldSummary?: string;
+  worldProfile?: PlayableStoryTreeWorldProfile;
+  outline: string;
+  plotSummary?: string;
+  characters: Array<{ name: string; role: string; description: string }>;
+  characterGroups?: Array<{
+    name: string;
+    category: "protagonist" | "supporting" | "extra" | "unknown";
+  }>;
+  props: string[];
+  scenes?: string[];
+  sceneGroups?: Array<{ name: string; location: string }>;
+  coreElements?: PlayableStoryTreeCoreElements;
+  coreElementOccurrences?: PlayableStoryTreeCoreElementOccurrences;
+  conflicts?: string[];
+  conflictSummary?: string[];
+  clueSummary?: string[];
+  narrativeRuleSummary?: string[];
+  endingSummary?: string[];
+  clues?: string[];
+  narrativeRules?: string[];
+  endings?: string[];
+  genres?: string[];
+  narrativeStyle?: string;
+  narrativeSummary?: string;
+  narrativeProfile?: PlayableStoryTreeNarrativeProfile;
+  interactionExperience?: string[];
+  coreGoal?: string;
+  sideGoals?: string[];
+  evidence?: Array<{
+    sectionId: string;
+    label: string;
+    claim: string;
+    quote: string;
+    matched: boolean;
+  }>;
+  characterReview?: {
+    totalPairs: number;
+    comparisons: Array<{
+      name: string;
+      leftSectionId: string;
+      rightSectionId: string;
+      leftLabel: string;
+      rightLabel: string;
+      status: "possible" | "inconclusive" | "no-obvious-conflict";
+      reason: string;
+    }>;
+  };
+}
+
+export interface PlayableStoryTreeOverviewDraft {
+  sourceFingerprint: string;
+  model?: { provider: string; id: string };
+  status: "running" | "failed";
+  error?: string;
+  failedChunkLabel?: string;
+  parts: Array<{
+    id: string;
+    label: string;
+    overview: PlayableStoryTreeOverview;
+    evidence: NonNullable<PlayableStoryTreeOverview["evidence"]>;
+  }>;
+}
+
 export interface PlayableStoryTree {
   version: 1;
+  overview?: PlayableStoryTreeOverview;
+  overviewDraft?: PlayableStoryTreeOverviewDraft;
+  removedCoreElements?: PlayableStoryTreeRemovedCoreElements;
   source?: {
     fileName: string;
     fingerprint: string;
+    screenplayText?: string;
   };
   chapters: PlayableStoryTreeChapter[];
   links: PlayableStoryTreeLink[];
@@ -185,6 +293,7 @@ const MAX_SECTIONS = 500;
 const MAX_LINKS = 2_000;
 const MAX_SCRIPT_TEXT = 1_000_000;
 const MAX_SCENE_TITLE_LENGTH = 120;
+export const PLAYABLE_STORY_MAX_SECTIONS = MAX_SECTIONS;
 
 export function playableStoryTreeSections(
   tree: PlayableStoryTree,
@@ -506,18 +615,175 @@ export function finalizePlayableStoryTreeRemovals(
   };
 }
 
+function isPlayableStoryTreeOverview(value: unknown): value is PlayableStoryTreeOverview {
+  if (!isRecord(value) ||
+    !validText(value.sourceFingerprint, 128) ||
+    !validText(value.world, 500_000) ||
+    !validText(value.outline, 500_000) ||
+    !Array.isArray(value.characters) ||
+    value.characters.length > 10_000 ||
+    !value.characters.every((item) =>
+      isRecord(item) &&
+      validText(item.name, 120) &&
+      validText(item.role, 240) &&
+      validText(item.description, 4_000)) ||
+    !Array.isArray(value.props) ||
+    !isOptionalStringList(value.props, 10_000, 240)) return false;
+
+  for (const key of ["wholeStorySummaryVersion", "goalSummaryVersion"] as const) {
+    const version = value[key];
+    if (version !== undefined &&
+      (!Number.isInteger(version) || (version as number) < 1 || (version as number) > 1_000)) return false;
+  }
+  for (const key of [
+    "worldSummary", "plotSummary", "narrativeStyle", "narrativeSummary", "coreGoal",
+  ] as const) {
+    if (value[key] !== undefined && !validText(value[key], 500_000)) return false;
+  }
+  for (const key of [
+    "scenes", "conflicts", "conflictSummary", "clueSummary", "narrativeRuleSummary",
+    "endingSummary", "clues", "narrativeRules", "endings", "genres",
+    "interactionExperience", "sideGoals",
+  ] as const) {
+    if (value[key] !== undefined &&
+      !isOptionalStringList(value[key], 10_000, 4_000)) return false;
+  }
+  if (value.worldProfile !== undefined &&
+    (!isRecord(value.worldProfile) ||
+      !validText(value.worldProfile.timeAndPlace, 500_000) ||
+      !validText(value.worldProfile.socialOrder, 500_000) ||
+      !isOptionalStringList(value.worldProfile.rules, 10_000, 1_000) ||
+      !isOptionalStringList(value.worldProfile.stakes, 10_000, 1_000))) return false;
+  if (value.narrativeProfile !== undefined &&
+    (!isRecord(value.narrativeProfile) ||
+      !validText(value.narrativeProfile.perspective, 500_000) ||
+      !validText(value.narrativeProfile.timeStructure, 500_000) ||
+      !validText(value.narrativeProfile.informationRelease, 500_000) ||
+      !validText(value.narrativeProfile.rhythmTone, 500_000))) return false;
+  if (value.characterGroups !== undefined &&
+    (!Array.isArray(value.characterGroups) || value.characterGroups.length > 10_000 ||
+      !value.characterGroups.every((item) =>
+        isRecord(item) && validText(item.name, 120) &&
+        ["protagonist", "supporting", "extra", "unknown"].includes(String(item.category))))) return false;
+  if (value.sceneGroups !== undefined &&
+    (!Array.isArray(value.sceneGroups) || value.sceneGroups.length > 10_000 ||
+      !value.sceneGroups.every((item) =>
+        isRecord(item) && validText(item.name, 240) && validText(item.location, 120)))) return false;
+  if (value.coreElements !== undefined && !isPlayableStoryTreeCoreElements(value.coreElements)) return false;
+  if (value.coreElementOccurrences !== undefined &&
+    !isPlayableStoryTreeCoreElementOccurrences(value.coreElementOccurrences)) return false;
+  if (value.evidence !== undefined &&
+    (!Array.isArray(value.evidence) || value.evidence.length > 10_000 ||
+      !value.evidence.every((item) =>
+        isRecord(item) && validText(item.sectionId, 120) &&
+        validText(item.label, 1_000) && validText(item.claim, 1_000) &&
+        validText(item.quote, 1_000) && typeof item.matched === "boolean"))) return false;
+  if (value.characterReview !== undefined &&
+    (!isRecord(value.characterReview) ||
+      !Number.isInteger(value.characterReview.totalPairs) ||
+      (value.characterReview.totalPairs as number) < 0 ||
+      !Array.isArray(value.characterReview.comparisons) ||
+      value.characterReview.comparisons.length > 2_000 ||
+      !value.characterReview.comparisons.every((item) =>
+        isRecord(item) && validText(item.name, 120) &&
+        validText(item.leftSectionId, 120) && validText(item.rightSectionId, 120) &&
+        validText(item.leftLabel, 1_000) && validText(item.rightLabel, 1_000) &&
+        validText(item.reason, 1_000) &&
+        ["possible", "inconclusive", "no-obvious-conflict"].includes(String(item.status))))) return false;
+  return true;
+}
+
+function isPlayableStoryTreeOverviewDraft(value: unknown): value is PlayableStoryTreeOverviewDraft {
+  if (!isRecord(value) ||
+    !validText(value.sourceFingerprint, 128) ||
+    (value.status !== "running" && value.status !== "failed") ||
+    (value.error !== undefined && !validText(value.error, 2_000)) ||
+    (value.failedChunkLabel !== undefined && !validText(value.failedChunkLabel, 1_000)) ||
+    (value.model !== undefined &&
+      (!isRecord(value.model) || !validText(value.model.provider, 100) ||
+        !validText(value.model.id, 200))) ||
+    !Array.isArray(value.parts) || value.parts.length > 1_000) return false;
+  const ids = new Set<string>();
+  return value.parts.every((part) => {
+    if (!isRecord(part) || !validText(part.id, 256) || ids.has(part.id) ||
+      !validText(part.label, 1_000) ||
+      !isPlayableStoryTreeOverview(part.overview) ||
+      !Array.isArray(part.evidence) || part.evidence.length > 30 ||
+      !part.evidence.every((item) =>
+        isRecord(item) && validText(item.sectionId, 120) &&
+        validText(item.label, 1_000) && validText(item.claim, 1_000) &&
+        validText(item.quote, 1_000) && typeof item.matched === "boolean")) return false;
+    ids.add(part.id);
+    return true;
+  });
+}
+
+function isPlayableStoryTreeCoreElements(value: unknown): value is PlayableStoryTreeCoreElements {
+  return isRecord(value) &&
+    isOptionalStringList(value.characters, 10_000, 240) &&
+    isOptionalStringList(value.scenes, 10_000, 240) &&
+    isOptionalStringList(value.props, 10_000, 240) &&
+    Array.isArray(value.characterLooks) && value.characterLooks.length <= 10_000 &&
+    value.characterLooks.every((item) =>
+      isRecord(item) && validText(item.characterName, 120) && validText(item.outfit, 240));
+}
+
+function isPlayableStoryTreeCoreElementOccurrences(
+  value: unknown,
+): value is PlayableStoryTreeCoreElementOccurrences {
+  return isRecord(value) &&
+    (["characters", "scenes", "props"] as const).every((field) =>
+      Array.isArray(value[field]) && value[field].length <= 10_000 &&
+      value[field].every((item) =>
+        isRecord(item) && validText(item.name, 240) &&
+        Number.isInteger(item.appearances) && (item.appearances as number) >= 0 &&
+        (item.appearances as number) <= 10_000)) &&
+    Array.isArray(value.characterLooks) && value.characterLooks.length <= 10_000 &&
+    value.characterLooks.every((item) =>
+      isRecord(item) && validText(item.characterName, 120) && validText(item.outfit, 240));
+}
+
+function isPlayableStoryTreeRemovedCoreElements(
+  value: unknown,
+): value is PlayableStoryTreeRemovedCoreElements {
+  return isRecord(value) &&
+    isOptionalStringList(value.characters, 10_000, 240) &&
+    isOptionalStringList(value.scenes, 10_000, 240) &&
+    isOptionalStringList(value.props, 10_000, 240) &&
+    Array.isArray(value.characterLooks) && value.characterLooks.length <= 10_000 &&
+    value.characterLooks.every((item) =>
+      isRecord(item) && validText(item.characterName, 120) && validText(item.outfit, 240));
+}
+
+function isOptionalStringList(
+  value: unknown,
+  maxItems: number,
+  maxLength: number,
+): value is string[] {
+  return Array.isArray(value) && value.length <= maxItems &&
+    value.every((item) => validText(item, maxLength));
+}
+
 export function isPlayableStoryTree(value: unknown): value is PlayableStoryTree {
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.chapters) || !Array.isArray(value.links)) {
     return false;
   }
   if (value.chapters.length > MAX_CHAPTERS || value.links.length > MAX_LINKS) return false;
+  if (value.overview !== undefined && !isPlayableStoryTreeOverview(value.overview)) return false;
+  if (value.overviewDraft !== undefined && !isPlayableStoryTreeOverviewDraft(value.overviewDraft)) return false;
+  if (
+    value.removedCoreElements !== undefined &&
+    !isPlayableStoryTreeRemovedCoreElements(value.removedCoreElements)
+  ) return false;
   if (
     value.source !== undefined &&
     (!isRecord(value.source) ||
       typeof value.source.fileName !== "string" ||
       value.source.fileName.length > 240 ||
       typeof value.source.fingerprint !== "string" ||
-      value.source.fingerprint.length > 128)
+      value.source.fingerprint.length > 128 ||
+      (value.source.screenplayText !== undefined &&
+        !validText(value.source.screenplayText, 25_000_000)))
   ) return false;
 
   let episodeCount = 0;
@@ -928,6 +1194,14 @@ export function reconcilePlayableStoryTree(
 
   const tree: PlayableStoryTree = {
     version: 1,
+    ...(previous.overview &&
+      previous.source?.fingerprint === incoming.source?.fingerprint
+      ? { overview: previous.overview }
+      : {}),
+    ...(previous.overviewDraft &&
+      previous.source?.fingerprint === incoming.source?.fingerprint
+      ? { overviewDraft: previous.overviewDraft }
+      : {}),
     ...(incoming.source ? { source: incoming.source } : {}),
     chapters: chapters.filter((item) => item.episodes.length > 0),
     links,
@@ -1466,6 +1740,10 @@ export function playableStoryTreeScreenplayText(
     }
   }
   return blocks.join("\n\n");
+}
+
+export function formatPlayableScreenplayText(tree: PlayableStoryTree): string {
+  return playableStoryTreeScreenplayText(tree);
 }
 
 /** Extracts the common screenplay forms without rewriting the source text. */

@@ -2776,9 +2776,6 @@ function toolPlayableStoryCreation(
     savedFiles: {
       novel: savedFiles.novel,
       storyBible: savedFiles.storyBible,
-      ...(typeof savedFiles.originalNovel === "string"
-        ? { originalNovel: savedFiles.originalNovel }
-        : {}),
     },
   };
 }

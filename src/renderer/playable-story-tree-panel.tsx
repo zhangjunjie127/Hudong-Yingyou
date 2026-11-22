@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -6,14 +7,15 @@ import {
 } from "react";
 import {
   Check,
-  Columns2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Diskette,
   Download,
   FileText,
   Film,
   GitBranch,
   LoaderCircle,
-  Maximize,
   Pencil,
   Plus,
   Sparkles,
@@ -50,7 +52,6 @@ import type { RankedPlayableStoryVideo } from "../shared/playable-story-video-ma
 import type { AgentModelRef } from "../shared/contracts.js";
 import {
   assignPlayableStoryTreeVideos,
-  createPlayableStory,
   exportPlayableStoryTreeWord,
   getPlayableStoryCreationMaterials,
   getPlayableStoryTree,
@@ -58,24 +59,35 @@ import {
   syncPlayableStoryTree,
   writePlayableScreenplaySection,
 } from "./api.js";
+import { generateCanvasText } from "./canvas-api.js";
 import { downloadAssetBlob, loadLibraryAssets } from "./library-assets.js";
 import { rankPlayableStoryVideos } from "../shared/playable-story-video-match.js";
-import {
-  importPlayableScreenplay,
-  readPlayableNovelText,
-} from "./playable-script-import.js";
+import { importPlayableScreenplay } from "./playable-script-import.js";
 import {
   PlayableStoryTreeOutline,
 } from "./playable-story-tree-outline.js";
 import { StoryTreeInlineNameEditor } from "./playable-story-tree-inline-name-editor.js";
-import { StoryTreePanes } from "./story-tree-panes.js";
+import {
+  StoryTreePaneVisibilityContext,
+  StoryTreePanes,
+} from "./story-tree-panes.js";
+import { ScreenplayEditor } from "./screenplay-editor.js";
+import {
+  combineScreenplayOverviews,
+  parseScreenplayEvidence,
+  parseScreenplayOverview,
+  screenplayInteractionExperience,
+  screenplayOverviewChunks,
+  screenplayOverviewFingerprint,
+  screenplayOverviewInstruction,
+  screenplayOverviewMatchesCurrentSource,
+} from "./screenplay-overview.js";
 import { t } from "./i18n.js";
 import type { PlayableStoryCreationResult } from "../shared/playable-story-generation.js";
 
 interface PlayableStoryTreePanelProps {
   projectId: string;
   visible: boolean;
-  screenplayMaximized?: boolean;
   refreshRevision?: number;
   creationId?: string;
   model?: AgentModelRef;
@@ -88,7 +100,6 @@ interface PlayableStoryTreePanelProps {
     mode: "generate" | "update" | "videos" | undefined,
   ) => void;
   onCanvasStatusChange?: (status: PlayableStoryTreeCanvasStatus) => void;
-  onScreenplayMaximizedChange?: (maximized: boolean) => void;
 }
 
 type Confirmation = {
@@ -109,6 +120,40 @@ type VideoMatchReview = {
   skippedVideoAssignments: number;
   unmatched: number;
 };
+
+function StoryTreePaneToggle({
+  action,
+}: {
+  action: "collapse" | "expand";
+}) {
+  const paneVisibility = useContext(StoryTreePaneVisibilityContext);
+  const isExpand = action === "expand";
+  if (isExpand !== paneVisibility.collapsed) return null;
+
+  const label = t(
+    paneVisibility.collapsed
+      ? "storyTree.expandPanel"
+      : "storyTree.collapsePanel",
+  );
+  const Icon = paneVisibility.collapsed ? ChevronRight : ChevronLeft;
+  const toggle = paneVisibility.collapsed
+    ? paneVisibility.expand
+    : paneVisibility.collapse;
+
+  return (
+    <button
+      className="story-tree-pane-toggle"
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-controls="story-tree-outline-pane"
+      aria-expanded={!paneVisibility.collapsed}
+      onClick={toggle}
+    >
+      <Icon size={15} aria-hidden="true" />
+    </button>
+  );
+}
 
 const confirmationChangeKeys = {
   "The linked Scene was deleted from the canvas and will be recreated.":
@@ -142,7 +187,6 @@ const confirmationChangeKeys = {
 export function PlayableStoryTreePanel({
   projectId,
   visible,
-  screenplayMaximized: controlledScreenplayMaximized,
   refreshRevision = 0,
   creationId,
   model,
@@ -153,7 +197,6 @@ export function PlayableStoryTreePanel({
   onCanvasSyncComplete,
   onCanvasSyncProgressChange,
   onCanvasStatusChange,
-  onScreenplayMaximizedChange,
 }: PlayableStoryTreePanelProps) {
   const [tree, setTree] = useState<PlayableStoryTree>();
   const [revision, setRevision] = useState<string>();
@@ -174,19 +217,20 @@ export function PlayableStoryTreePanel({
   );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [screenplayAnalysisBusy, setScreenplayAnalysisBusy] = useState(false);
   const [videoMatchBusy, setVideoMatchBusy] = useState(false);
   const [creationReview, setCreationReview] =
     useState<Pick<PlayableStoryCreationResult, "materials" | "savedFiles">>();
   const [dirty, setDirty] = useState(false);
-  const [localScreenplayMaximized, setLocalScreenplayMaximized] =
-    useState(false);
-  const screenplayMaximized =
-    controlledScreenplayMaximized ?? localScreenplayMaximized;
+  const [fullScreenplayEditorOpen, setFullScreenplayEditorOpen] = useState(false);
+  const [screenplayDraftPending, setScreenplayDraftPending] = useState(false);
   const [operation, setOperation] = useState<"chapters" | "tree">("chapters");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [screenplayDownloadMenuOpen, setScreenplayDownloadMenuOpen] =
+    useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const novelFileInput = useRef<HTMLInputElement>(null);
+  const screenplayDownloadMenuRef = useRef<HTMLDivElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
   const handledRefreshRevision = useRef(refreshRevision);
   const warningFocusSequence = useRef(0);
@@ -238,6 +282,27 @@ export function PlayableStoryTreePanel({
       ) ?? [],
     [existingCanvasNodeIds, tree],
   );
+
+  useEffect(() => {
+    if (!screenplayDownloadMenuOpen) return;
+    const close = (event: MouseEvent) => {
+      if (
+        !screenplayDownloadMenuRef.current?.contains(event.target as Node)
+      ) {
+        setScreenplayDownloadMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setScreenplayDownloadMenuOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [screenplayDownloadMenuOpen]);
+
   useEffect(() => {
     if (tree)
       onCanvasStatusChange?.(
@@ -359,7 +424,15 @@ export function PlayableStoryTreePanel({
     change: (current: PlayableStoryTree) => PlayableStoryTree,
   ): void {
     setPendingScreenplayDraft(undefined);
-    setTree((current) => (current ? change(current) : current));
+    setTree((current) => {
+      if (!current) return current;
+      const next = change(current);
+      if (!next.overview && !next.overviewDraft) return next;
+      const withoutAnalysis = { ...next };
+      delete withoutAnalysis.overview;
+      delete withoutAnalysis.overviewDraft;
+      return withoutAnalysis;
+    });
     setDirty(true);
     setConfirmations([]);
     setVideoMatchReview(undefined);
@@ -382,96 +455,39 @@ export function PlayableStoryTreePanel({
       if (parsed.warnings.includes("no-scenes")) {
         throw new Error(t("storyTree.warningNoScenes"));
       }
+      let importedTree: PlayableStoryTree;
+      let importedNotice: string;
       if (tree && playableStoryTreeSections(tree).length) {
         const reconciled = reconcilePlayableStoryTree(tree, parsed.tree);
-        setTree(reconciled.tree);
+        importedTree = reconciled.tree;
         setDiff(reconciled.diff);
         setSelectedSectionId(undefined);
         setOpenItems(openAllStoryTreeItems(reconciled.tree));
         setEditingSectionId(undefined);
-        setNotice(t("storyTree.importMerged"));
+        importedNotice = t("storyTree.importMerged");
       } else {
-        setTree(parsed.tree);
+        importedTree = parsed.tree;
         setSelectedSectionId(undefined);
         setOpenItems(openAllStoryTreeItems(parsed.tree));
         setEditingSectionId(undefined);
-        setNotice(t("storyTree.importComplete"));
+        importedNotice = t("storyTree.importComplete");
       }
+      setTree(importedTree);
       setDirty(true);
+      if (revision === undefined) {
+        throw new Error(t("storyTree.saveUnavailable"));
+      }
+      const saved = await savePlayableStoryTree(projectId, importedTree, revision);
+      setTree(saved.tree);
+      setRevision(saved.revision);
+      setDirty(false);
+      setNotice(importedNotice);
     } catch (cause) {
+      setNotice("");
       setError(errorText(cause));
     } finally {
       setBusy(false);
       if (fileInput.current) fileInput.current.value = "";
-    }
-  }
-
-  async function createStoryFromNovel(
-    text: string,
-    fileName: string,
-  ): Promise<void> {
-    if (!revision || busy) return;
-    setBusy(true);
-    setOperation("tree");
-    setError("");
-    setNotice(t("storyTree.creationReadingNovel"));
-    try {
-      const result = await createPlayableStory(
-        projectId,
-        revision,
-        { kind: "novel", text, fileName },
-        model,
-      );
-      setTree(result.tree);
-      setRevision(result.revision);
-      setDirty(false);
-      setDiff(undefined);
-      setPendingScreenplayDraft(undefined);
-      setConfirmations([]);
-      setVideoMatchReview(undefined);
-      setSelectedVideoIds({});
-      setCreationReview({
-        materials: result.materials,
-        savedFiles: result.savedFiles,
-      });
-      setSelectedSectionId(undefined);
-      setOpenItems(openAllStoryTreeItems(result.tree));
-      setEditingSectionId(undefined);
-      setNotice(
-        t("storyTree.creationComplete", {
-          novel: result.savedFiles.novel,
-          bible: result.savedFiles.storyBible,
-          points: result.materials.branchPointCount,
-          branches: result.materials.branchCount,
-        }),
-      );
-    } catch (cause) {
-      const message = errorText(cause);
-      setError(
-        message === "No language model is configured"
-          ? t("storyTree.screenplayWriterNoModel")
-          : message.includes("1 MB")
-            ? t("storyTree.errorNovelTooLarge")
-          : message,
-      );
-      setNotice("");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function importNovel(file?: File): Promise<void> {
-    if (!file || busy) return;
-    setError("");
-    setNotice(t("storyTree.creationReadingNovel"));
-    try {
-      const text = await readPlayableNovelText(file);
-      await createStoryFromNovel(text, file.name);
-    } catch (cause) {
-      setError(errorText(cause));
-      setNotice("");
-    } finally {
-      if (novelFileInput.current) novelFileInput.current.value = "";
     }
   }
 
@@ -491,6 +507,78 @@ export function PlayableStoryTreePanel({
       setError(errorText(cause));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function commitFullScreenplay(
+    nextTree: PlayableStoryTree,
+    expectedRevision: string,
+  ): Promise<string | undefined> {
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await savePlayableStoryTree(projectId, nextTree, expectedRevision);
+      setTree(saved.tree);
+      setRevision(saved.revision);
+      setDirty(false);
+      setDiff(undefined);
+      setNotice(t("storyTree.screenplayEditSaved"));
+      return saved.revision;
+    } catch (cause) {
+      setError(errorText(cause));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function analyzeScreenplay(): Promise<void> {
+    if (!tree || revision === undefined || busy || dirty || screenplayDraftPending || !model) return;
+    const chunks = screenplayOverviewChunks(tree);
+    if (!chunks.length) {
+      setError(t("storyTree.overviewNoSource"));
+      return;
+    }
+    setBusy(true);
+    setScreenplayAnalysisBusy(true);
+    setOperation("chapters");
+    setError("");
+    setNotice("");
+    try {
+      const sourceFingerprint = screenplayOverviewFingerprint(tree);
+      const parts = [];
+      for (const [index, chunk] of chunks.entries()) {
+        const instruction = screenplayOverviewInstruction(chunk.text);
+        if (instruction.length > 12_000 || new TextEncoder().encode(instruction).length > 30_000) {
+          throw new Error(`${chunk.label}: ${t("storyTree.overviewTooLong")}`);
+        }
+        setNotice(t("storyTree.overviewProgress", { current: index + 1, total: chunks.length }));
+        const result = await generateCanvasText(projectId, instruction, model);
+        const overview = parseScreenplayOverview(result.text, sourceFingerprint);
+        const evidence = parseScreenplayEvidence(result.text, chunk);
+        parts.push({ label: chunk.label, overview, evidence });
+      }
+      const overview = combineScreenplayOverviews(
+        sourceFingerprint,
+        parts,
+        screenplayInteractionExperience(tree),
+      );
+      const { overviewDraft: _overviewDraft, ...treeWithoutDraft } = tree;
+      const saved = await savePlayableStoryTree(
+        projectId,
+        { ...treeWithoutDraft, overview },
+        revision,
+      );
+      setTree(saved.tree);
+      setRevision(saved.revision);
+      setDirty(false);
+      setNotice(t("storyTree.overviewUpdated"));
+    } catch (cause) {
+      setNotice("");
+      setError(`${t("storyTree.overviewFailed")} ${errorText(cause)}`);
+    } finally {
+      setBusy(false);
+      setScreenplayAnalysisBusy(false);
     }
   }
 
@@ -1186,7 +1274,7 @@ export function PlayableStoryTreePanel({
           {error}
         </div>
       ) : (
-        <StoryTreePanes screenplayMaximized={screenplayMaximized}>
+        <StoryTreePanes>
           <section
             className="story-tree-pane story-tree-chapters-pane"
             aria-label={t("storyTree.chapterTab")}
@@ -1199,28 +1287,6 @@ export function PlayableStoryTreePanel({
                 <span className="story-tree-chapter-count">
                   {tree?.chapters.length ?? 0}
                 </span>
-                {!sections.length ? (
-                  <>
-                    <button
-                      type="button"
-                      title={t("storyTree.importNovel")}
-                      aria-label={t("storyTree.importNovel")}
-                      disabled={busy}
-                      onClick={() => novelFileInput.current?.click()}
-                    >
-                      <FileText size={15} />
-                    </button>
-                    <input
-                      ref={novelFileInput}
-                      className="story-tree-file-input"
-                      type="file"
-                      accept=".docx,.txt"
-                      onChange={(event) =>
-                        void importNovel(event.currentTarget.files?.[0])
-                      }
-                    />
-                  </>
-                ) : null}
                 <button
                   ref={importButton}
                   type="button"
@@ -1240,32 +1306,7 @@ export function PlayableStoryTreePanel({
                     void importFile(event.currentTarget.files?.[0])
                   }
                 />
-                <button
-                  className="story-tree-maximize-button"
-                  type="button"
-                  title={t(
-                    screenplayMaximized
-                      ? "storyTree.restoreScreenplaySplit"
-                      : "storyTree.maximizeScreenplay",
-                  )}
-                  aria-label={t(
-                    screenplayMaximized
-                      ? "storyTree.restoreScreenplaySplit"
-                      : "storyTree.maximizeScreenplay",
-                  )}
-                  aria-pressed={screenplayMaximized}
-                  onClick={() => {
-                    const maximized = !screenplayMaximized;
-                    setLocalScreenplayMaximized(maximized);
-                    onScreenplayMaximizedChange?.(maximized);
-                  }}
-                >
-                  {screenplayMaximized ? (
-                    <Columns2 size={15} aria-hidden="true" />
-                  ) : (
-                    <Maximize size={15} aria-hidden="true" />
-                  )}
-                </button>
+                <StoryTreePaneToggle action="expand" />
               </div>
             </header>
             <div
@@ -1315,15 +1356,27 @@ export function PlayableStoryTreePanel({
                           value={chapter.title}
                           displayValue={displayChapterTitle(chapter.title)}
                           afterDisplay={
-                            <small className="story-tree-row-count">
-                              {chapter.episodes.reduce(
-                                (count, episode) =>
-                                  count +
-                                  episode.sections.filter(
-                                    (section) => !section.sourceRemoved,
-                                  ).length,
-                                0,
-                              )}
+                            <small
+                              className="story-tree-row-count"
+                              title={t("storyTree.chapterEpisodeCount", {
+                                count: chapter.episodes.filter(
+                                  (episode) =>
+                                    !episode.sections.length ||
+                                    episode.sections.some(
+                                      (section) => !section.sourceRemoved,
+                                    ),
+                                ).length,
+                              })}
+                            >
+                              {
+                                chapter.episodes.filter(
+                                  (episode) =>
+                                    !episode.sections.length ||
+                                    episode.sections.some(
+                                      (section) => !section.sourceRemoved,
+                                    ),
+                                ).length
+                              }
                             </small>
                           }
                           label={t("storyTree.renameChapter")}
@@ -1433,6 +1486,7 @@ export function PlayableStoryTreePanel({
                                         }
                                         displayClassName={`story-tree-section-select${section.id === selectedSectionId ? " is-selected" : ""}`}
                                         displayTitle={section.title}
+                                        editButtonPlacement="after-name"
                                         displayContent={
                                           <>
                                             <span>{section.title}</span>
@@ -1592,14 +1646,6 @@ export function PlayableStoryTreePanel({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => novelFileInput.current?.click()}
-                    >
-                      <FileText size={14} />
-                      {t("storyTree.importNovel")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
                       onClick={() => fileInput.current?.click()}
                     >
                       <Upload size={14} />
@@ -1644,6 +1690,100 @@ export function PlayableStoryTreePanel({
                 );
               })}
             </div>
+            <section
+              className="story-tree-screenplay-tools"
+              aria-label={t("storyTree.screenplayAnalysis")}
+            >
+              <div className="story-tree-screenplay-tool-actions">
+                <button
+                  type="button"
+                  aria-pressed={fullScreenplayEditorOpen}
+                  disabled={!tree || revision === undefined || busy}
+                  onClick={() => setFullScreenplayEditorOpen((open) => !open)}
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  {t(fullScreenplayEditorOpen
+                    ? "storyTree.closeScreenplayEditor"
+                    : "storyTree.openScreenplayEditor")}
+                </button>
+                <button
+                  type="button"
+                  disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
+                  title={!model
+                    ? t("storyTree.overviewNoModel")
+                    : dirty || screenplayDraftPending
+                      ? t("storyTree.saveBeforeScreenplayAnalysis")
+                      : t("storyTree.analyzeScreenplay")}
+                  onClick={() => void analyzeScreenplay()}
+                >
+                  {screenplayAnalysisBusy ? (
+                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                  ) : (
+                    <Sparkles size={14} aria-hidden="true" />
+                  )}
+                  {tree?.overview && screenplayOverviewMatchesCurrentSource(tree)
+                    ? t("storyTree.reanalyzeScreenplay")
+                    : t("storyTree.analyzeScreenplay")}
+                </button>
+              </div>
+              {fullScreenplayEditorOpen && tree && revision !== undefined ? (
+                <ScreenplayEditor
+                  projectId={projectId}
+                  tree={tree}
+                  revision={revision}
+                  busy={busy}
+                  treeDirty={dirty}
+                  model={model}
+                  startMaximized
+                  onClose={() => setFullScreenplayEditorOpen(false)}
+                  onPendingChange={setScreenplayDraftPending}
+                  onCommit={commitFullScreenplay}
+                />
+              ) : null}
+              {tree?.overview && !screenplayOverviewMatchesCurrentSource(tree) ? (
+                <p className="story-tree-screenplay-analysis-stale" role="status">
+                  {t("storyTree.overviewStale")}
+                </p>
+              ) : null}
+              {tree?.overview && screenplayOverviewMatchesCurrentSource(tree) ? (
+                <section className="story-tree-screenplay-analysis">
+                  <h3>{t("storyTree.screenplayAnalysis")}</h3>
+                  {tree.overview.genres?.length ? (
+                    <p><strong>{t("storyTree.overviewGenres")}：</strong>{tree.overview.genres.join("、")}</p>
+                  ) : null}
+                  {tree.overview.world.trim() ? (
+                    <p><strong>{t("storyTree.overviewWorld")}：</strong>{tree.overview.world}</p>
+                  ) : null}
+                  {(tree.overview.plotSummary || tree.overview.outline).trim() ? (
+                    <p><strong>{t("storyTree.overviewPlot")}：</strong>{tree.overview.plotSummary || tree.overview.outline}</p>
+                  ) : null}
+                  {tree.overview.narrativeStyle?.trim() ? (
+                    <p><strong>{t("storyTree.overviewNarrativeStyle")}：</strong>{tree.overview.narrativeStyle}</p>
+                  ) : null}
+                  {tree.overview.characters.length ? (
+                    <div>
+                      <strong>{t("storyTree.overviewCharacters")}：</strong>
+                      <ul>{tree.overview.characters.map((character, index) => (
+                        <li key={`${character.name}-${index}`}>
+                          <b>{character.name}</b>
+                          {character.role ? ` · ${character.role}` : ""}
+                          {character.description ? `：${character.description}` : ""}
+                        </li>
+                      ))}</ul>
+                    </div>
+                  ) : null}
+                  {tree.overview.conflicts?.length ? (
+                    <div><strong>{t("storyTree.overviewConflicts")}：</strong><ul>{tree.overview.conflicts.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div>
+                  ) : null}
+                  {tree.overview.clues?.length ? (
+                    <div><strong>{t("storyTree.overviewClues")}：</strong><ul>{tree.overview.clues.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div>
+                  ) : null}
+                  {tree.overview.endings?.length ? (
+                    <div><strong>{t("storyTree.overviewEndings")}：</strong><ul>{tree.overview.endings.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div>
+                  ) : null}
+                </section>
+              ) : null}
+            </section>
 
             {operation === "chapters" && notice ? (
               <p className="story-tree-notice" role="status">
@@ -1656,26 +1796,60 @@ export function PlayableStoryTreePanel({
               </p>
             ) : null}
             <footer className="story-tree-footer story-tree-chapter-footer">
-              <button
-                className="story-tree-icon-action"
-                type="button"
-                title={t("storyTree.downloadWord")}
-                aria-label={t("storyTree.downloadWord")}
-                disabled={!tree || !sections.length || busy}
-                onClick={() => void downloadScreenplay("word")}
+              <div
+                ref={screenplayDownloadMenuRef}
+                className="story-tree-download-menu"
               >
-                <FileText size={14} aria-hidden="true" />
-              </button>
-              <button
-                className="story-tree-icon-action"
-                type="button"
-                title={t("storyTree.downloadText")}
-                aria-label={t("storyTree.downloadText")}
-                disabled={!tree || !sections.length || busy}
-                onClick={() => void downloadScreenplay("text")}
-              >
-                <Download size={14} aria-hidden="true" />
-              </button>
+                <button
+                  className="story-tree-icon-action story-tree-download-trigger"
+                  type="button"
+                  title={t("storyTree.downloadScreenplay")}
+                  aria-label={t("storyTree.downloadScreenplay")}
+                  aria-expanded={screenplayDownloadMenuOpen}
+                  aria-haspopup="menu"
+                  disabled={!tree || !sections.length || busy}
+                  onClick={() =>
+                    setScreenplayDownloadMenuOpen((open) => !open)
+                  }
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+                {screenplayDownloadMenuOpen ? (
+                  <div
+                    className="story-tree-download-format-menu"
+                    role="menu"
+                    aria-label={t("storyTree.downloadScreenplay")}
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      title={t("storyTree.downloadWord")}
+                      aria-label={t("storyTree.downloadWord")}
+                      onClick={() => {
+                        setScreenplayDownloadMenuOpen(false);
+                        void downloadScreenplay("word");
+                      }}
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      {t("storyTree.downloadWord")}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      title={t("storyTree.downloadText")}
+                      aria-label={t("storyTree.downloadText")}
+                      onClick={() => {
+                        setScreenplayDownloadMenuOpen(false);
+                        void downloadScreenplay("text");
+                      }}
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      {t("storyTree.downloadText")}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
               <button
                 className="story-tree-icon-action"
                 type="button"
@@ -1697,6 +1871,7 @@ export function PlayableStoryTreePanel({
 
           <section
             className="story-tree-pane story-tree-outline-pane"
+            id="story-tree-outline-pane"
             aria-label={t("storyTree.treeTab")}
           >
             <header className="story-tree-header">
@@ -1704,6 +1879,9 @@ export function PlayableStoryTreePanel({
                 <GitBranch size={16} />
                 <strong>{t("storyTree.treeTab")}</strong>
                 <span>{sections.length}</span>
+              </div>
+              <div className="story-tree-header-actions">
+                <StoryTreePaneToggle action="collapse" />
               </div>
             </header>
             {creationReview ? (
@@ -1727,13 +1905,6 @@ export function PlayableStoryTreePanel({
                       path: creationReview.savedFiles.novel,
                     })}
                   </p>
-                  {creationReview.savedFiles.originalNovel ? (
-                    <p>
-                      {t("storyTree.creationSavedOriginalNovel", {
-                        path: creationReview.savedFiles.originalNovel,
-                      })}
-                    </p>
-                  ) : null}
                   <p>
                     {t("storyTree.creationSavedBible", {
                       path: creationReview.savedFiles.storyBible,

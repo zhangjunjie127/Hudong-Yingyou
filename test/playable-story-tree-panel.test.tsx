@@ -177,6 +177,130 @@ it("does not render story tree search controls", async () => {
   expect(host.querySelector('button[aria-label="下一个搜索结果"]')).toBeNull();
 });
 
+it("collapses only the story tree and can expand it from the screenplay header", async () => {
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree,
+    revision: "revision-1",
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  const treePane = host.querySelector<HTMLElement>(".story-tree-outline-pane");
+  const panes = host.querySelector(".story-tree-panes");
+  expect(panes?.classList.contains("is-tree-collapsed")).toBe(false);
+  expect(
+    host.querySelector('.story-tree-outline-pane [aria-label="向左收起剧情树"]'),
+  ).not.toBeNull();
+  expect(host.querySelector('button[aria-label="最大化剧本"]')).toBeNull();
+
+  await act(async () => {
+    host
+      ?.querySelector<HTMLButtonElement>(
+        '.story-tree-outline-pane [aria-label="向左收起剧情树"]',
+      )
+      ?.click();
+  });
+
+  expect(panes?.classList.contains("is-tree-collapsed")).toBe(true);
+  expect(treePane).not.toBeNull();
+  expect(host.querySelector(".story-tree-chapters-pane")?.hasAttribute("hidden"))
+    .toBe(false);
+  expect(host.querySelector(".story-tree-chapters-pane")?.textContent)
+    .toContain("初遇");
+  const expandButton = host.querySelector<HTMLButtonElement>(
+    '.story-tree-chapters-pane [aria-label="展开剧情树"]',
+  );
+  expect(expandButton).not.toBeNull();
+
+  await act(async () => expandButton?.click());
+
+  expect(panes?.classList.contains("is-tree-collapsed")).toBe(false);
+  expect(
+    host.querySelector('.story-tree-outline-pane [aria-label="向左收起剧情树"]'),
+  ).not.toBeNull();
+});
+
+it("opens the full screenplay only on request and closes back to its launch button", async () => {
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree,
+    revision: "revision-1",
+  });
+  const projectId = "panel-close-screenplay-editor";
+  const draftKey = `screenplay-editor-draft:${projectId}`;
+  localStorage.removeItem(draftKey);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId,
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  const openButton = [...host.querySelectorAll<HTMLButtonElement>("button")]
+    .find((button) => button.textContent?.includes("编辑完整剧本"));
+  expect(openButton).toBeDefined();
+  expect(host.querySelector(".screenplay-full-editor")).toBeNull();
+  await act(async () => openButton?.click());
+
+  expect(document.querySelector('[role="dialog"].screenplay-full-editor')).not.toBeNull();
+  const textarea = document.querySelector<HTMLTextAreaElement>(
+    ".screenplay-full-editor textarea",
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(textarea, "关闭后应保留的剧本草稿");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(textarea.value).toBe("关闭后应保留的剧本草稿");
+
+  const maximizeButton = document.querySelector<HTMLButtonElement>(
+    ".screenplay-full-editor .screenplay-editor-maximize",
+  );
+  expect(maximizeButton).toBeDefined();
+  await act(async () => maximizeButton?.click());
+
+  expect(document.querySelector('[role="dialog"].screenplay-full-editor')).toBeNull();
+  expect(host.querySelector(".screenplay-full-editor")).toBeNull();
+  expect(openButton?.textContent).toContain("编辑完整剧本");
+
+  await act(async () => openButton?.click());
+  expect(document.querySelector('[role="dialog"].screenplay-full-editor'))
+    .not.toBeNull();
+  expect(
+    document.querySelector<HTMLTextAreaElement>(
+      ".screenplay-full-editor textarea",
+    )?.value,
+  ).toBe("关闭后应保留的剧本草稿");
+
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  expect(document.querySelector(".screenplay-full-editor")).toBeNull();
+  expect(openButton?.textContent).toContain("编辑完整剧本");
+  localStorage.removeItem(draftKey);
+});
+
 it("keeps screenplay and the read-only story tree visible side by side", async () => {
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
     tree,
@@ -224,6 +348,17 @@ it("keeps screenplay and the read-only story tree visible side by side", async (
   expect(host.textContent).toContain("缺少入线");
   expect(host.textContent).toContain("缺少出线");
   expect(host.querySelector(".story-tree-sync-status")).toBeNull();
+  expect(
+    host.querySelector(".story-tree-chapter-summary .story-tree-row-count")
+      ?.textContent,
+  ).toBe("2");
+  expect(
+    [
+      ...host.querySelectorAll(
+        ".story-tree-episode > summary .story-tree-row-count",
+      ),
+    ].map((count) => count.textContent),
+  ).toEqual(["2", "1"]);
 
   const firstScene = [...host.querySelectorAll<HTMLButtonElement>(
     ".story-tree-section-select",
@@ -292,50 +427,6 @@ it("keeps screenplay and the read-only story tree visible side by side", async (
   expect(branchToggle?.getAttribute("aria-expanded")).toBe("false");
   await act(async () => branchToggle?.click());
   expect(branchToggle?.getAttribute("aria-expanded")).toBe("true");
-});
-
-it("maximizes screenplay and restores the story-tree split", async () => {
-  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
-    tree,
-    revision: "revision-1",
-  });
-  const onScreenplayMaximizedChange = vi.fn();
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-
-  await act(async () => {
-    root?.render(
-      createElement(PlayableStoryTreePanel, {
-        projectId: "project-1",
-        visible: true,
-        onScreenplayMaximizedChange,
-      }),
-    );
-    await Promise.resolve();
-  });
-
-  const panes = host.querySelector(".story-tree-panes");
-  const toggle = host.querySelector<HTMLButtonElement>(
-    ".story-tree-maximize-button",
-  );
-  expect(toggle?.getAttribute("aria-label")).toBe("最大化剧本");
-  expect(toggle?.getAttribute("aria-pressed")).toBe("false");
-  expect(panes?.classList.contains("is-screenplay-maximized")).toBe(false);
-  expect(host.querySelector(".story-tree-outline-pane")).not.toBeNull();
-
-  await act(async () => toggle?.click());
-  expect(onScreenplayMaximizedChange).toHaveBeenLastCalledWith(true);
-  expect(toggle?.getAttribute("aria-label")).toBe("恢复分栏");
-  expect(toggle?.getAttribute("aria-pressed")).toBe("true");
-  expect(panes?.classList.contains("is-screenplay-maximized")).toBe(true);
-  expect(host.querySelector(".story-tree-outline-pane")).not.toBeNull();
-
-  await act(async () => toggle?.click());
-  expect(onScreenplayMaximizedChange).toHaveBeenLastCalledWith(false);
-  expect(toggle?.getAttribute("aria-label")).toBe("最大化剧本");
-  expect(toggle?.getAttribute("aria-pressed")).toBe("false");
-  expect(panes?.classList.contains("is-screenplay-maximized")).toBe(false);
 });
 
 it("shows every scene screenplay in order and emphasizes choices and operations", async () => {
@@ -488,6 +579,7 @@ it("renders the bottom actions as icon-only controls with hover labels", async (
   });
 
   const actions = [
+    ['.story-tree-chapter-footer [aria-label="下载剧本"]', "下载剧本"],
     ['.story-tree-chapter-footer [aria-label="剧情树已保存"]', "剧情树已保存"],
     ['.story-tree-tree-footer [aria-label="生成节点"]', "生成节点"],
     ['.story-tree-tree-footer [aria-label="更新节点"]', "更新节点"],
@@ -509,10 +601,10 @@ it("renders the bottom actions as icon-only controls with hover labels", async (
     .toBeNull();
   expect(
     host.querySelector('.story-tree-chapter-footer [aria-label="下载 Word"]'),
-  ).not.toBeNull();
+  ).toBeNull();
   expect(
     host.querySelector('.story-tree-chapter-footer [aria-label="下载 TXT"]'),
-  ).not.toBeNull();
+  ).toBeNull();
   expect(host.querySelector('.story-tree-outline-pane [aria-label="剧情变量"]'))
     .toBeNull();
   expect(host.querySelector('.story-tree-chapter-footer [aria-label="AI 重新分析"]'))
@@ -521,7 +613,7 @@ it("renders the bottom actions as icon-only controls with hover labels", async (
     .toBeNull();
 });
 
-it("keeps both import entry points available for an empty story tree", async () => {
+it("keeps screenplay import available for an empty story tree", async () => {
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
     tree: { version: 1, chapters: [], links: [] },
     revision: "revision-1",
@@ -541,11 +633,65 @@ it("keeps both import entry points available for an empty story tree", async () 
   });
 
   expect(
-    host.querySelector('.story-tree-chapters-pane [aria-label="导入小说并改编"]'),
-  ).not.toBeNull();
-  expect(
     host.querySelector('.story-tree-chapters-pane [aria-label="导入剧本"]'),
   ).not.toBeNull();
+});
+
+it("persists an imported screenplay so it survives a page reload", async () => {
+  let persistedTree: PlayableStoryTree | undefined;
+  vi.spyOn(api, "getPlayableStoryTree").mockImplementation(async () => ({
+    tree: persistedTree,
+    revision: persistedTree ? "revision-2" : "revision-1",
+  }));
+  const save = vi
+    .spyOn(api, "savePlayableStoryTree")
+    .mockImplementation(async (_projectId, nextTree) => {
+      persistedTree = structuredClone(nextTree);
+      return { tree: nextTree, revision: "revision-2" };
+    });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  const fileInput = host.querySelector<HTMLInputElement>(
+    'input[type="file"][accept=".docx,.txt"]',
+  )!;
+  Object.defineProperty(fileInput, "files", {
+    configurable: true,
+    value: [new File(["剧名\n第1集\n1-1 木屋\n她推开门。"], "剧本.txt")],
+  });
+  await act(async () => {
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(save).toHaveBeenCalledOnce();
+  expect(persistedTree?.source?.screenplayText).toContain("她推开门。");
+
+  await act(async () => root?.unmount());
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      createElement(PlayableStoryTreePanel, {
+        projectId: "project-1",
+        visible: true,
+      }),
+    );
+    await Promise.resolve();
+  });
+
+  expect(host.textContent).toContain("木屋");
+  expect(host.textContent).toContain("她推开门。");
 });
 
 it("keeps the update-nodes action wired to canvas synchronization", async () => {
@@ -870,6 +1016,12 @@ it("downloads the full story tree screenplay as Word and TXT", async () => {
     await Promise.resolve();
   });
 
+  const downloadButton = host.querySelector<HTMLButtonElement>(
+    '.story-tree-chapter-footer [aria-label="下载剧本"]',
+  );
+  await act(async () => downloadButton?.click());
+  expect(host.querySelector('[role="menu"][aria-label="下载剧本"]'))
+    .not.toBeNull();
   await act(async () => {
     host
       ?.querySelector<HTMLButtonElement>(
@@ -880,6 +1032,7 @@ it("downloads the full story tree screenplay as Word and TXT", async () => {
   expect(download).toHaveBeenCalledWith(expect.any(Blob), "剧情树剧本.txt");
   expect(await download.mock.calls[0]![0].text()).toContain("第1篇章，第一篇章");
 
+  await act(async () => downloadButton?.click());
   await act(async () => {
     host
       ?.querySelector<HTMLButtonElement>(
@@ -1002,7 +1155,7 @@ it("keeps an AI screenplay draft separate until the author adopts it", async () 
   expect(savedSection?.scriptText).toBe(draft.scriptText);
 });
 
-it("keeps novel and screenplay imports without duplicating AI creation beside chat", async () => {
+it("keeps screenplay import without duplicating AI creation beside chat", async () => {
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
     tree: { version: 1, chapters: [], links: [] },
     revision: "revision-1",
@@ -1022,12 +1175,11 @@ it("keeps novel and screenplay imports without duplicating AI creation beside ch
   });
 
   const actions = host.querySelectorAll(".story-tree-empty button");
-  expect(actions).toHaveLength(2);
-  expect(actions[0]?.textContent).toContain("导入小说并改编");
-  expect(actions[1]?.textContent).toContain("导入剧本");
+  expect(actions).toHaveLength(1);
+  expect(actions[0]?.textContent).toContain("导入剧本");
   expect(host.textContent).not.toContain("AI 从需求创作");
   expect(host.querySelectorAll('input[type="file"][accept=".docx,.txt"]'))
-    .toHaveLength(2);
+    .toHaveLength(1);
 });
 
 it("refreshes the story tree after a completed chat creation", async () => {
@@ -1524,7 +1676,7 @@ it("adds a scene delete action and detaches its linked canvas node", async () =>
             ? "edit"
             : "name",
       ),
-  ).toEqual(["name", "count", "edit"]);
+  ).toEqual(["name", "edit", "count"]);
 
   await act(async () => {
     firstScene

@@ -550,7 +550,7 @@ export interface PromptReference {
  * conversation shows only the label.
  */
 export interface PromptContext {
-  kind: "playable-node" | "playable-element" | "playable-drawing" | "playable-asset" | "playable-moment" | "design-document" | "canvas-board" | "novel-writing-guide";
+  kind: "playable-node" | "playable-element" | "playable-drawing" | "playable-asset" | "playable-moment" | "design-document" | "canvas-board";
   label: string;
   text: string;
 }
@@ -652,7 +652,7 @@ export type ThreadItem = (
       artifact?: ToolArtifact;
       playableStoryCreation?: {
         creationId: string;
-        savedFiles: { novel: string; storyBible: string; originalNovel?: string };
+        savedFiles: { novel: string; storyBible: string };
       };
       images?: PromptImage[];
       webSearch?: WebSearchToolMetadata;
@@ -778,8 +778,6 @@ export interface AnswerQuestionnaireRequest {
 export interface CreateProjectRequest {
   name?: string;
   type?: ProjectType;
-  /** Starts the workspace as a copy of a packaged example (see GET /examples). */
-  exampleId?: string;
   viewport?: Viewport;
   /** Optional path to an existing workspace directory. */
   workspacePath?: string;

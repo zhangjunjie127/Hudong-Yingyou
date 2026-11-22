@@ -22,10 +22,6 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async original => ({
 }));
 vi.doMock(path.resolve("src/renderer/app-sidebar.tsx"), () => ({ AppSidebar: () => null }));
 vi.doMock(path.resolve("src/renderer/project-prompt-creator.tsx"), () => ({ ProjectPromptCreator: () => null }));
-vi.doMock(path.resolve("src/renderer/examples.tsx"), () => ({
-  useExamples: () => ({ examples: [], covers: {} }),
-  ExampleShelf: () => null,
-}));
 vi.doMock(path.resolve("src/renderer/asset-canvas-quick-start.ts"), async original => ({
   ...(await original<typeof import("../src/renderer/asset-canvas-quick-start.js")>()),
   loadQuickStartModels: async () => undefined,
@@ -71,6 +67,11 @@ afterEach(async () => {
 const tick = () => act(async () => vi.advanceTimersByTimeAsync(2_000));
 
 describe("project activity on project lists", () => {
+  it.each([pages[0], pages[2]])("$name no longer renders the example shelf", async ({ view }) => {
+    await act(async () => root.render(view));
+    expect(container.querySelector(".home-explore, .studio-examples")).toBeNull();
+  });
+
   it.each(pages)("refreshes a generated name on $name without changing the cover", async ({ type, view }) => {
     const initial = { ...project("active", type), nameSource: "default" as const };
     listProjects.mockResolvedValue([initial]);

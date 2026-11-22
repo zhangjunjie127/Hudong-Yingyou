@@ -419,11 +419,8 @@ export function createAgentTools(
             text: [
               "The story has been created and saved. Its Story Tree is ready for the user to review; no canvas Nodes were generated.",
               `Structure: ${result.tree.chapters.length} chapters, ${episodeCount} episodes, ${sceneCount} scenes.`,
-              `Novel branch points: ${result.materials.branchPointCount}; branch routes: ${result.materials.branchCount}.`,
-              `Source novel: ${result.savedFiles.novel}`,
-              ...(result.savedFiles.originalNovel
-                ? [`Imported original: ${result.savedFiles.originalNovel}`]
-                : []),
+              `Story branch points: ${result.materials.branchPointCount}; branch routes: ${result.materials.branchCount}.`,
+              `Generated story source: ${result.savedFiles.novel}`,
               `Story outline and character profiles: ${result.savedFiles.storyBible}`,
             ].join("\n"),
           }],

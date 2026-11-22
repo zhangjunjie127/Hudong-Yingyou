@@ -1,8 +1,8 @@
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  importPlayableScreenplay,
   parseDocxDocumentXml,
-  readPlayableNovelText,
 } from "../src/renderer/playable-script-import.js";
 
 afterEach(() => {
@@ -37,24 +37,21 @@ describe("playable screenplay import", () => {
     window.happyDOM.abort();
   });
 
-  it("reads a plain-text novel without trying to parse screenplay headings", async () => {
-    const file = new File(
-      ["第一章\n\n她回到旧城，发现信箱里多了一封信。"],
-      "novel.txt",
-      { type: "text/plain" },
+  it("keeps the exact imported screenplay text for full-script editing", async () => {
+    const source = "剧名\n第1集\n1-1 木屋\n她推开门。";
+    const parsed = await importPlayableScreenplay(
+      new File([source], "剧本.txt", { type: "text/plain" }),
     );
 
-    await expect(readPlayableNovelText(file)).resolves.toBe(
-      "第一章\n\n她回到旧城，发现信箱里多了一封信。",
-    );
+    expect(parsed.tree.source?.screenplayText).toBe(source);
   });
 
-  it("rejects PDF novels while PDF import is disabled", async () => {
-    const file = new File(["%PDF-1.7"], "novel.pdf", {
+  it("rejects PDF files for screenplay import", async () => {
+    const file = new File(["%PDF-1.7"], "unsupported.pdf", {
       type: "application/pdf",
     });
 
-    await expect(readPlayableNovelText(file)).rejects.toThrow(
+    await expect(importPlayableScreenplay(file)).rejects.toThrow(
       "Choose a DOCX or TXT file",
     );
   });

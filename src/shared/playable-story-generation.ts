@@ -30,7 +30,6 @@ export interface PlayableStoryCreationResult {
   savedFiles: {
     novel: string;
     storyBible: string;
-    originalNovel?: string;
   };
 }
 
@@ -39,6 +38,4 @@ export type PlayableStoryCreationMaterialsReview = Pick<
   "materials" | "savedFiles"
 >;
 
-export type PlayableStoryCreationSource =
-  | { kind: "brief"; instruction: string }
-  | { kind: "novel"; text: string; fileName: string };
+export type PlayableStoryCreationSource = { kind: "brief"; instruction: string };

@@ -24,11 +24,16 @@ import { normalizeAssistantText } from "./assistant-thinking.js";
 import { clampReasoningLevel, supportedReasoningLevels } from "../shared/reasoning.js";
 import {
   PLAYABLE_NOVEL_ADAPTATION_SKILL,
-  PLAYABLE_IMPORTED_NOVEL_BRANCHING_SKILL,
   PLAYABLE_NOVEL_SUMMARIZATION_SKILL,
   PLAYABLE_SCREENPLAY_WRITING_SKILL,
+  PLAYABLE_SCREENPLAY_TRANSLATION_SKILL,
   PLAYABLE_STORY_NOVEL_SKILL,
 } from "./playable-screenplay-writing-skill.js";
+import {
+  PLAYABLE_SCREENPLAY_TRANSLATION_MAX_SOURCE_BYTES,
+  type PlayableScreenplayTranslationRequest,
+  type PlayableScreenplayTranslationResult,
+} from "../shared/playable-screenplay-translation.js";
 import type {
   PlayableNovelBranchPlan,
   PlayableStoryCharacter,
@@ -424,6 +429,68 @@ export async function draftPlayableStorySection(
   };
 }
 
+export async function translatePlayableScreenplay(
+  runtime: ModelRuntime,
+  model: RuntimeModel,
+  request: PlayableScreenplayTranslationRequest,
+  reasoningLevel?: AgentReasoningLevel,
+): Promise<PlayableScreenplayTranslationResult> {
+  const scriptText = request.scriptText.trim();
+  if (!scriptText) throw new Error("Provide screenplay text to translate.");
+  if (
+    Buffer.byteLength(scriptText, "utf8") >
+    PLAYABLE_SCREENPLAY_TRANSLATION_MAX_SOURCE_BYTES
+  ) {
+    throw new Error("The screenplay is too large to translate in one request. Split it into smaller parts.");
+  }
+  const prompt = JSON.stringify({
+    direction: request.direction,
+    scriptText,
+  });
+  const response = await runtime.completeSimple(
+    model,
+    {
+      systemPrompt: PLAYABLE_SCREENPLAY_TRANSLATION_SKILL,
+      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+    },
+    {
+      maxTokens: Math.min(model.maxTokens, 32_000),
+      maxRetries: 0,
+      signal: AbortSignal.timeout(300_000),
+      ...modelOptions(model, reasoningLevel),
+    },
+  );
+  if (response.stopReason !== "stop") {
+    throw new Error(screenplayTranslationFailure(response));
+  }
+
+  try {
+    const candidate: unknown = JSON.parse(
+      responseText(response).replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, "$1"),
+    );
+    if (
+      typeof candidate === "object" &&
+      candidate !== null &&
+      "translatedText" in candidate &&
+      typeof candidate.translatedText === "string" &&
+      candidate.translatedText.trim() &&
+      "reviewNotes" in candidate &&
+      Array.isArray(candidate.reviewNotes) &&
+      candidate.reviewNotes.every(
+        (note) => typeof note === "string" && note.trim().length > 0,
+      )
+    ) {
+      return {
+        translatedText: candidate.translatedText.trim(),
+        reviewNotes: candidate.reviewNotes.slice(0, 20).map((note) => note.trim()),
+      };
+    }
+  } catch {
+    // Invalid model output must never replace the screenplay draft.
+  }
+  throw new Error("The model returned an invalid screenplay translation. Try again or choose another model.");
+}
+
 const MAX_PLAYABLE_SCREENPLAY_BYTES = 20 * 1024 * 1024;
 
 export interface PreparedPlayableStoryNovel extends PlayableNovelBranchPlan {
@@ -467,54 +534,7 @@ export async function generatePlayableStoryNovel(
     model,
     PLAYABLE_STORY_NOVEL_SKILL,
     { brief },
-    "novel",
     reasoningLevel,
-  );
-}
-
-export async function structureImportedPlayableStoryNovel(
-  runtime: ModelRuntime,
-  model: RuntimeModel,
-  novelText: string,
-  sourceFileName: string,
-  reasoningLevel?: AgentReasoningLevel,
-): Promise<PreparedPlayableStoryNovel> {
-  const sourceNovel = novelText.trim();
-  if (!sourceNovel) throw new Error("The imported novel is empty.");
-  if (Buffer.byteLength(sourceNovel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES) {
-    throw new Error("The novel exceeds the 1 MB automatic adaptation limit.");
-  }
-  const sourceFile = boundedText(sourceFileName || "小说原文", 240);
-  const contextBudget = Math.max(6_000, Math.floor(model.contextWindow * 0.55));
-  let adaptationSource = sourceNovel;
-  let sourceIsSummary = false;
-  const makeInput = (novel: string, isSummary: boolean) => ({
-    sourceFileName: sourceFile,
-    sourceMaterialType: isSummary ? "chronological_summary" : "novel",
-    novel,
-  });
-  if (JSON.stringify(makeInput(adaptationSource, sourceIsSummary)).length > contextBudget) {
-    adaptationSource = await summarizePlayableNovel(
-      runtime,
-      model,
-      sourceNovel,
-      sourceFile,
-      reasoningLevel,
-    );
-    sourceIsSummary = true;
-  }
-  const input = makeInput(adaptationSource, sourceIsSummary);
-  if (JSON.stringify(input).length > contextBudget) {
-    throw new Error("The novel is too large for the selected model's context after automatic review.");
-  }
-  return completePlayableNovelStructure(
-    runtime,
-    model,
-    PLAYABLE_IMPORTED_NOVEL_BRANCHING_SKILL,
-    input,
-    "adaptation",
-    reasoningLevel,
-    true,
   );
 }
 
@@ -523,9 +543,7 @@ async function completePlayableNovelStructure(
   model: RuntimeModel,
   systemPrompt: string,
   input: Record<string, unknown>,
-  stage: "novel" | "adaptation",
   reasoningLevel?: AgentReasoningLevel,
-  markAiBranches = false,
 ): Promise<PreparedPlayableStoryNovel> {
   let issue = "";
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -552,12 +570,12 @@ async function completePlayableNovelStructure(
     );
     if (response.stopReason !== "stop") {
       throw new Error(
-        storyCreationFailure(response, stage, response.stopReason === "aborted"),
+        storyCreationFailure(response, "novel", response.stopReason === "aborted"),
       );
     }
     const novelStructure = responseText(response);
     try {
-      return parsePlayableNovelStructure(novelStructure, markAiBranches);
+      return parsePlayableNovelStructure(novelStructure);
     } catch (cause) {
       issue = cause instanceof Error ? cause.message : String(cause);
       if (attempt === 1) {
@@ -570,7 +588,6 @@ async function completePlayableNovelStructure(
 
 function parsePlayableNovelStructure(
   text: string,
-  markAiBranches: boolean,
 ): PreparedPlayableStoryNovel {
   let candidate: unknown;
   try {
@@ -672,7 +689,7 @@ function parsePlayableNovelStructure(
   if (!mainline.some((block) => block.type === "prose")) {
     throw new Error("The mainline must contain story prose.");
   }
-  const textBody = renderNovelBlocks(mainline, "mainline", markAiBranches);
+  const textBody = renderNovelBlocks(mainline, "mainline");
   const renderedNovel = `【主线】\n\n${textBody}`.trim();
   if (Buffer.byteLength(renderedNovel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES) {
     throw new Error("The model returned an empty or oversized novel. Add a shorter target length to your brief and try again.");
@@ -694,7 +711,6 @@ function hasNovelProse(block: PlayableNovelBlock): boolean {
 function renderNovelBlocks(
   blocks: readonly PlayableNovelBlock[],
   scope: "mainline" | "branch",
-  markAiBranches: boolean,
 ): string {
   const lines: string[] = [];
   let previousWasMergedBranch = false;
@@ -709,9 +725,8 @@ function renderNovelBlocks(
     }
     lines.push(`【分支点：${block.decision}】`);
     block.options.forEach((option, index) => {
-      const aiMark = markAiBranches ? "·AI补写" : "";
-      lines.push(`【分支${["一", "二", "三", "四"][index]}${aiMark}：${option.label}】`);
-      lines.push(renderNovelBlocks(option.content, "branch", markAiBranches));
+      lines.push(`【分支${["一", "二", "三", "四"][index]}：${option.label}】`);
+      lines.push(renderNovelBlocks(option.content, "branch"));
     });
     if (block.convergence) {
       lines.push(scope === "mainline" ? "【汇合回主线】" : "【汇合回本分支】");
@@ -738,9 +753,9 @@ export async function adaptPlayableNovel(
   materials: PlayableStoryMaterials;
 }> {
   const sourceNovel = novelText.trim();
-  if (!sourceNovel) throw new Error("The imported novel is empty.");
+  if (!sourceNovel) throw new Error("The generated story is empty.");
   if (Buffer.byteLength(sourceNovel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES) {
-    throw new Error("The novel exceeds the 1 MB automatic adaptation limit.");
+    throw new Error("The generated story exceeds the 1 MB screenplay-conversion limit.");
   }
   if (
     !branchPlan ||
@@ -1537,6 +1552,19 @@ function screenplayDraftFailure(
     case "error": return "The model could not write this screenplay scene. Try again or choose another model.";
     case "stop": return "The model returned no screenplay text. Try again or choose another model.";
     default: return "The model did not finish the screenplay draft. Try again or choose another model.";
+  }
+}
+
+function screenplayTranslationFailure(
+  response: Awaited<ReturnType<ModelRuntime["completeSimple"]>>,
+): string {
+  if (response.errorMessage?.trim()) return response.errorMessage.trim();
+  switch (response.stopReason) {
+    case "length": return "The screenplay translation reached the output limit. Translate fewer scenes at a time.";
+    case "aborted": return "Screenplay translation was interrupted. Try again.";
+    case "error": return "The model could not translate the screenplay. Try again or choose another model.";
+    case "stop": return "The model returned no screenplay translation. Try again or choose another model.";
+    default: return "The model did not finish the screenplay translation. Try again or choose another model.";
   }
 }
 

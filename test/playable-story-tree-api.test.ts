@@ -196,6 +196,77 @@ describe("playable story tree API", () => {
     });
   });
 
+  it("translates a complete screenplay without saving over the project", async () => {
+    const dataDirectory = await mkdtemp(path.join(tmpdir(), "story-screenplay-translate-api-"));
+    dataDirectories.push(dataDirectory);
+    const model = {
+      provider: "openai",
+      id: "screenplay-translator-test",
+      name: "Screenplay Translator Test",
+      api: "openai-completions",
+      baseUrl: "https://fixture.example/v1",
+      reasoning: false,
+      input: ["text"],
+      contextWindow: 128_000,
+      maxTokens: 8_000,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    };
+    const completeSimple = vi.fn(async () => ({
+      role: "assistant",
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          translatedText: "Episode 1\n1-1 Cabin\nShe opens the door.",
+          reviewNotes: [],
+        }),
+      }],
+      stopReason: "stop",
+    }));
+    const app = createApp({
+      dataDirectory,
+      createModelRuntime: async () =>
+        ({
+          getModel: () => model,
+          hasConfiguredAuth: () => true,
+          listCredentials: async () => [],
+          registerProvider: () => {},
+          unregisterProvider: () => {},
+          completeSimple,
+        }) as never,
+    });
+    apps.push(app);
+    const project = (
+      await app.inject({
+        method: "POST",
+        url: "/projects",
+        payload: { name: "Screenplay Translator", type: "interactive-story" },
+      })
+    ).json();
+    const sourceText = "第1集\n1-1 木屋\n她推开门。";
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/projects/${project.id}/playable/story-tree/translate`,
+      payload: {
+        direction: "zh-en",
+        scriptText: sourceText,
+        model: { provider: "openai", id: "screenplay-translator-test" },
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      translatedText: "Episode 1\n1-1 Cabin\nShe opens the door.",
+      reviewNotes: [],
+    });
+    expect(completeSimple).toHaveBeenCalledOnce();
+    const screenplay = await app.inject({
+      method: "GET",
+      url: `/projects/${project.id}/playable/story-tree`,
+    });
+    expect(screenplay.json().tree).toBeUndefined();
+  });
+
   it("creates a story tree from a brief, saves source materials locally, and leaves the canvas untouched", async () => {
     const dataDirectory = await mkdtemp(path.join(tmpdir(), "story-creation-api-"));
     dataDirectories.push(dataDirectory);
@@ -391,231 +462,8 @@ describe("playable story tree API", () => {
     expect(canvasAfter.json()).toEqual(canvasBefore.json());
   });
 
-  it("adapts an imported novel through the same automatic story-tree pipeline", async () => {
-    const dataDirectory = await mkdtemp(path.join(tmpdir(), "novel-adaptation-api-"));
-    dataDirectories.push(dataDirectory);
-    const model = {
-      provider: "openai",
-      id: "novel-adaptation-test",
-      name: "Novel Adaptation Test",
-      api: "openai-completions",
-      baseUrl: "https://fixture.example/v1",
-      reasoning: false,
-      input: ["text"],
-      contextWindow: 128_000,
-      maxTokens: 8_000,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    };
-    const sourceNovel = "第一章\n林夏回到旧城，发现信箱里多了一封没有署名的信。";
-    const structuredNovel = JSON.stringify({
-      mainline: [
-        { type: "prose", text: sourceNovel },
-        {
-          type: "branch",
-          decision: "如何处理来信",
-          options: [
-            {
-              label: "立即拆信",
-              content: [{ type: "prose", text: "林夏拆开信，找到旧城地址。" }],
-            },
-            {
-              label: "交给警方",
-              content: [{ type: "prose", text: "林夏先拍下信件，再将它交给警方。" }],
-            },
-          ],
-          convergence: "警方登记线索后，林夏继续调查地址。",
-        },
-      ],
-    });
-    const screenplay = [
-      "第1篇章，旧城",
-      "第1集：来信",
-      "1-1 信箱",
-      "▲林夏发现一封没有署名的信。",
-      "选项一：立即拆开信",
-      "选项二：把信交给警方",
-      "1-2 拆信【分支：AI补充·待审阅·拆信】",
-      "林夏拆开信，发现里面写着旧城的地址。",
-      "1-3 交给警方【分支：AI补充·待审阅·警方】",
-      "林夏先拍下信封，再把信交给警方登记。",
-      "1-4 线索汇合【汇合】",
-      "警方登记了线索，林夏继续调查信中地址。",
-    ].join("\n");
-    const parsed = parseScreenplayText(screenplay.split("\n"), "novel.txt");
-    const outputs = [
-      structuredNovel,
-      JSON.stringify({
-        outline: "林夏沿着来信调查旧城里的秘密。",
-        characters: [{ name: "林夏", role: "主角", description: "回乡调查的记者。" }],
-        screenplay,
-      }),
-      JSON.stringify({
-        sections: parsed.tree.chapters.flatMap((chapter) =>
-          chapter.episodes.flatMap((episode) =>
-            episode.sections.map((section) => ({
-              id: section.id,
-              kind: section.kind,
-              objective: "取得第一条线索",
-              prerequisite: "",
-            })),
-          ),
-        ),
-        links: parsed.tree.links.map(({ fromSectionId, toSectionId, label }) => ({
-          fromSectionId,
-          toSectionId,
-          label,
-          status: "confirmed",
-        })),
-      }),
-    ];
-    const completeSimple = vi.fn(async () => ({
-      role: "assistant",
-      content: [{ type: "text", text: outputs.shift()! }],
-      stopReason: "stop",
-    }));
-    const app = createApp({
-      dataDirectory,
-      createModelRuntime: async () =>
-        ({
-          getModel: () => model,
-          hasConfiguredAuth: () => true,
-          listCredentials: async () => [],
-          registerProvider: () => {},
-          unregisterProvider: () => {},
-          completeSimple,
-        }) as never,
-    });
-    apps.push(app);
-    const project = (
-      await app.inject({
-        method: "POST",
-        url: "/projects",
-        payload: { name: "Novel Adaptation", type: "interactive-story" },
-      })
-    ).json();
-    const url = `/projects/${project.id}/playable/story-tree`;
-    const current = await app.inject({ method: "GET", url });
-    const canvasBefore = await app.inject({
-      method: "GET",
-      url: `/projects/${project.id}/playable/codebase`,
-    });
-    const response = await app.inject({
-      method: "POST",
-      url: `${url}/create`,
-      payload: {
-        revision: current.json().revision,
-        source: { kind: "novel", text: sourceNovel, fileName: "novel.txt" },
-        model: { provider: "openai", id: "novel-adaptation-test" },
-      },
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.json().materials.sourceNovel).toContain("【分支点：如何处理来信】");
-    expect(response.json().materials.sourceFileName).toBe("novel.txt");
-    expect(completeSimple).toHaveBeenCalledTimes(3);
-    expect(response.json().savedFiles.originalNovel).toMatch(
-      /^editor\/creations\/.+\/source-original\.txt$/u,
-    );
-    expect(await readFile(
-      path.join(project.workspacePath, response.json().savedFiles.novel),
-      "utf8",
-    )).toContain("【分支一·AI补写：立即拆信】");
-    expect(await readFile(
-      path.join(project.workspacePath, response.json().savedFiles.originalNovel),
-      "utf8",
-    )).toBe(sourceNovel);
-    const review = await app.inject({
-      method: "GET",
-      url: `${url}/creations/${response.json().creationId}`,
-    });
-    expect(review.json().savedFiles.originalNovel).toBe(
-      response.json().savedFiles.originalNovel,
-    );
-    expect(review.json().materials).toMatchObject({
-      branchPointCount: 1,
-      branchCount: 2,
-    });
-    expect(playableStoryTreeSections(response.json().tree)).toHaveLength(4);
-    expect(response.json().tree.links).toHaveLength(4);
-    const canvasAfter = await app.inject({
-      method: "GET",
-      url: `/projects/${project.id}/playable/codebase`,
-    });
-    expect(canvasAfter.json()).toEqual(canvasBefore.json());
-  });
-
-  it("preserves an imported original before a failed novel-stage branch pass", async () => {
-    const dataDirectory = await mkdtemp(path.join(tmpdir(), "novel-branch-retry-api-"));
-    dataDirectories.push(dataDirectory);
-    const model = {
-      provider: "openai",
-      id: "novel-branch-retry-test",
-      name: "Novel Branch Retry Test",
-      api: "openai-completions",
-      baseUrl: "https://fixture.example/v1",
-      reasoning: false,
-      input: ["text"],
-      contextWindow: 128_000,
-      maxTokens: 8_000,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    };
-    const sourceNovel = "一份旧档案揭开了小镇失踪案的秘密。";
-    const completeSimple = vi.fn(async () => ({
-      role: "assistant",
-      content: [{ type: "text", text: JSON.stringify({ mainline: [] }) }],
-      stopReason: "stop",
-    }));
-    const app = createApp({
-      dataDirectory,
-      createModelRuntime: async () =>
-        ({
-          getModel: () => model,
-          hasConfiguredAuth: () => true,
-          listCredentials: async () => [],
-          registerProvider: () => {},
-          unregisterProvider: () => {},
-          completeSimple,
-        }) as never,
-    });
-    apps.push(app);
-    const project = (
-      await app.inject({
-        method: "POST",
-        url: "/projects",
-        payload: { name: "Imported Original", type: "interactive-story" },
-      })
-    ).json();
-    const url = `/projects/${project.id}/playable/story-tree`;
-    const current = await app.inject({ method: "GET", url });
-    const response = await app.inject({
-      method: "POST",
-      url: `${url}/create`,
-      payload: {
-        revision: current.json().revision,
-        source: { kind: "novel", text: sourceNovel, fileName: "original.txt" },
-        model: { provider: "openai", id: "novel-branch-retry-test" },
-      },
-    });
-
-    expect(response.statusCode).toBe(502);
-    expect(response.json().error).toContain("novel-stage branch structure is invalid");
-    expect(completeSimple).toHaveBeenCalledTimes(2);
-    const creationId = /editor\/creations\/([0-9a-f-]{36})\/source-novel\.md/u.exec(
-      response.json().error,
-    )?.[1];
-    expect(creationId).toBeTruthy();
-    expect(await readFile(
-      path.join(project.workspacePath, "editor", "creations", creationId!, "source-novel.md"),
-      "utf8",
-    )).toBe(sourceNovel);
-    expect(await readFile(
-      path.join(project.workspacePath, "editor", "creations", creationId!, "source-original.txt"),
-      "utf8",
-    )).toBe(sourceNovel);
-  });
-
-  it("rejects novels above 1 MB before saving or contacting the model", async () => {
-    const dataDirectory = await mkdtemp(path.join(tmpdir(), "novel-size-limit-api-"));
+  it("rejects novel-import payloads on the story-generation API", async () => {
+    const dataDirectory = await mkdtemp(path.join(tmpdir(), "story-tree-no-novel-import-api-"));
     dataDirectories.push(dataDirectory);
     const createModelRuntime = vi.fn();
     const app = createApp({ dataDirectory, createModelRuntime });
@@ -624,7 +472,7 @@ describe("playable story tree API", () => {
       await app.inject({
         method: "POST",
         url: "/projects",
-        payload: { name: "Novel Size Limit", type: "interactive-story" },
+        payload: { name: "Story Brief", type: "interactive-story" },
       })
     ).json();
     const url = `/projects/${project.id}/playable/story-tree`;
@@ -635,17 +483,12 @@ describe("playable story tree API", () => {
       url: `${url}/create`,
       payload: {
         revision: current.json().revision,
-        source: {
-          kind: "novel",
-          text: "甲".repeat(500_001),
-          fileName: "over-limit.txt",
-        },
-        model: { provider: "openai", id: "novel-size-limit-test" },
+        source: { kind: "novel", text: "旧小说正文", fileName: "story.txt" },
       },
     });
 
-    expect(response.statusCode).toBe(413);
-    expect(response.json().error).toContain("1 MB");
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toContain("story brief");
     expect(createModelRuntime).not.toHaveBeenCalled();
   });
 

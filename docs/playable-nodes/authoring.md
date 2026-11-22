@@ -153,8 +153,8 @@ Connecting can happen two ways, and both produce the same edges:
 
 On the canvas, the Story Tree panel stays beside the Agent chat, with the
 **Screenplay** and **Story Tree** panes visible side by side. The Screenplay pane
-owns chapter, episode, and scene organization. Import a screenplay or novel as
-`.docx` or `.txt`.
+owns chapter, episode, and scene organization. Import a screenplay as `.docx` or
+`.txt`.
 The editor groups recognizable chapter, episode, and numbered
 scene headings, labels dialogue, operations, choices, and state changes, and
 proposes links from screenplay evidence. A unique match between a choice or
@@ -168,15 +168,6 @@ such as `Cabin_1` and `Cabin_2`; numbering restarts in the next episode. The
 suffix changes only the scene label, not the screenplay source text, and helps
 video matching distinguish repeated scenes. AI analysis adds scene metadata
 and route suggestions without replacing the original story beats.
-
-Novel adaptation includes a separate interaction-design pass when the first
-screenplay is still linear. It adds at least one choice with distinct branch
-Scenes and a shared convergence Scene, while keeping a canon-preserving route.
-Newly invented branch material is marked **AI supplement · needs review**;
-ordinary operations such as clicking or dragging do not become story choices.
-The tree is not accepted as interactively structured unless each option links
-to its own branch and those branches link to the convergence Scene. This does
-not generate or update canvas Scenes; review the Story Tree first.
 
 The **Story Tree** pane is a read-only view of the story flow: chapter, episode,
 and scene order, scene metadata, and branch destinations. Pending-generation
@@ -310,31 +301,24 @@ labels branch, merge, and ending scenes, and preserves each scene's screenplay
 body. PDF uses the browser's print dialog; choose **Save as PDF** there. The
 existing Story Tree outline export remains available separately.
 
-### Creating a story from a brief or novel
+### Creating a story from a brief
 
 When the Story Tree is empty, describe the story you want in the existing
-left-side Agent chat. The novel stage writes and saves labeled mainline prose
-and complete prose for every meaningful branch point; each point has 2 to 4
-options, and further branch points may appear inside an option when the story
-needs them. Branches may converge back to their enclosing line, but convergence
-is not required. A screenplay adaptation must preserve the novel's branch-point,
-option, and convergence counts; it retries once on a mismatch and stops instead
-of inventing branches later. The workflow then creates the outline, characters,
-episodes, scenes, operations, choices, and Story Tree. For a new story, the
-original brief is also supplied during adaptation so explicit episode, scene,
-format, and length requirements carry through the novel stage. Invalid
-structured scene analysis gets one automatic format retry. Long source text is
-summarized in chronological chunks before adaptation; completed chunk summaries
-are not checkpointed across process restarts, so a failed retry repeats that
-model work while keeping the saved source novel. The current extracted-text
-limit is 1 MB.
-
-To adapt an existing novel, choose **Import and adapt novel** and select a DOCX
-or TXT file. The imported original is saved separately before analysis. The
-system then creates a branch-marked novel draft from the source, preserving the
-original file, and uses that draft for the same outline, character, screenplay,
-and Story Tree pipeline. Both novel files, the outline, character profiles, and
-branch counts are available in the creation review.
+left-side Agent chat. AI first creates a structured source story with labeled
+mainline prose and complete prose for each meaningful branch point; each point
+has 2 to 4 options, and further branch points may appear inside an option when
+the story needs them. Branches may converge back to their enclosing line, but
+convergence is not required. The screenplay-generation stage preserves the
+source story's branch-point, option, and convergence counts; it retries once on
+a mismatch and stops instead of inventing branches later. The workflow then
+creates the outline, characters, episodes, scenes, operations, choices, and
+Story Tree. The original brief is also supplied during screenplay generation so
+explicit episode, scene, format, and length requirements carry through. Invalid
+structured scene analysis gets one automatic format retry. Long generated source
+stories are summarized in chronological chunks before screenplay generation;
+completed chunk summaries are not checkpointed across process restarts, so a
+failed retry repeats that model work while keeping the saved source story. The
+generated source story limit is 1 MB.
 
 Creation stops on the Story Tree for review. It does not generate canvas nodes
 or alter the canvas. Review or edit the result, then start node generation as a

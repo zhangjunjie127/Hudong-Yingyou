@@ -14,7 +14,6 @@ import {
   renameProject,
   waitForRuntime,
 } from "./api.js";
-import { ExampleShelf, useExamples } from "./examples.js";
 import { Plus, RefreshCw } from "./icons.js";
 import { AppSidebar } from "./app-sidebar.js";
 import { ProjectCard } from "./project-card.js";
@@ -64,12 +63,8 @@ export function GameStudioHome({
   const [createOpen, setCreateOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<ProjectState>();
   const renameTrigger = useRef<HTMLElement | null>(null);
-  const { examples, covers } = useExamples();
-  const { sectionRef, columns, recentProjectLimit } = useProjectShelfLayout();
+  const { sectionRef, recentProjectLimit } = useProjectShelfLayout();
   const visibleProjects = projects.slice(0, recentProjectLimit);
-  const studioExamples = examples
-    .filter((example) => example.type === projectType)
-    .slice(0, columns);
 
   async function load(): Promise<void> {
     setPhase("loading");
@@ -195,21 +190,6 @@ export function GameStudioHome({
           ) : null}
         </section>
 
-        {studioExamples.length > 0 ? (
-          <section
-            className="home-discover home-explore studio-examples"
-            aria-labelledby="studio-examples-heading"
-          >
-            <div className="studio-section-heading">
-              <h2 id="studio-examples-heading">{t("studio.examples")}</h2>
-            </div>
-            <ExampleShelf
-              examples={studioExamples}
-              covers={covers}
-              onOpenProject={onOpenProject}
-            />
-          </section>
-        ) : null}
       </section>
       {renameTarget ? (
         <ProjectRenameDialog

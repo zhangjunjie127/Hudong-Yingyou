@@ -27,7 +27,6 @@ const CONTEXT_ICONS: Record<PromptContext["kind"], IconComponent> = {
   "playable-moment": Film,
   "design-document": FileText,
   "canvas-board": Layers3,
-  "novel-writing-guide": FileText,
 };
 
 export function PromptContextIcon({ kind }: { kind: PromptContext["kind"] }) {

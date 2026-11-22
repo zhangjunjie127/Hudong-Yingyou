@@ -5,7 +5,7 @@ describe("Editor prompt context", () => {
   const contexts = [
     { kind: "playable-node" as const, label: "Lobby", text: "The user has Node \"lobby\" open." },
     { kind: "playable-element" as const, label: "<button> \"Go\"", text: "Picked." },
-    { kind: "novel-writing-guide" as const, label: "Guided novel writing", text: "Follow the six-step writing guide." },
+    { kind: "canvas-board" as const, label: "Story planning board", text: "The user is viewing the story planning board." },
   ];
 
   it("round-trips a block appended to a prompt", () => {
@@ -15,7 +15,7 @@ describe("Editor prompt context", () => {
     expect(promptContextLabels(`\n\n<local-attachments>\n{}\n</local-attachments>${block}`)).toEqual([
       { kind: "playable-node", label: "Lobby" },
       { kind: "playable-element", label: "<button> \"Go\"" },
-      { kind: "novel-writing-guide", label: "Guided novel writing" },
+      { kind: "canvas-board", label: "Story planning board" },
     ]);
   });
 

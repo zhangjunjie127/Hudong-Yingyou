@@ -194,18 +194,6 @@ export class ArtifactBuilder {
     return preparePlayableProject(project, definition, this.library, this.playerDirectory, `${PLAYTEST_SCOPE_PREFIX}${project.id}`);
   }
 
-  /**
-   * Builds an exported Player for an example workspace that is not a project.
-   * Draft rules are enough here because example packaging checks the workspace.
-   */
-  async preparePlayableExample(workspacePath: string, exampleId: string): Promise<string> {
-    if (!this.library || !this.playerDirectory) throw new ArtifactBuildError("Exported Player is not built. Run bun run build:player first.");
-    await assertNodePlayerBuilt(this.playerDirectory);
-    const definition = await buildPlayableProject(workspacePath, "draft");
-    if (!definition) throw new ArtifactBuildError("This example has no graph.json.");
-    return preparePlayableProject({ id: exampleId, workspacePath }, definition, this.library, this.playerDirectory, `example:${exampleId}`);
-  }
-
 }
 
 async function prepareEditableInteractiveStoryProject(

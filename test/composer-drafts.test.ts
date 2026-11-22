@@ -1,6 +1,7 @@
 import { File } from "node:buffer";
 import { describe, expect, it, vi } from "vitest";
 import { createComposerDraftStore } from "../src/renderer/composer-drafts.js";
+import { createWritingGuideDraft } from "../src/renderer/writing-guide.js";
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -34,8 +35,9 @@ describe("conversation composer drafts", () => {
   it("restores text, capability selections, planning and explicit references after a reload", () => {
     const storage = memoryStorage();
     const draft = createComposerDraftStore(storage).get(scope);
+    const writingGuide = { ...createWritingGuideDraft(), step: 2, answers: { genre: "suspense", premise: "A missing witness" } };
     draft.update({ prompt: "  revise this\n", mentions: [plugin], selectedSkill: "writer", selectedPlugin: plugin,
-      planning: true, novelGuide: true, reference: { text: "the earlier answer" },
+      planning: true, writingGuide, reference: { text: "the earlier answer" },
       designReference: { references: [{ type: "workspace-file", path: "canvas/documents/design.md" }],
         context: { kind: "design-document", label: "Game design", text: "Reference this document" } },
       attachments: [{ id: "file-1", file: new File(["attachment"], "notes.txt") as unknown as globalThis.File, relativePath: "notes.txt" }],
@@ -43,11 +45,63 @@ describe("conversation composer drafts", () => {
 
     const restored = createComposerDraftStore(storage).get(scope).getSnapshot();
     expect(restored).toMatchObject({ prompt: "  revise this\n", mentions: [plugin], selectedSkill: "writer", selectedPlugin: plugin,
-      planning: true, novelGuide: true, reference: draft.getSnapshot().reference, designReference: draft.getSnapshot().designReference });
+      planning: true, writingGuide, reference: draft.getSnapshot().reference, designReference: draft.getSnapshot().designReference });
     expect(restored.attachments).toEqual([]);
     expect(restored.submitting).toBe(false);
     expect(restored.focusRequestId).toBeUndefined();
     expect([...storage.values.values()][0]).not.toContain("attachment");
+  });
+
+  it("drops the removed novel-guide flag when an older draft is edited", () => {
+    const storage = memoryStorage();
+    const key = "ohmygame:composer-draft:v1:project-a:chat-a";
+    storage.setItem(key, JSON.stringify({
+      version: 1,
+      prompt: "Continue this story",
+      mentions: [],
+      planning: false,
+      novelGuide: true,
+    }));
+
+    const draft = createComposerDraftStore(storage).get(scope);
+    expect(draft.getSnapshot()).not.toHaveProperty("novelGuide");
+    draft.update({ prompt: "Continue this story with a new scene" });
+    expect(JSON.parse(storage.getItem(key) ?? "null")).not.toHaveProperty("novelGuide");
+  });
+
+  it("migrates a saved creative guide and drops removed production settings", () => {
+    const storage = memoryStorage();
+    storage.setItem("ohmygame:composer-draft:v1:project-a:chat-a", JSON.stringify({
+      version: 1,
+      prompt: "",
+      mentions: [],
+      planning: false,
+      writingGuide: {
+        stage: "questions",
+        step: 9,
+        answers: {
+          genre: "suspense",
+          branching: "multiple-endings",
+          visualStyle: "2d-ink",
+          platform: "douyin",
+          aspectRatio: "9:16",
+          resolution: "720p",
+        },
+        revision: "",
+        refinedBrief: "剧本类型：悬疑推理\n视频风格：2D水墨武侠\n目标平台：抖音\n画面比例：9:16\n清晰度：720P",
+        orderVersion: 2,
+      },
+    }));
+
+    const guide = createComposerDraftStore(storage).get(scope).getSnapshot().writingGuide;
+
+    expect(guide).toMatchObject({
+      stage: "review",
+      step: 5,
+      answers: { genre: "suspense", branching: "multiple-endings" },
+      refinedBrief: "剧本类型：悬疑推理",
+      orderVersion: 3,
+    });
   });
 
   it("preserves an initial capability draft without requiring a first keystroke", () => {

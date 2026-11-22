@@ -35,7 +35,6 @@ import { findAgentModel, preferredAgentModel } from "../shared/agent-models.js";
 import { isWebRuntimeProjectType, supportsWebPreview, webPreviewSettingsChanged } from "../shared/project-runtime.js";
 import { groupThreadItems } from "../shared/turns.js";
 import { RuntimeEventBus } from "../shared/events.js";
-import { EXAMPLE_ID_PATTERN } from "../shared/examples.js";
 import { clampReasoningLevel, parseReasoningLevel, supportedReasoningLevels } from "../shared/reasoning.js";
 import { matchesBearerToken } from "./access.js";
 import { AgentManager, conversationItems, createPiSession, loadPiSkillCatalog, loadPiSkills, type RuntimeModel, type SessionFactory } from "./agent.js";
@@ -49,7 +48,7 @@ import { isAgentRuntimeId, nativeEffort, type AgentRuntimeId, type AnswerApprova
 import { ConversationManager, type StoredConversation } from "./conversations.js";
 import { ConversationImageStore } from "./conversation-images.js";
 import { OwnedPlaytestDriver } from "./owned-playtest.js";
-import { adaptPlayableNovel, draftPlayableStorySection, generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generatePlayableStoryNovel, generateProjectName, structureImportedPlayableStoryNovel, type PreparedPlayableStoryNovel } from "./text-generation.js";
+import { adaptPlayableNovel, draftPlayableStorySection, generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generatePlayableStoryNovel, generateProjectName, translatePlayableScreenplay } from "./text-generation.js";
 import { ProjectNaming, type ProjectNameGenerator } from "./project-naming.js";
 import { resolveCanvasTextReferences } from "./canvas-text-references.js";
 import type { CanvasDocumentGenerationRequest, CanvasDocumentDetail } from "../shared/canvas-document.js";
@@ -62,7 +61,6 @@ import { PlayableDraftServer } from "./playable-draft-server.js";
 import { promptContextBlock } from "./prompt-context.js";
 import { PreviewManager, PreviewCancelledError } from "./preview.js";
 import { ProjectAssetError, ProjectManager, ProjectLibraryReferenceError, ProjectWorkspaceError } from "./projects.js";
-import { ExampleError, ExampleStore } from "./examples.js";
 import { ModelAuthError, ModelAuthManager } from "./model-auth.js";
 import { ModelEndpointSettingsStore } from "./model-endpoint-settings.js";
 import { OpenAIImageSettingsStore } from "./openai-image-settings.js";
@@ -141,16 +139,17 @@ import {
 } from "../shared/playable-story-tree.js";
 import { createPlayableStoryTreeWordDocument } from "./playable-story-tree-export.js";
 import {
-  PLAYABLE_STORY_SOURCE_MAX_BYTES,
+  PLAYABLE_SCREENPLAY_TRANSLATION_MAX_SOURCE_BYTES,
+  isPlayableScreenplayTranslationDirection,
+} from "../shared/playable-screenplay-translation.js";
+import {
   type PlayableStoryCreationResult,
   type PlayableStoryCreationSource,
 } from "../shared/playable-story-generation.js";
 import {
   readSavedPlayableStoryMaterials,
-  replaceSavedPlayableStorySourceNovel,
   savePlayableStoryBible,
   savePlayableStorySourceNovel,
-  type SavedPlayableStorySource,
 } from "./playable-story-material-store.js";
 import { PLAYABLE_PRESETS } from "./playable-presets.js";
 import {
@@ -183,8 +182,6 @@ export interface AppOptions {
   bundledPluginsDirectory?: string;
   preinstalledPluginsDirectory?: string;
   interactiveStoryPlayerDirectory?: string;
-  /** Examples prepared by scripts/prepare-examples.ts; omitted means no examples. */
-  examplesDirectory?: string;
   playtestDriver?: GameRuntimeAdapter;
   webSearchFetch?: typeof fetch;
   networkSettings?: NetworkSettingsService;
@@ -197,7 +194,6 @@ const createProjectSchema = {
     properties: {
       name: { type: "string", maxLength: 200 },
       type: { type: "string", enum: [...PROJECT_TYPE_IDS, ...LEGACY_PROJECT_TYPE_IDS] },
-      exampleId: { type: "string", pattern: EXAMPLE_ID_PATTERN, maxLength: 80 },
       viewport: {
         type: "object",
         additionalProperties: false,
@@ -329,7 +325,7 @@ const promptSchema = {
           additionalProperties: false,
           required: ["kind", "label", "text"],
           properties: {
-            kind: { enum: ["playable-node", "playable-element", "playable-drawing", "playable-asset", "playable-moment", "design-document", "canvas-board", "novel-writing-guide"] },
+            kind: { enum: ["playable-node", "playable-element", "playable-drawing", "playable-asset", "playable-moment", "design-document", "canvas-board"] },
             label: { type: "string", minLength: 1, maxLength: 200 },
             text: { type: "string", minLength: 1, maxLength: 16_000 },
           },
@@ -606,7 +602,6 @@ export function createApp(options: AppOptions = {}) {
   const playerDirectory = options.interactiveStoryPlayerDirectory ?? path.join(repositoryRoot, "dist", "player");
   const artifacts = new ArtifactBuilder(library, playerDirectory, dataDirectory);
   const playableDrafts = new PlayableDraftServer((project) => artifacts.preparePlayableDraft(project));
-  const examples = new ExampleStore(options.examplesDirectory, (workspacePath, exampleId) => artifacts.preparePlayableExample(workspacePath, exampleId));
   const previews = new PreviewManager(events);
   const checkpoints = new CheckpointStore();
   const projectWrites = new ProjectWrites();
@@ -864,48 +859,18 @@ export function createApp(options: AppOptions = {}) {
         defaultReasoningLevel(project.workspacePath, piAgentDirectory),
       );
       signal?.throwIfAborted();
-      const sourceFileName =
-        (source.kind === "brief"
-          ? "AI创作小说.txt"
-          : source.fileName.trim() || "导入小说.txt"
-        ).slice(0, 240);
-      let novelDraft: PreparedPlayableStoryNovel;
-      let savedSource: SavedPlayableStorySource;
-      if (source.kind === "brief") {
-        novelDraft = await generatePlayableStoryNovel(
-          runtime,
-          model,
-          source.instruction,
-          reasoning,
-        );
-        signal?.throwIfAborted();
-        savedSource = await savePlayableStorySourceNovel(
-          project.workspacePath,
-          novelDraft.text,
-        );
-      } else {
-        const importedNovel = source.text.trim();
-        savedSource = await savePlayableStorySourceNovel(
-          project.workspacePath,
-          importedNovel,
-          importedNovel,
-        );
-        savedNovelPath = savedSource.novelPath;
-        signal?.throwIfAborted();
-        novelDraft = await structureImportedPlayableStoryNovel(
-          runtime,
-          model,
-          importedNovel,
-          sourceFileName,
-          reasoning,
-        );
-        signal?.throwIfAborted();
-        await replaceSavedPlayableStorySourceNovel(
-          project.workspacePath,
-          savedSource.id,
-          novelDraft.text,
-        );
-      }
+      const sourceFileName = "AI创作小说.txt";
+      const novelDraft = await generatePlayableStoryNovel(
+        runtime,
+        model,
+        source.instruction,
+        reasoning,
+      );
+      signal?.throwIfAborted();
+      const savedSource = await savePlayableStorySourceNovel(
+        project.workspacePath,
+        novelDraft.text,
+      );
       savedNovelPath = savedSource.novelPath;
       const adapted = await adaptPlayableNovel(
         runtime,
@@ -913,7 +878,7 @@ export function createApp(options: AppOptions = {}) {
         novelDraft.text,
         sourceFileName,
         reasoning,
-        source.kind === "brief" ? source.instruction : undefined,
+        source.instruction,
         novelDraft,
       );
       signal?.throwIfAborted();
@@ -929,7 +894,7 @@ export function createApp(options: AppOptions = {}) {
       const latest = await readPlayableStoryTree(project.workspacePath);
       if (latest.revision !== current.revision) {
         throw new PlayableStoryCreationFailure(
-          `The story tree changed during generation. The source novel was saved to ${savedSource.novelPath}; retry from a new project to avoid overwriting changes.`,
+          `The story tree changed during generation. The generated story source was saved to ${savedSource.novelPath}; retry from a new project to avoid overwriting changes.`,
           409,
         );
       }
@@ -947,16 +912,13 @@ export function createApp(options: AppOptions = {}) {
         savedFiles: {
           novel: savedSource.novelPath,
           storyBible: storyBiblePath,
-          ...(savedSource.originalNovelPath
-            ? { originalNovel: savedSource.originalNovelPath }
-            : {}),
         },
       };
     } catch (cause) {
       if (cause instanceof PlayableStoryCreationFailure) throw cause;
       const detail = cause instanceof Error ? cause.message : String(cause);
       const message = savedNovelPath
-        ? `${detail} The source novel was saved to ${savedNovelPath}.`
+        ? `${detail} The generated story source was saved to ${savedNovelPath}.`
         : detail;
       throw new PlayableStoryCreationFailure(
         message,
@@ -1145,8 +1107,6 @@ export function createApp(options: AppOptions = {}) {
     }), tools.load(), pluginSettings.load(), pluginCapabilities.configuration.load(), bundledPlugins.load(), preinstalledPlugins.load(), webSearchSettings.load(), openAIEndpoint.load(), loadOpenAIImages(), seedanceSettings.load(), minimaxSettings.load(), volcengineTtsSettings.load(), volcengineSeedAudioSettings.load(), providerModelSettings.load(), agentRuntimes.load().catch((err) => app.log.warn({ err }, "Could not load coding agent settings"))]);
     await Promise.all(projects.list().map(async (project) => { projectWrites.initialize(project.id, await readWorkspaceVersion(project)); }));
     for (const error of await preinstalledPlugins.seed(localPlugins)) app.log.warn(error);
-    const examplesWarning = await examples.load();
-    if (examplesWarning) app.log.warn(examplesWarning);
     await localPlugins.list();
     await pluginCapabilities.migrate(legacyMcp);
   });
@@ -1406,17 +1366,6 @@ export function createApp(options: AppOptions = {}) {
 
   app.post<{ Body: CreateProjectRequest }>("/projects", { schema: createProjectSchema }, async (request, reply) => {
     try {
-      if (request.body?.exampleId) {
-        if (request.body.viewport) {
-          return reply.code(400).send({ error: "Examples define their own viewport" });
-        }
-        const project = await examples.createProject(projects, request.body.exampleId, {
-          type: request.body.type,
-          name: request.body.name,
-          workspacePath: request.body.workspacePath,
-        });
-        return reply.code(201).send(project);
-      }
       if (request.body?.viewport && request.body.type !== "interactive-story") {
         return reply.code(400).send({ error: "A viewport requires an Interactive Story project" });
       }
@@ -1439,7 +1388,6 @@ export function createApp(options: AppOptions = {}) {
       if (cause instanceof ProjectWorkspaceError || cause instanceof NodeCodebaseError) {
         return reply.code(400).send({ error: cause.message });
       }
-      if (cause instanceof ExampleError) return reply.code(cause.statusCode).send({ error: cause.message });
       throw cause;
     }
   });
@@ -1450,26 +1398,6 @@ export function createApp(options: AppOptions = {}) {
     activity: agents.projectActivity(),
     names: projects.list().map(({ id, name, nameSource }) => ({ id, name, nameSource })),
   }));
-
-  app.get("/examples", async () => examples.list());
-
-  app.post<{ Params: { exampleId: string } }>("/examples/:exampleId/play", async (request, reply) => {
-    try {
-      return { url: await examples.playUrl(request.params.exampleId) };
-    } catch (cause) {
-      if (cause instanceof ExampleError) return reply.code(cause.statusCode).send({ error: cause.message });
-      throw cause;
-    }
-  });
-
-  app.get<{ Params: { exampleId: string } }>("/examples/:exampleId/cover", async (request, reply) => {
-    const cover = await examples.cover(request.params.exampleId);
-    if (!cover) return reply.code(404).send({ error: "Example not found" });
-    reply.header("content-type", "image/webp");
-    reply.header("cache-control", "no-store");
-    reply.header("x-content-type-options", "nosniff");
-    return reply.send(cover);
-  });
 
   app.get<{ Params: { projectId: string } }>("/projects/:projectId/playable", async (request, reply) => {
     const project = projects.get(request.params.projectId);
@@ -1701,14 +1629,12 @@ export function createApp(options: AppOptions = {}) {
     Params: { projectId: string };
     Body: {
       revision: string;
-      source:
-        | { kind: "brief"; instruction: string }
-        | { kind: "novel"; text: string; fileName: string };
+      source: PlayableStoryCreationSource;
       model?: AgentModelRef;
     };
   }>("/projects/:projectId/playable/story-tree/create", {
     schema: { body: { type: "object" } },
-    bodyLimit: 30 * 1024 * 1024,
+    bodyLimit: 64 * 1024,
   }, async (request, reply) => {
     const project = projects.get(request.params.projectId);
     if (!project) return reply.code(404).send({ error: "Project not found" });
@@ -1719,21 +1645,11 @@ export function createApp(options: AppOptions = {}) {
     if (
       typeof revision !== "string" ||
       !source ||
-      (source.kind !== "brief" && source.kind !== "novel") ||
-      (source.kind === "brief" &&
-        (typeof source.instruction !== "string" || !source.instruction.trim())) ||
-      (source.kind === "novel" &&
-        (typeof source.text !== "string" ||
-          !source.text.trim() ||
-          typeof source.fileName !== "string"))
+      source.kind !== "brief" ||
+      typeof source.instruction !== "string" ||
+      !source.instruction.trim()
     ) {
-      return reply.code(400).send({ error: "Provide a story brief or a novel to adapt, and the current story-tree revision." });
-    }
-    if (
-      source.kind === "novel" &&
-      Buffer.byteLength(source.text.trim(), "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES
-    ) {
-      return reply.code(413).send({ error: "The novel exceeds the 1 MB automatic adaptation limit." });
+      return reply.code(400).send({ error: "Provide a story brief and the current story-tree revision." });
     }
     if (requestedModel !== undefined && !isAgentModelRef(requestedModel)) {
       return reply.code(400).send({ error: "The selected language model is invalid." });
@@ -1823,6 +1739,66 @@ export function createApp(options: AppOptions = {}) {
       return sync;
     } catch (cause) {
       return reply.code(cause instanceof PlayableStoryTreeConflictError ? 409 : 400)
+        .send({ error: cause instanceof Error ? cause.message : String(cause) });
+    }
+  });
+
+  app.post<{
+    Params: { projectId: string };
+    Body: {
+      direction: string;
+      scriptText: string;
+      model?: AgentModelRef;
+    };
+  }>("/projects/:projectId/playable/story-tree/translate", {
+    schema: { body: { type: "object" } },
+    bodyLimit: 2 * 1024 * 1024,
+  }, async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    if (project.type !== "interactive-story") {
+      return reply.code(409).send({ error: "Screenplay translation requires an Interactive Story project" });
+    }
+    const { direction, scriptText, model: requestedModel } = request.body;
+    if (
+      !isPlayableScreenplayTranslationDirection(direction) ||
+      typeof scriptText !== "string" ||
+      !scriptText.trim()
+    ) {
+      return reply.code(400).send({ error: "Provide screenplay text and a supported translation direction." });
+    }
+    if (Buffer.byteLength(scriptText, "utf8") > PLAYABLE_SCREENPLAY_TRANSLATION_MAX_SOURCE_BYTES) {
+      return reply.code(413).send({ error: "The screenplay is too large to translate in one request. Split it into smaller parts." });
+    }
+    if (requestedModel !== undefined && !isAgentModelRef(requestedModel)) {
+      return reply.code(400).send({ error: "The selected language model is invalid." });
+    }
+    try {
+      const runtime = await getModelRuntime();
+      const settings = SettingsManager.create(project.workspacePath, piAgentDirectory);
+      const provider = settings.getDefaultProvider();
+      const id = settings.getDefaultModel();
+      const selected = requestedModel ?? (provider && id ? { provider, id } : undefined);
+      if (!selected) return reply.code(409).send({ error: "No language model is configured" });
+      if (!providerEnabled(selected.provider)) {
+        return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
+      }
+      const resolvedModel = resolveModel(runtime, runtime.getModel(selected.provider, selected.id));
+      if (!resolvedModel || !runtime.hasConfiguredAuth(selected.provider)) {
+        return reply.code(409).send({ error: "The selected language model is not available" });
+      }
+      return await translatePlayableScreenplay(
+        runtime,
+        resolvedModel,
+        { direction, scriptText },
+        effectiveReasoningLevel(
+          resolvedModel,
+          undefined,
+          defaultReasoningLevel(project.workspacePath, piAgentDirectory),
+        ),
+      );
+    } catch (cause) {
+      return reply.code(502)
         .send({ error: cause instanceof Error ? cause.message : String(cause) });
     }
   });
@@ -4169,7 +4145,6 @@ export function createApp(options: AppOptions = {}) {
     await conversationImages.flush();
     await previews.stopAll();
     await playableDrafts.close();
-    await examples.close();
   });
   return app;
 }

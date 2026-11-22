@@ -13,23 +13,14 @@ export interface SavedPlayableStorySource {
   id: string;
   novel: string;
   novelPath: string;
-  originalNovelPath?: string;
 }
 
 export async function savePlayableStorySourceNovel(
   workspacePath: string,
   novel: string,
-  originalNovel?: string,
 ): Promise<SavedPlayableStorySource> {
   if (!novel.trim() || Buffer.byteLength(novel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES) {
     throw new Error("The source novel is empty or exceeds the 1 MB local-save limit.");
-  }
-  if (
-    originalNovel !== undefined &&
-    (!originalNovel.trim() ||
-      Buffer.byteLength(originalNovel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES)
-  ) {
-    throw new Error("The imported original novel is empty or exceeds the 1 MB local-save limit.");
   }
   const root = await realpath(workspacePath);
   const id = randomUUID();
@@ -38,37 +29,11 @@ export async function savePlayableStorySourceNovel(
   await mkdir(directory);
   const file = path.join(directory, "source-novel.md");
   await writeAtomic(file, novel);
-  const originalFile = originalNovel === undefined
-    ? undefined
-    : path.join(directory, "source-original.txt");
-  if (originalFile && originalNovel) await writeAtomic(originalFile, originalNovel);
   return {
     id,
     novel,
     novelPath: path.relative(root, file).replaceAll(path.sep, "/"),
-    ...(originalFile
-      ? { originalNovelPath: path.relative(root, originalFile).replaceAll(path.sep, "/") }
-      : {}),
   };
-}
-
-export async function replaceSavedPlayableStorySourceNovel(
-  workspacePath: string,
-  creationId: string,
-  novel: string,
-): Promise<void> {
-  if (!novel.trim() || Buffer.byteLength(novel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES) {
-    throw new Error("The structured source novel is empty or exceeds the 1 MB local-save limit.");
-  }
-  if (!/^[0-9a-f-]{36}$/iu.test(creationId)) {
-    throw new Error("The story creation identifier is invalid.");
-  }
-  const root = await realpath(workspacePath);
-  const directory = path.join(root, "editor", "creations", creationId);
-  await ensureSafeDirectory(root, directory);
-  const file = path.join(directory, "source-novel.md");
-  await ensureSafeFile(root, file);
-  await replaceAtomic(file, novel);
 }
 
 export async function savePlayableStoryBible(
@@ -155,14 +120,6 @@ export async function readSavedPlayableStoryMaterials(
     characters: PlayableStoryCharacter[];
   };
   const creationDirectory = path.posix.join("editor", "creations", creationId);
-  const originalNovel = path.join(root, "editor", "creations", creationId, "source-original.txt");
-  let originalNovelPath: string | undefined;
-  try {
-    await ensureSafeFile(root, originalNovel);
-    originalNovelPath = path.posix.join(creationDirectory, "source-original.txt");
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
-  }
   return {
     materials: {
       sourceNovel,
@@ -175,7 +132,6 @@ export async function readSavedPlayableStoryMaterials(
     savedFiles: {
       novel: path.posix.join(creationDirectory, "source-novel.md"),
       storyBible: path.posix.join(creationDirectory, "story-bible.json"),
-      ...(originalNovelPath ? { originalNovel: originalNovelPath } : {}),
     },
   };
 }
@@ -218,17 +174,6 @@ async function writeAtomic(file: string, contents: string): Promise<void> {
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
   }
-  const temporary = `${file}.tmp-${process.pid}-${randomUUID()}`;
-  try {
-    await writeFile(temporary, contents, { encoding: "utf8", flag: "wx" });
-    await rename(temporary, file);
-  } catch (cause) {
-    await rm(temporary, { force: true }).catch(() => {});
-    throw cause;
-  }
-}
-
-async function replaceAtomic(file: string, contents: string): Promise<void> {
   const temporary = `${file}.tmp-${process.pid}-${randomUUID()}`;
   try {
     await writeFile(temporary, contents, { encoding: "utf8", flag: "wx" });

@@ -106,6 +106,26 @@ describe("daemon", () => {
     expect(community.statusCode).toBe(404);
   });
 
+  it("does not expose example APIs or create projects from example ids", async () => {
+    const app = createApp({
+      dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-no-examples-")),
+    });
+    apps.push(app);
+
+    const list = await app.inject({ method: "GET", url: "/examples" });
+    const play = await app.inject({ method: "POST", url: "/examples/demo/play" });
+    const create = await app.inject({
+      method: "POST",
+      url: "/projects",
+      payload: { type: "web-game", exampleId: "demo" },
+    });
+
+    expect(list.statusCode).toBe(404);
+    expect(play.statusCode).toBe(404);
+    expect(create.statusCode).toBe(201);
+    expect(await readdir(create.json().workspacePath)).toEqual([]);
+  });
+
   it("serves the Node Runtime only for projects with graph.json", async () => {
     const app = createApp({ dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-test-")) });
     apps.push(app);

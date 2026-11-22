@@ -21,16 +21,21 @@ export const StoryTreePaneMinimumWidthContext = createContext<
   (width: number) => void
 >(() => {});
 
+export const StoryTreePaneVisibilityContext = createContext({
+  collapsed: false,
+  collapse: () => {},
+  expand: () => {},
+});
+
 export function StoryTreePanes({
   children,
-  screenplayMaximized = false,
 }: {
   children: [ReactNode, ReactNode];
-  screenplayMaximized?: boolean;
 }) {
   const panes = useRef<HTMLDivElement>(null);
   const reportMinimumWidth = useContext(StoryTreePaneMinimumWidthContext);
   const [width, setWidth] = useState(0);
+  const [treeCollapsed, setTreeCollapsed] = useState(false);
   const [preferredWidth, setPreferredWidth] = useState<number | undefined>(
     () => {
       try {
@@ -80,11 +85,9 @@ export function StoryTreePanes({
   useLayoutEffect(() => {
     if (width > 0)
       reportMinimumWidth(
-        screenplayMaximized
-          ? MIN_CHAPTER_WIDTH
-          : chapterWidth + MIN_TREE_WIDTH + 2,
+        treeCollapsed ? MIN_CHAPTER_WIDTH : chapterWidth + MIN_TREE_WIDTH + 2,
       );
-  }, [chapterWidth, reportMinimumWidth, screenplayMaximized, width]);
+  }, [chapterWidth, reportMinimumWidth, treeCollapsed, width]);
   useEffect(() => {
     if (preferredWidth === undefined) return;
     try {
@@ -95,36 +98,44 @@ export function StoryTreePanes({
   }, [preferredWidth]);
 
   return (
-    <div
-      ref={panes}
-      className={`story-tree-panes${screenplayMaximized ? " is-screenplay-maximized" : ""}`}
-      style={
-        width > 0
-          ? ({ "--story-chapters-width": `${chapterWidth}px` } as CSSProperties)
-          : undefined
-      }
+    <StoryTreePaneVisibilityContext.Provider
+      value={{
+        collapsed: treeCollapsed,
+        collapse: () => setTreeCollapsed(true),
+        expand: () => setTreeCollapsed(false),
+      }}
     >
-      {children[0]}
-      <PanelResizeHandle
-        className="story-tree-pane-resizer"
-        label={t("workspace.resizeChapters")}
-        value={chapterWidth}
-        minimum={minimum}
-        maximum={maximum}
-        onChange={(next) => {
-          if (available > 0) setPreferredWidth(next);
-        }}
-        onReset={() =>
-          setPreferredWidth(
-            Math.min(
-              maximum,
-              Math.max(MIN_CHAPTER_WIDTH, available * DEFAULT_RATIO),
-            ),
-          )
+      <div
+        ref={panes}
+        className={`story-tree-panes${treeCollapsed ? " is-tree-collapsed" : ""}`}
+        style={
+          width > 0
+            ? ({ "--story-chapters-width": `${chapterWidth}px` } as CSSProperties)
+            : undefined
         }
-      />
-      {children[1]}
-    </div>
+      >
+        {children[0]}
+        <PanelResizeHandle
+          className="story-tree-pane-resizer"
+          label={t("workspace.resizeChapters")}
+          value={chapterWidth}
+          minimum={minimum}
+          maximum={maximum}
+          onChange={(next) => {
+            if (available > 0) setPreferredWidth(next);
+          }}
+          onReset={() =>
+            setPreferredWidth(
+              Math.min(
+                maximum,
+                Math.max(MIN_CHAPTER_WIDTH, available * DEFAULT_RATIO),
+              ),
+            )
+          }
+        />
+        {children[1]}
+      </div>
+    </StoryTreePaneVisibilityContext.Provider>
   );
 }
 

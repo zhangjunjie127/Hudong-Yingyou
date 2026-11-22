@@ -229,6 +229,8 @@ export function PlayableEditorWorkspace({
   chatCollapsed = false,
   onHome,
   onToggleChat,
+  storyTreeCollapsed = false,
+  onToggleStoryTreePanel,
   onChatContextChange,
   onStoryTreeVisibilityChange,
   onCanvasNodeIdsChange,
@@ -248,6 +250,8 @@ export function PlayableEditorWorkspace({
   chatCollapsed?: boolean;
   onHome?: () => void;
   onToggleChat?: () => void;
+  storyTreeCollapsed?: boolean;
+  onToggleStoryTreePanel?: () => void;
   /** Receives what the open Workbench adds to the next chat message. */
   onChatContextChange?: (state: PlayableChatState | undefined) => void;
   onStoryTreeVisibilityChange?: (visible: boolean) => void;
@@ -2805,6 +2809,26 @@ export function PlayableEditorWorkspace({
               onClick={onToggleChat}
             >
               <PanelToggle size={14} />
+            </button>
+          ) : null}
+          {onToggleStoryTreePanel ? (
+            <button
+              className="story-tree-visibility-toggle"
+              type="button"
+              title={t(
+                storyTreeCollapsed
+                  ? "storyTree.expandWorkspacePanel"
+                  : "storyTree.collapseWorkspacePanel",
+              )}
+              aria-pressed={!storyTreeCollapsed}
+              onClick={onToggleStoryTreePanel}
+            >
+              <PanelToggle size={14} aria-hidden="true" />
+              {t(
+                storyTreeCollapsed
+                  ? "storyTree.expandWorkspacePanel"
+                  : "storyTree.collapseWorkspacePanel",
+              )}
             </button>
           ) : null}
         </div>

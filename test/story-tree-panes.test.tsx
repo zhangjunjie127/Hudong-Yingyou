@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   StoryTreePaneMinimumWidthContext,
+  StoryTreePaneVisibilityContext,
   StoryTreePanes,
 } from "../src/renderer/story-tree-panes.js";
 
@@ -54,15 +55,32 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(screenplayMaximized = false) {
+function TreePaneToggle({ action }: { action: "collapse" | "expand" }) {
+  const visibility = useContext(StoryTreePaneVisibilityContext);
+  const collapsed = visibility.collapsed;
+  const isVisible = action === "expand" ? collapsed : !collapsed;
+  if (!isVisible) return null;
+  return (
+    <button
+      aria-label={action}
+      onClick={action === "expand" ? visibility.expand : visibility.collapse}
+    />
+  );
+}
+
+async function render() {
   await act(async () =>
     root.render(
       <StoryTreePaneMinimumWidthContext.Provider value={minimumWidthChanged}>
-        <StoryTreePanes screenplayMaximized={screenplayMaximized}>
-          <section>
+        <StoryTreePanes>
+          <section className="story-tree-chapters-pane">
+            <TreePaneToggle action="expand" />
             <input defaultValue="Existing chapter" />
           </section>
-          <section>Story flow</section>
+          <section className="story-tree-outline-pane">
+            <TreePaneToggle action="collapse" />
+            Story flow
+          </section>
         </StoryTreePanes>
       </StoryTreePaneMinimumWidthContext.Provider>,
     ),
@@ -97,26 +115,25 @@ it("keeps the default 2:3 split and supports keyboard resizing without remountin
   expect(chapterWidth()).toBe(240);
 });
 
-it("maximizes screenplay without changing its saved split width", async () => {
+it("collapses the story tree while preserving the script pane and restores its split", async () => {
   await render();
-  expect(host.querySelector(".story-tree-panes")?.classList.contains(
-    "is-screenplay-maximized",
-  )).toBe(false);
   expect(chapterWidth()).toBe(240);
   expect(minimumWidthChanged).toHaveBeenLastCalledWith(494);
 
-  await render(true);
-  expect(host.querySelector(".story-tree-panes")?.classList.contains(
-    "is-screenplay-maximized",
-  )).toBe(true);
+  const panes = host.querySelector(".story-tree-panes");
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="collapse"]')?.click(),
+  );
+  expect(panes?.classList.contains("is-tree-collapsed")).toBe(true);
+  expect(host.querySelector(".story-tree-chapters-pane input")).not.toBeNull();
   expect(chapterWidth()).toBe(240);
   expect(minimumWidthChanged).toHaveBeenLastCalledWith(168);
   expect(localStorage.getItem("ohmygame-story-chapters-width")).toBe("240");
 
-  await render(false);
-  expect(host.querySelector(".story-tree-panes")?.classList.contains(
-    "is-screenplay-maximized",
-  )).toBe(false);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="expand"]')?.click(),
+  );
+  expect(panes?.classList.contains("is-tree-collapsed")).toBe(false);
   expect(chapterWidth()).toBe(240);
   expect(minimumWidthChanged).toHaveBeenLastCalledWith(494);
 });

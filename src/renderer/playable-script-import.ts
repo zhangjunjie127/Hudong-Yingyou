@@ -21,12 +21,13 @@ export async function importPlayableScreenplay(
   parsed.tree.source = {
     fileName: file.name,
     fingerprint: fingerprint(paragraphs.join("\n")),
+    screenplayText: paragraphs.join("\n"),
   };
   return parsed;
 }
 
-export async function readPlayableNovelText(file: File): Promise<string> {
-  return (await readSourceParagraphs(file)).join("\n").trim();
+export async function readPlayableScreenplayTextFile(file: File): Promise<string> {
+  return (await readSourceParagraphs(file)).join("\n");
 }
 
 async function readSourceParagraphs(file: File): Promise<string[]> {

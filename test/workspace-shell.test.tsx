@@ -22,9 +22,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(layout: "left" | "right", collapsed = false, withSidePanel = false, sidePanelVisible = true, screenplayMaximized = false) {
+async function render(layout: "left" | "right", collapsed = false, withSidePanel = false, sidePanelVisible = true) {
   await act(async () => root.render(<WorkspaceShell chatLayout={layout} agentCollapsed={collapsed}
-    screenplayMaximized={screenplayMaximized}
     agentSidePanelVisible={sidePanelVisible}
     onHome={() => {}} onExpandAgent={() => {}}
     agentSidePanel={withSidePanel ? <aside aria-label="Story tree">Story tree</aside> : undefined}
@@ -101,6 +100,9 @@ describe("shared workspace layout", () => {
     await render("left", false, true, false);
     expect(storySeparator()).toBeNull();
     expect(separator().getAttribute("aria-valuemax")).toBe("780");
+    expect(shell().classList.contains("workspace-shell-story-panel-collapsed")).toBe(true);
+    expect(container.querySelector(".workspace-agent-side-panel")?.hasAttribute("hidden")).toBe(true);
+    expect(container.querySelector(".viewer-pane")).not.toBeNull();
   });
 
   it("clamps saved panel widths on smaller windows", async () => {
@@ -116,14 +118,6 @@ describe("shared workspace layout", () => {
     expect(shell().classList.contains("workspace-shell-has-agent-side-panel")).toBe(true);
     expect(container.querySelector(".workspace-agent-side-panel [aria-label='Story tree']")).not.toBeNull();
     expect(container.querySelector(".workspace-agent-side-panel")?.nextElementSibling?.classList.contains("viewer-pane")).toBe(true);
-  });
-
-  it.each(["left", "right"] as const)("expands the screenplay across the canvas area with %s chat", async layout => {
-    await render(layout, false, true, true, true);
-    expect(shell().classList.contains("workspace-shell-screenplay-maximized")).toBe(true);
-    expect(container.querySelector(".workspace-agent-side-panel [aria-label='Story tree']")).not.toBeNull();
-    expect(container.querySelector(".viewer-pane")).not.toBeNull();
-    expect(container.querySelector(".workspace-story-resizer")).toBeNull();
   });
 
   it.each(["left", "right"] as const)("resizes %s chat in the arrow's physical direction and restores its width in another workspace", async layout => {

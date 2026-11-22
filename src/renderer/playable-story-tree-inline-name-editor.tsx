@@ -10,6 +10,7 @@ export function StoryTreeInlineNameEditor({
   displaySelected,
   onDisplayClick,
   afterDisplay,
+  editButtonPlacement = "end",
   editRequest,
   label,
   disabled,
@@ -23,6 +24,7 @@ export function StoryTreeInlineNameEditor({
   displaySelected?: boolean;
   onDisplayClick?: () => void;
   afterDisplay?: ReactNode;
+  editButtonPlacement?: "after-name" | "end";
   editRequest?: number;
   label: string;
   disabled: boolean;
@@ -43,10 +45,7 @@ export function StoryTreeInlineNameEditor({
   }, [displayValue, editing]);
 
   useEffect(() => {
-    if (
-      editRequest === undefined ||
-      editRequest === handledEditRequest.current
-    )
+    if (editRequest === undefined || editRequest === handledEditRequest.current)
       return;
     handledEditRequest.current = editRequest;
     setDraft(displayValue);
@@ -61,9 +60,31 @@ export function StoryTreeInlineNameEditor({
     setEditing(false);
   }
 
+  const editButton = editing ? (
+    <span className="story-tree-inline-name-edit-spacer" aria-hidden="true" />
+  ) : (
+    <button
+      type="button"
+      className="story-tree-inline-name-edit"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setDraft(displayValue);
+        setEditing(true);
+      }}
+    >
+      <Pencil size={13} />
+    </button>
+  );
+
   return (
     <span
-      className={`story-tree-inline-name-editor${editing ? " is-editing" : ""}`}
+      className={`story-tree-inline-name-editor${editing ? " is-editing" : ""}${
+        editButtonPlacement === "after-name" ? " has-adjacent-edit-button" : ""
+      }`}
     >
       {editing ? (
         <input
@@ -109,29 +130,9 @@ export function StoryTreeInlineNameEditor({
           )}
         </>
       )}
+      {editButtonPlacement === "after-name" ? editButton : null}
       {afterDisplay}
-      {editing ? (
-        <span
-          className="story-tree-inline-name-edit-spacer"
-          aria-hidden="true"
-        />
-      ) : (
-        <button
-          type="button"
-          className="story-tree-inline-name-edit"
-          title={label}
-          aria-label={label}
-          disabled={disabled}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            setDraft(displayValue);
-            setEditing(true);
-          }}
-        >
-          <Pencil size={13} />
-        </button>
-      )}
+      {editButtonPlacement === "end" ? editButton : null}
     </span>
   );
 }

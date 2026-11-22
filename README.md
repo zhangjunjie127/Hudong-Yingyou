@@ -22,7 +22,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open `http://127.0.0.1:43120` after the development server starts. Keep the terminal open while using the app. The first run needs network access to install dependencies and prepare bundled plugins and examples.
+Open `http://127.0.0.1:43120` after the development server starts. Keep the terminal open while using the app. The first run needs network access to install dependencies and prepare bundled plugins.
 
 AI conversations and media generation require providers configured in the app's settings. Keep API keys and personal configuration out of the repository.
 

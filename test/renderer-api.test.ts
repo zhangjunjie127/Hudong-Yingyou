@@ -3,7 +3,7 @@ import { request } from "../src/renderer/api.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { approvePlan, cancelPlan, compactConversation, createConversation, createLibraryImage, createProject, deleteWorkspaceEntry, deleteLibraryAsset, deleteProject, duplicateProject, forceDeleteLibraryAsset, getConversation, getConversationCapabilities, getConversationContextUsage, getHomeComposerCapabilities, getLibraryAsset, getOpenAIEndpointSettings, getNodeCodebase, getProjectCover, getWorkspaceAsset, getWorkspaceFile, inspectPluginSource, installPlugin, listLibraryAssetReferences, listLibraryAssets, listModels, listPlugins, listProjects, listWorkspaceFiles, readPlugin, readPluginSkill, refinePlan, removePendingPrompt, renameWorkspaceEntry, renameConversation, renameLibraryAsset, renameProject, reviseLastPrompt, sendPrompt, setConversationModel, setConversationReasoning, setProjectCover, steerPendingPrompt, subscribeToProject, uninstallPlugin, updateAgentDefaults, updateOpenAIEndpointSettings, updateNodeCodebase, updatePluginSettings, updateProjectRunSettings, updateProjectStartupDirectory, uploadLibraryAsset, getCheckpointChanges, getCheckpointFile, getUnfinishedChanges, getUnfinishedRestore, restoreCheckpoint, restoreUnfinished, undoCheckpoint, reapplyCheckpoint } from "../src/renderer/api.js";
 import { readPluginIconImage, updatePluginDraftIcon, cancelToolJob, getProjectCoverState, listToolJobs, setProjectCoverMode, retryToolJob, startToolJob, buildInteractiveStory } from "../src/renderer/api.js";
-import { writePlayableScreenplaySection } from "../src/renderer/api.js";
+import { translatePlayableScreenplay, writePlayableScreenplaySection } from "../src/renderer/api.js";
 import type { RuntimeEvent } from "../src/shared/contracts.js";
 
 afterEach(() => {
@@ -11,6 +11,35 @@ afterEach(() => {
 });
 
 describe("renderer event stream", () => {
+  it("sends the screenplay and translation direction to the project API", async () => {
+    installWindow();
+    const result = {
+      translatedText: "Episode 1\n1-1 Cabin\nShe opens the door.",
+      reviewNotes: ["Verify the character name."],
+    };
+    const fetchMock = vi.fn(async () => Response.json(result));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      translatePlayableScreenplay("project-1", {
+        direction: "en-zh",
+        scriptText: "Episode 1\n1-1 Cabin\nShe opens the door.",
+        model: { provider: "openai", id: "translator" },
+      }),
+    ).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/projects/project-1/playable/story-tree/translate",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          direction: "en-zh",
+          scriptText: "Episode 1\n1-1 Cabin\nShe opens the door.",
+          model: { provider: "openai", id: "translator" },
+        }),
+      }),
+    );
+  });
+
   it("sends scene screenplay writing requests with the current story tree revision", async () => {
     installWindow();
     const tree = { version: 1, chapters: [], links: [] } as never;
@@ -103,16 +132,20 @@ describe("renderer event stream", () => {
     );
   });
 
-  it("sends an example only when one is chosen", async () => {
+  it("creates a project with the requested type", async () => {
     installWindow();
     const project = { id: "project", name: "Story", type: "interactive-story", updatedAt: new Date(0).toISOString(), workspacePath: "/tmp/project", preview: { status: "waiting" } };
     const fetchMock = vi.fn(async () => Response.json(project, { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
     await createProject({ type: "interactive-story" });
-    await createProject({ type: "interactive-story", exampleId: "story-example" });
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/projects", expect.objectContaining({ method: "POST", body: JSON.stringify({ type: "interactive-story" }) }));
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects", expect.objectContaining({ method: "POST", body: JSON.stringify({ type: "interactive-story", exampleId: "story-example" }) }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/projects",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ type: "interactive-story" }),
+      }),
+    );
   });
 
   it("loads and updates the Playable codebase contract", async () => {

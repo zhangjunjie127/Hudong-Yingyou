@@ -3,7 +3,6 @@ import { Plus, RefreshCw } from "./icons.js";
 import { useEffect, useRef, useState } from "react";
 import type { PluginMention, ProjectState, ProjectType, PromptAttachment, PromptImage, PromptMode } from "../shared/contracts.js";
 import { deleteProject, duplicateProject, listProjects, renameProject, waitForRuntime } from "./api.js";
-import { ExampleShelf, useExamples } from "./examples.js";
 import { AppSidebar } from "./app-sidebar.js";
 import { ProjectCard } from "./project-card.js";
 import { ProjectCreateDialog } from "./project-create-dialog.js";
@@ -34,8 +33,7 @@ export function Home({ onNavigate, onCreate, onOpen }: HomeProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<ProjectState>();
   const renameTrigger = useRef<HTMLElement | null>(null);
-  const { examples, covers: exampleCovers } = useExamples();
-  const { sectionRef, columns, recentProjectLimit } = useProjectShelfLayout();
+  const { sectionRef, recentProjectLimit } = useProjectShelfLayout();
 
   async function loadProjects() {
     setPhase("loading");
@@ -77,7 +75,6 @@ export function Home({ onNavigate, onCreate, onOpen }: HomeProps) {
   }
 
   const visibleProjects = projects.slice(0, recentProjectLimit);
-  const visibleExamples = examples.slice(0, columns);
 
   return (
     <main className="home-shell">
@@ -136,10 +133,6 @@ export function Home({ onNavigate, onCreate, onOpen }: HomeProps) {
           ) : null}
           {projectActionError ? <p className="home-notice" role="alert">{projectActionError}</p> : null}
         </section>
-        {visibleExamples.length > 0 ? <section className="home-discover home-explore studio-examples" aria-labelledby="home-examples-heading">
-          <div className="studio-section-heading"><h2 id="home-examples-heading">{t("home.explore")}</h2></div>
-          <ExampleShelf examples={visibleExamples} covers={exampleCovers} showType onOpenProject={onOpen} />
-        </section> : null}
       </section>
       {renameTarget ? <ProjectRenameDialog name={renameTarget.name} returnFocus={renameTrigger.current} onClose={() => setRenameTarget(undefined)} onConfirm={(name) => {
         const project = renameTarget;

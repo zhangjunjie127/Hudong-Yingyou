@@ -1,6 +1,6 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
-import { adaptPlayableNovel, draftPlayableStorySection, enrichImportedPlayableStoryTree, generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generatePlayableStoryNovel, generateProjectName } from "../src/daemon/text-generation.js";
+import { adaptPlayableNovel, draftPlayableStorySection, enrichImportedPlayableStoryTree, generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generatePlayableStoryNovel, generateProjectName, translatePlayableScreenplay } from "../src/daemon/text-generation.js";
 import { createCanvasTable } from "../src/shared/canvas-table.js";
 import {
   parseScreenplayText,
@@ -15,6 +15,49 @@ const model: RuntimeModel = {
 };
 
 describe("text generation", () => {
+  it.each([
+    ["zh-en", "中文剧本", "English screenplay"],
+    ["en-zh", "English screenplay", "中文剧本"],
+  ] as const)("translates a complete screenplay from %s and returns proofread text", async (direction, sourceText, translatedText) => {
+    const responseText = JSON.stringify({
+      translatedText,
+      reviewNotes: ["检查了人名和剧情连续性。"],
+    });
+    const { runtime, completeSimple } = fixture(assistant(responseText));
+
+    await expect(translatePlayableScreenplay(runtime, model, {
+      direction,
+      scriptText: sourceText,
+    })).resolves.toEqual({
+      translatedText,
+      reviewNotes: ["检查了人名和剧情连续性。"],
+    });
+
+    const [selectedModel, request, options] = completeSimple.mock.calls[0]!;
+    expect(selectedModel).toBe(model);
+    expect(request.systemPrompt).toContain("scene headings, action lines, and dialogue");
+    expect(request.systemPrompt).toMatch(/North American English/iu);
+    expect(request.systemPrompt).toMatch(/Localize idioms and slang/iu);
+    expect(request.systemPrompt).toMatch(/proofread/iu);
+    expect(JSON.parse(request.messages[0]!.content as string)).toEqual({
+      direction,
+      scriptText: sourceText,
+    });
+    expect(options?.maxTokens).toBeLessThanOrEqual(model.maxTokens);
+  });
+
+  it("rejects a screenplay translation that reaches the model output limit", async () => {
+    const { runtime } = fixture({
+      ...assistant("partial translation"),
+      stopReason: "length",
+    });
+
+    await expect(translatePlayableScreenplay(runtime, model, {
+      direction: "zh-en",
+      scriptText: "中文剧本",
+    })).rejects.toThrow("output limit");
+  });
+
   it("drafts a scene using the existing interaction syntax and reports parsed choices and operations", async () => {
     const tree = parseScreenplayText(
       [

@@ -26,7 +26,7 @@ scripts. Pinned Plugin archives are prepared with Node and store their entries
 uncompressed, so their locked ZIP checksums do not depend on the zlib build;
 the standalone daemon and `bun run start` use Node.js 22.19+ explicitly.
 New workspaces still default to npm, and existing package-manager choices remain
-authoritative. Prepared examples retain their npm lockfiles.
+authoritative.
 
 Build and test commands select Bun explicitly. `bunfig.toml` disables automatic
 dotenv loading, automatic peer installation, and global Node-to-Bun substitution,

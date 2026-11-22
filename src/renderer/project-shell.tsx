@@ -136,7 +136,7 @@ export function ProjectShell({
   );
   const [designOpen, setDesignOpen] = useState(view === "design");
   const [storyTreeVisible, setStoryTreeVisible] = useState(false);
-  const [screenplayMaximized, setScreenplayMaximized] = useState(false);
+  const [storyTreeCollapsed, setStoryTreeCollapsed] = useState(false);
   const [storyTreeCanvasStatus, setStoryTreeCanvasStatus] = useState<{
     projectId: string;
     status: PlayableStoryTreeCanvasStatus;
@@ -826,6 +826,7 @@ export function ProjectShell({
 
   const agentIsCollapsed = !isGodotProject && agentCollapsed;
   const viewerCollapsed = isGodotProject && !godotWorkspaceOpen && !designOpen;
+  const storyTreePanelVisible = storyTreeVisible && !storyTreeCollapsed;
 
   if (state.phase === "fatal") {
     return <FatalState message={state.notice ?? t("projectShell.runtimeUnreachable")} onHome={onHome} homeLabel={homeLabel} />;
@@ -833,19 +834,12 @@ export function ProjectShell({
 
   return (
     <WorkspaceShell chatLayout={chatLayout} agentCollapsed={agentIsCollapsed} viewerCollapsed={viewerCollapsed}
-      screenplayMaximized={
-        project?.type === "interactive-story" &&
-        storyTreeVisible &&
-        screenplayMaximized
-      }
-      agentSidePanelVisible={storyTreeVisible}
+      agentSidePanelVisible={storyTreePanelVisible}
       onHome={requestHome} homeLabel={homeLabel} homeIcon={ArrowLeft} onExpandAgent={() => setAgentCollapsed(false)}
       agentSidePanel={project?.type === "interactive-story"
         ? <PlayableStoryTreePanel
             projectId={project.id}
-            visible={storyTreeVisible}
-            screenplayMaximized={screenplayMaximized}
-            onScreenplayMaximizedChange={setScreenplayMaximized}
+            visible={storyTreePanelVisible}
             refreshRevision={workspaceRevision}
             creationId={storyCreationId}
             model={effectiveModel && !isAgentRuntimeId(effectiveModel.provider)
@@ -1090,10 +1084,13 @@ export function ProjectShell({
         chatCollapsed={agentIsCollapsed}
         onHome={requestHome}
         onToggleChat={() => setAgentCollapsed((collapsed) => !collapsed)}
+        storyTreeCollapsed={storyTreeCollapsed}
+        onToggleStoryTreePanel={() =>
+          setStoryTreeCollapsed((collapsed) => !collapsed)
+        }
         onChatContextChange={setPlayableChat}
         onStoryTreeVisibilityChange={(visible) => {
           setStoryTreeVisible(visible);
-          if (!visible) setScreenplayMaximized(false);
         }}
         onAskAgent={requestPrompt}
         onSendToAgent={sendEditorRequest}

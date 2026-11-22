@@ -69,7 +69,6 @@ import {
 import type { AgentRuntimeId, AgentRuntimeLoginResponse, AgentRuntimeStatus, AnswerApprovalRequest, ApprovalDecision, UpdateAgentRuntimeRequest } from "../shared/agent-runtimes.js";
 import type { AudioModelCatalog } from "../shared/audio.js";
 import type { WorkspaceGitChanges, WorkspaceGitFileView } from "../shared/workspace-git.js";
-import type { ExampleSummary } from "../shared/examples.js";
 import type { NodeRuntimeResponse } from "../shared/playable-player-protocol.js";
 import type { NodeCodebaseDetail, NodeCodebaseUpdate } from "../shared/playable-codebase.js";
 import type {
@@ -77,8 +76,11 @@ import type {
   PlayableScreenplayDraftMode,
   PlayableStoryTree,
 } from "../shared/playable-story-tree.js";
+import type {
+  PlayableScreenplayTranslationRequest,
+  PlayableScreenplayTranslationResult,
+} from "../shared/playable-screenplay-translation.js";
 import type { PlayableExportTargetId } from "../shared/playable-export-platforms.js";
-import type { PlayableStoryCreationResult } from "../shared/playable-story-generation.js";
 import type { PlayableStoryCreationMaterialsReview } from "../shared/playable-story-generation.js";
 import type { PlayableAddedNode, PlayablePresetSummary, PlayableProjectValidationResult as PlayableProjectValidation, PlayableThumbnailManifest } from "../shared/playable-editor.js";
 import type { InstallPluginRequest, PluginCatalog, PluginDetail, PluginInstallInspection, PluginSettings, PluginSkillContent } from "../shared/plugins.js";
@@ -120,21 +122,6 @@ export async function listProjects(): Promise<ProjectState[]> {
 
 export async function listProjectActivity(signal?: AbortSignal): Promise<ProjectActivitySnapshot> {
   return request("/projects/activity", { signal });
-}
-
-export async function listExamples(): Promise<ExampleSummary[]> {
-  return request("/examples");
-}
-
-export async function playExample(exampleId: string): Promise<{ url: string }> {
-  return request(`/examples/${encodeURIComponent(exampleId)}/play`, { method: "POST" });
-}
-
-export async function getExampleCover(exampleId: string): Promise<Blob | undefined> {
-  const response = await fetch(apiUrl(`/examples/${encodeURIComponent(exampleId)}/cover`), { headers: runtimeHeaders() });
-  if (response.status === 404) return undefined;
-  if (!response.ok) throw await responseError(response);
-  return response.blob();
 }
 
 export async function renameProject(projectId: string, name: string): Promise<ProjectState> {
@@ -579,21 +566,13 @@ export async function writePlayableScreenplaySection(
   });
 }
 
-export async function createPlayableStory(
+export async function translatePlayableScreenplay(
   projectId: string,
-  revision: string,
-  source:
-    | { kind: "brief"; instruction: string }
-    | { kind: "novel"; text: string; fileName: string },
-  model?: AgentModelRef,
-): Promise<PlayableStoryCreationResult> {
-  return request(`/projects/${encodeURIComponent(projectId)}/playable/story-tree/create`, {
+  input: PlayableScreenplayTranslationRequest,
+): Promise<PlayableScreenplayTranslationResult> {
+  return request(`/projects/${projectId}/playable/story-tree/translate`, {
     method: "POST",
-    body: JSON.stringify({
-      revision,
-      source,
-      ...(model ? { model } : {}),
-    }),
+    body: JSON.stringify(input),
   });
 }
 

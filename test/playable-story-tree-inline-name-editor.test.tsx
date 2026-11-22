@@ -51,3 +51,40 @@ it("replaces the displayed name with an input and lets Escape cancel", async () 
   await act(async () => root.unmount());
   host.remove();
 });
+
+it("places the rename button immediately after the name when requested", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+
+  await act(async () => {
+    root.render(
+      createElement(StoryTreeInlineNameEditor, {
+        value: "Scene 1",
+        label: "Rename scene",
+        disabled: false,
+        editButtonPlacement: "after-name",
+        afterDisplay: createElement(
+          "span",
+          { "data-after-display": "true" },
+          "metadata",
+        ),
+        onSave: vi.fn(),
+      }),
+    );
+  });
+
+  const wrapper = host.querySelector(".story-tree-inline-name-editor");
+  const display = host.querySelector(".story-tree-inline-name-display");
+  const editButton = host.querySelector(".story-tree-inline-name-edit");
+  const afterDisplay = host.querySelector("[data-after-display]");
+  const children = Array.from(wrapper?.children ?? []);
+
+  expect(children.indexOf(editButton!)).toBe(children.indexOf(display!) + 1);
+  expect(children.indexOf(afterDisplay!)).toBe(
+    children.indexOf(editButton!) + 1,
+  );
+
+  await act(async () => root.unmount());
+  host.remove();
+});

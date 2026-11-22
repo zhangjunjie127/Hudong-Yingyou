@@ -85,14 +85,11 @@ package-manager choices. See [runtime.md](docs/runtime.md) for these boundaries.
 
 ### First-start preparation and common problems
 
-- The development commands prepare pinned plugins and examples under `.runtime/`.
+- The development commands prepare pinned plugins under `.runtime/`.
   First startup needs network access to GitHub and package registries; prepared
   resources are reused on later starts.
 - Plugin preparation is required. If its download or checksum check fails,
   check the connection and run `bun run prepare:preinstalled-plugins` again.
-- Example preparation clones and builds a separate repository using npm. A
-  failed preparation reports unavailable examples; retry with
-  `bun run prepare:examples` when the connection or npm setup is fixed.
 - Browser development uses fixed ports. Stop another local instance if either
   port is occupied.
 

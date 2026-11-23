@@ -967,6 +967,8 @@ const en = {
     exportFormat: "Export format",
     saveBeforeExport: "Save screen size changes before exporting.",
     exporting: "Exporting...",
+    preparingDownload: "Preparing project files…",
+    editableDownloadRequested: "Check your browser’s downloads for progress. You can close this dialog and keep editing.",
     exportSelected: "Export selected format",
     exportGame: "Export game",
     exportProject: "Export project",

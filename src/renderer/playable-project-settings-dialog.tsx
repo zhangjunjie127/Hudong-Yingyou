@@ -124,6 +124,7 @@ export function PlayableProjectSettingsDialog({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [downloadRequested, setDownloadRequested] = useState(false);
   const [exportFormat, setExportFormat] =
     useState<InteractiveStoryExportFormat>("playable");
   const [exportMode, setExportMode] = useState<"format" | "platform">("format");
@@ -169,6 +170,7 @@ export function PlayableProjectSettingsDialog({
 
   async function exportProject(): Promise<void> {
     setError(undefined);
+    setDownloadRequested(false);
     if (exportMode === "platform" && !selectedTarget.implemented) {
       setError(t("storySettings.exportTargetUnavailable"));
       return;
@@ -198,6 +200,7 @@ export function PlayableProjectSettingsDialog({
         }
       } else {
         await onExport(exportFormat);
+        if (exportFormat === "editable") setDownloadRequested(true);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -470,13 +473,16 @@ export function PlayableProjectSettingsDialog({
               <Download size={14} />
             )}
             {exporting
-              ? t("storySettings.exporting")
+              ? t(exportMode === "format" && exportFormat === "editable" ? "storySettings.preparingDownload" : "storySettings.exporting")
               : exportMode === "platform"
                 ? isAndroidTarget
                   ? t("storySettings.exportAndroidTarget")
                   : t("storySettings.exportPlatformTarget")
                 : t("storySettings.exportSelected")}
           </button>
+          {downloadRequested && exportMode === "format" && exportFormat === "editable" ? (
+            <p className="project-settings-hint" role="status">{t("storySettings.editableDownloadRequested")}</p>
+          ) : null}
         </fieldset>
         {error ? (
           <p className="project-settings-error" role="alert">

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
-import { access, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants, createReadStream } from "node:fs";
+import { access, copyFile, cp, link, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -32,6 +33,50 @@ export class ArtifactBuildError extends Error {
   }
 }
 
+export interface EditableProjectArchive {
+  open(): { stream: Readable; size: number };
+  dispose(): Promise<void>;
+}
+
+interface EditableZipEntry {
+  name: string;
+  file: string;
+  size: number;
+  mode: number;
+}
+
+/** A prepared snapshot only needs to outlive the handoff to the browser's download manager. */
+export class EditableProjectDownloads {
+  private readonly pending = new Map<string, { projectId: string; archive: EditableProjectArchive; timer: NodeJS.Timeout }>();
+
+  constructor(private readonly onCleanupError: (error: unknown) => void) {}
+
+  offer(projectId: string, archive: EditableProjectArchive): string {
+    if (this.pending.size >= 8) this.discard(this.pending.keys().next().value!);
+    const id = randomUUID();
+    const timer = setTimeout(() => this.discard(id), 90_000).unref();
+    this.pending.set(id, { projectId, archive, timer });
+    return id;
+  }
+
+  take(projectId: string, id: string): EditableProjectArchive | undefined {
+    const item = this.pending.get(id);
+    if (!item || item.projectId !== projectId) return;
+    clearTimeout(item.timer);
+    this.pending.delete(id);
+    return item.archive;
+  }
+
+  private discard(id: string): Promise<void> | undefined {
+    const item = this.pending.get(id);
+    return item && this.take(item.projectId, id)!.dispose().catch(this.onCleanupError);
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([...this.pending.keys()].map((id) => this.discard(id)));
+  }
+}
+
 export class ArtifactBuilder {
   constructor(
     private readonly library?: AssetLibrary,
@@ -51,18 +96,27 @@ export class ArtifactBuilder {
     }
   }
 
-  async buildInteractiveStoryProject(project: ProjectState): Promise<Buffer> {
+  async prepareInteractiveStoryProject(project: ProjectState): Promise<EditableProjectArchive> {
     if (project.type !== "interactive-story") throw new ArtifactBuildError("Build requires an Interactive Story project");
     if (!this.library) throw new ArtifactBuildError("The Asset Library is not available.");
     let output: string | undefined;
     try {
       output = await prepareEditableInteractiveStoryProject(project, this.library);
-      return await createZip(output);
+      const directory = output;
+      const entries: EditableZipEntry[] = [];
+      for (const name of await filesIn(directory)) {
+        const file = path.join(directory, name);
+        const { size, mode } = await stat(file);
+        entries.push({ name, file, size, mode });
+      }
+      return {
+        open: () => streamEditableZip(entries),
+        dispose: () => rm(directory, { recursive: true, force: true, maxRetries: 4 }),
+      };
     } catch (cause) {
+      if (output) await rm(output, { recursive: true, force: true });
       if (cause instanceof ArtifactBuildError) throw cause;
       throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (output) await rm(output, { recursive: true, force: true });
     }
   }
 
@@ -196,6 +250,33 @@ export class ArtifactBuilder {
 
 }
 
+/** Stored entries let yazl report the exact ZIP size before reading any media. */
+function streamEditableZip(entries: EditableZipEntry[]) {
+  const zip = new ZipFile();
+  const stream = zip.outputStream as Readable;
+  let activeFile: ReturnType<typeof createReadStream> | undefined;
+  zip.on("error", (error: Error) => stream.destroy(error));
+  stream.once("close", () => activeFile?.destroy());
+  try {
+    for (const { name, file, size, mode } of entries) {
+      zip.addReadStreamLazy(name, { size, mode, compress: false, mtime: new Date(1980, 0, 2), forceDosTimestamp: true }, (ready) => {
+        if (stream.destroyed) return;
+        activeFile = createReadStream(file);
+        activeFile.on("error", (error) => stream.destroy(error));
+        ready(null, activeFile);
+      });
+    }
+    let length = -1;
+    // With known sizes and compression disabled this callback runs inside end().
+    zip.end(undefined, (size = -1) => { length = size; });
+    if (length < 0) throw new Error("Could not determine the editable project download size.");
+    return { stream, size: length };
+  } catch (cause) {
+    stream.destroy();
+    throw cause;
+  }
+}
+
 async function prepareEditableInteractiveStoryProject(
   project: ProjectState,
   library: AssetLibrary,
@@ -205,18 +286,33 @@ async function prepareEditableInteractiveStoryProject(
     for (const file of await filesIn(project.workspacePath)) {
       const destination = path.join(output, ...file.split("/"));
       await mkdir(path.dirname(destination), { recursive: true });
-      await copyFile(path.join(project.workspacePath, ...file.split("/")), destination);
+      await copyFile(path.join(project.workspacePath, ...file.split("/")), destination, constants.COPYFILE_FICLONE);
     }
     const graphPath = path.join(output, "graph.json");
     const graph = JSON.parse(await readFile(graphPath, "utf8")) as NodeGraph;
+    const pinned = new Map<string, string>();
     for (const [assetId, definition] of Object.entries(graph.assets ?? {})) {
       if (definition.source.kind !== "library") continue;
       const { asset, absolutePath } = await library.content(definition.source.assetId);
+      const previous = pinned.get(asset.id);
+      if (previous) {
+        definition.source = { kind: "workspace", path: previous };
+        continue;
+      }
       const extension = path.extname(asset.name).toLowerCase();
-      const relative = `assets/library/${sha256Hex(Buffer.from(assetId)).slice(0, 24)}${extension}`;
-      const destination = path.join(output, ...relative.split("/"));
+      const stem = `assets/library/${sha256Hex(Buffer.from(assetId)).slice(0, 24)}`;
+      let relative = stem + extension;
+      for (let i = 1; await exists(path.join(output, relative)); i++) relative = `${stem}-${i}${extension}`;
+      const destination = path.join(output, relative);
       await mkdir(path.dirname(destination), { recursive: true });
-      await copyFile(absolutePath, destination);
+      // Library blobs are immutable; pin the file even if the user removes it during download.
+      try {
+        await link(absolutePath, destination);
+      } catch (cause) {
+        if (!["EXDEV", "EPERM", "EACCES", "ENOTSUP", "ENOSYS", "EMLINK"].includes((cause as NodeJS.ErrnoException).code ?? "")) throw cause;
+        await copyFile(absolutePath, destination, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+      }
+      pinned.set(asset.id, relative);
       definition.source = { kind: "workspace", path: relative };
     }
     await writeFile(graphPath, `${JSON.stringify(graph, null, 2)}\n`);

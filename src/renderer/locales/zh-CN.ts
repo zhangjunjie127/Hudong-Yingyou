@@ -952,6 +952,8 @@ const zhCN: typeof en = {
     exportFormat: "导出格式",
     saveBeforeExport: "导出前请先保存屏幕尺寸的修改。",
     exporting: "正在导出…",
+    preparingDownload: "正在准备项目文件…",
+    editableDownloadRequested: "请在浏览器的下载列表查看进度。你可以关闭此窗口，继续编辑。",
     exportSelected: "导出所选格式",
     exportGame: "导出游戏",
     exportProject: "导出项目",

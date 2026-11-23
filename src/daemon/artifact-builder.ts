@@ -9,7 +9,7 @@ import { ZipFile } from "yazl";
 import type { ProjectState } from "../shared/contracts.js";
 import { PLUGIN_ARCHIVE_ALLOWED_HIDDEN_DIRECTORIES } from "../shared/plugins.js";
 import type { AssetLibrary } from "./asset-library.js";
-import { buildPlayableProject, nodeGraphSignature } from "./playable-project.js";
+import { buildPlayableProject, nodeGraphSignature, validatePlayableProject } from "./playable-project.js";
 import { isCompiledNodeGraph } from "../shared/playable-compiled.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
@@ -38,6 +38,7 @@ export class ArtifactBuildError extends Error {
 
 export interface StoryDownloadArchive {
   format: StoryDownloadFormat;
+  preview?: true;
   open(): { stream: Readable; size: number };
   dispose(): Promise<void>;
 }
@@ -109,7 +110,7 @@ export class ArtifactBuilder {
         await writeEditableInteractiveStoryProject(directory, project, this.library);
       } else if (format === "douyin-mini-app") {
         await writeDouyinMiniApp(directory, project.name, miniApp);
-        const player = await prepareInteractiveStory(project, this.library, this.playerDirectory, "scene");
+        const player = await prepareInteractiveStory(project, this.library, this.playerDirectory, "scene", miniApp.previewUnconnected);
         try {
           await rename(player, path.join(directory, "web"));
         } catch (cause) {
@@ -127,6 +128,7 @@ export class ArtifactBuilder {
       }
       return {
         format,
+        ...(format === "douyin-mini-app" && miniApp.previewUnconnected ? { preview: true } : {}),
         open: () => streamStoryZip(entries),
         dispose: () => rm(directory, { recursive: true, force: true, maxRetries: 4 }),
       };
@@ -396,17 +398,18 @@ function escapeXml(value: string): string {
   })[character]!);
 }
 
-async function prepareInteractiveStory(project: ProjectState, library?: AssetLibrary, playerDirectory?: string, mediaLoading?: "scene"): Promise<string> {
+async function prepareInteractiveStory(project: ProjectState, library?: AssetLibrary, playerDirectory?: string, mediaLoading?: "scene", previewUnconnected?: true): Promise<string> {
   if (!library || !playerDirectory) throw new ArtifactBuildError("The exported Player is not available.");
   await assertNodePlayerBuilt(playerDirectory);
-  let playable: NodePlayerDefinition | undefined;
-  try {
-    playable = await buildPlayableProject(project.workspacePath, "export");
-  } catch (cause) {
-    throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause));
+  const validation = await validatePlayableProject(project.workspacePath, "export", { previewUnconnected })
+    .catch((cause: unknown) => { throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause)); });
+  if (validation.missing) throw new ArtifactBuildError("This project has no graph.json.");
+  if (!validation.ok || !validation.definition) {
+    const first = validation.issues[0]!;
+    const onlyMissingRoutes = mediaLoading === "scene" && validation.issues.every((issue) => issue.code === "unconnected-signal");
+    throw new ArtifactBuildError(`${first.path}: ${first.message}`, 409, onlyMissingRoutes ? "export_unconnected_exits" : undefined);
   }
-  if (!playable) throw new ArtifactBuildError("This project has no graph.json.");
-  return preparePlayableProject(project, playable, library, playerDirectory, undefined, mediaLoading);
+  return preparePlayableProject(project, validation.definition, library, playerDirectory, undefined, mediaLoading);
 }
 
 async function addPlayableWindowsLauncher(directory: string): Promise<void> {

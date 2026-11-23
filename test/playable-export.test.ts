@@ -228,7 +228,10 @@ describe("Interactive Story export", () => {
         const files = await unzip(bytes);
         const manifest = JSON.parse(files.get("resources.json")!.toString()) as { resources: { file: string; assetIds: string[] }[] };
         expect([...files.keys()].sort()).toEqual(["resources.json", ...manifest.resources.map((r) => r.file)].sort());
-        expect(manifest.resources.map((r) => files.get(r.file)!.toString()).sort()).toEqual([...expected].sort());
+        expect(manifest.resources.filter((r) => !r.file.startsWith("ui/layouts/")).map((r) => files.get(r.file)!.toString()).sort()).toEqual([...expected].sort());
+        expect(files.has("ui/layouts/nodes/menu/index.html")).toBe(format !== "video-assets");
+        expect(files.has("ui/layouts/nodes/menu/style.css")).toBe(format !== "video-assets");
+        expect([...files.keys()].some((p) => p.endsWith(".js") || p.endsWith("graph.json"))).toBe(false);
         expect(new Set([...files.keys()].map((name) => name.toLowerCase())).size).toBe(files.size);
         if (format !== "ui-assets") expect(manifest.resources.find((r) => r.assetIds.includes("movie"))?.assetIds).toContain("alias");
       } finally { await archive.dispose(); }
@@ -261,6 +264,30 @@ describe("Interactive Story export", () => {
       expect(manifest.mediaLoading).toBe("scene");
       expect(files.get("web/" + manifest.assets.background.path.slice(2))?.toString()).toBe("fixture");
     } finally { await archive.dispose(); }
+  });
+
+  it("requires explicit consent for unfinished Douyin exits, labels the preview and still rejects missing files", async () => {
+    const workspace = await temporary("story-miniapp-preview-");
+    const library = new AssetLibrary(await temporary("story-library-"));
+    await library.load();
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
+    graph.edges.shift();
+    await writePlayableFixtureWorkspace(workspace, graph);
+    const builder = new ArtifactBuilder(library, await playerFixture());
+    const prepare = (previewUnconnected?: true) =>
+      builder.prepareStoryDownload(project(workspace), "douyin-mini-app", { previewUnconnected });
+    await expect(prepare()).rejects.toMatchObject({ code: "export_unconnected_exits" });
+    const preview = await prepare(true);
+    try {
+      expect(preview.preview).toBe(true);
+      const files = await unzip(await buffer(preview.open().stream));
+      expect(files.get("README.md")?.toString()).toContain("仅供预览");
+      expect(JSON.parse(files.get("web/playable.json")!.toString()).graph.edges).toEqual(graph.edges);
+    } finally { await preview.dispose(); }
+    await rm(path.join(workspace, graph.nodes[0]!.source.html));
+    await expect(prepare(true)).rejects.toThrow(/not found|missing|exist/i);
   });
 
   it("releases unclaimed download snapshots on expiry and shutdown, but leaves a claimed snapshot to the sender", async () => {

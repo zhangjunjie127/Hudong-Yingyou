@@ -9,6 +9,7 @@ export async function writeDouyinMiniApp(
   options: DouyinMiniAppOptions,
 ): Promise<void> {
   const app = path.join(output, "miniapp");
+  const displayTitle = options.previewUnconnected ? title + "（预览）" : title;
   await mkdir(path.join(app, "pages", "play"), { recursive: true });
   const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
   const write = (file: string, text: string) =>
@@ -17,7 +18,7 @@ export async function writeDouyinMiniApp(
     write(
       "project.config.json",
       json({
-        projectname: title,
+        projectname: displayTitle,
         appid: options.appId ?? "testappId",
         miniprogramRoot: "./",
         compileType: "miniprogram",
@@ -28,7 +29,10 @@ export async function writeDouyinMiniApp(
       "app.json",
       json({
         pages: ["pages/play/index"],
-        window: { navigationBarTitleText: title, backgroundColor: "#10131a" },
+        window: {
+          navigationBarTitleText: displayTitle,
+          backgroundColor: "#10131a",
+        },
       }),
     ),
     write("app.js", "App({});\n"),
@@ -69,6 +73,12 @@ export async function writeDouyinMiniApp(
       [
         "# 抖音小程序工程",
         "",
+        ...(options.previewUnconnected
+          ? [
+              "**仅供预览。** 当前剧情按编辑时的状态导出。未连接的出口没有下一场景；正式发布前请补好连线，然后重新导出。",
+              "",
+            ]
+          : []),
         "1. 把 web/ 中的全部内容（包括 assets/ 和视频）上传到自己控制的 HTTPS 静态站点。保持目录结构，用手机浏览器确认入口能播放和选择分支。",
         "2. 在抖音开放平台为自己的小程序配置并验证这个 web-view 业务域名。网页、iframe 和媒体使用的域名均须符合平台规则。",
         "3. 在 miniapp/config.js 的 playerUrl 填写已部署的完整网页地址。若导出时已填，直接核对地址即可。",

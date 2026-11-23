@@ -137,7 +137,8 @@ export async function writeProjectResources(
       ? new Set<string>()
       : await uiBindings(workspace, graph);
   const resources = new Map<string, Resource>();
-  for (const f of await listWorkspaceFiles(workspace)) {
+  const workspaceFiles = await listWorkspaceFiles(workspace);
+  for (const f of workspaceFiles) {
     if (f.directory || !projectFile(f.path)) continue;
     const media =
       f.mediaType ?? (/\.(woff2?|[ot]tf)$/i.test(f.path) ? "font" : undefined);
@@ -178,7 +179,54 @@ export async function writeProjectResources(
     resources.set(key, resource);
   }
   const names = new Map<string, Set<string>>();
-  const manifest = [];
+  const manifest: {
+    file: string;
+    name: string;
+    type: Media | "layout" | "stylesheet";
+    ui: boolean;
+    assetIds: string[];
+    sceneIds?: string[];
+  }[] = [];
+  if (format !== "video-assets" && graph.nodes.length) {
+    // A scene can draw its entire UI with HTML/CSS and have no bitmap assets at all.
+    const layouts = new Map<string, Set<string>>();
+    for (const node of graph.nodes) {
+      for (const source of [node.source.html, node.source.css]) {
+        const sceneIds = layouts.get(source) ?? new Set<string>();
+        sceneIds.add(node.id);
+        layouts.set(source, sceneIds);
+      }
+    }
+    for (const file of workspaceFiles) {
+      if (
+        !file.directory &&
+        /^shared\/.*\.css$/i.test(file.path) &&
+        projectFile(file.path) &&
+        !layouts.has(file.path)
+      )
+        layouts.set(file.path, new Set());
+    }
+    for (const [source, sceneIds] of layouts) {
+      if (!projectFile(source) || !/\.(html|css)$/i.test(source))
+        throw new Error("Invalid scene UI source: " + source);
+      const { absolutePath, relativePath } = await resolveWorkspaceEntry(
+        workspace,
+        source,
+      );
+      const file = "ui/layouts/" + relativePath;
+      const target = path.join(output, file);
+      await mkdir(path.dirname(target), { recursive: true });
+      await copyExportResource(absolutePath, target, false);
+      manifest.push({
+        file,
+        name: path.posix.basename(relativePath),
+        type: /\.css$/i.test(source) ? "stylesheet" : "layout",
+        ui: true,
+        assetIds: [],
+        sceneIds: [...sceneIds],
+      });
+    }
+  }
   for (const resource of resources.values()) {
     if (
       (format === "video-assets" && resource.media !== "video") ||

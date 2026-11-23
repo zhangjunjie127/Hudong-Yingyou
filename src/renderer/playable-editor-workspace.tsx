@@ -2596,7 +2596,7 @@ export function PlayableEditorWorkspace({
       if (isStoryDownloadFormat(format)) {
         const link = document.createElement("a");
         link.href = await prepareStoryDownload(projectId, format, miniApp);
-        link.download = `${project.name}-${format}.zip`;
+        link.download = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`;
         document.body.append(link);
         link.click();
         link.remove();

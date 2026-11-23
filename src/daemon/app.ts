@@ -3977,9 +3977,10 @@ export function createApp(options: AppOptions = {}) {
         void archive.dispose().catch(cleanupError);
       });
       if (reply.raw.destroyed) stream.destroy();
-      const filename = encodeURIComponent(projectName + "-" + archive.format + ".zip").replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
+      const suffix = archive.format + (archive.preview ? "-preview" : "");
+      const filename = encodeURIComponent(projectName + "-" + suffix + ".zip").replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
       return reply.type("application/zip")
-        .header("content-disposition", `attachment; filename="project-${archive.format}.zip"; filename*=UTF-8''${filename}`)
+        .header("content-disposition", `attachment; filename="project-${suffix}.zip"; filename*=UTF-8''${filename}`)
         .header("content-length", size)
         .header("cache-control", "private, no-store")
         .header("x-accel-buffering", "no")
@@ -4072,7 +4073,8 @@ export function createApp(options: AppOptions = {}) {
         if (request.body != null) {
           const body = request.body;
           if (format !== "douyin-mini-app" || typeof body !== "object" || Array.isArray(body) ||
-              Object.keys(body).some((key) => key !== "appId" && key !== "playerUrl") ||
+              Object.keys(body).some((key) => key !== "appId" && key !== "playerUrl" && key !== "previewUnconnected") ||
+              ("previewUnconnected" in body && body.previewUnconnected !== true) ||
               ("appId" in body && (typeof body.appId !== "string" || !validDouyinAppId(body.appId))) ||
               ("playerUrl" in body && (typeof body.playerUrl !== "string" || !validDouyinPlayerUrl(body.playerUrl)))) {
             return reply.code(400).send({ error: "Invalid mini program AppID or HTTPS player URL.", code: "invalid_mini_app_settings" });

@@ -30,6 +30,7 @@ export async function buildPlayableProject(
 export async function validatePlayableProject(
   workspacePath: string,
   mode: NodeGraphValidationMode = "draft",
+  options: { previewUnconnected?: true } = {},
 ): Promise<PlayableProjectValidationResult> {
   let source: string;
   try {
@@ -63,9 +64,13 @@ export async function validatePlayableProject(
     mode,
     availableFiles: files,
   });
-  if (!graphValidation.ok) return {
+  // A preview package may keep unfinished story exits. Still use the export
+  // compiler and all other publish checks; never invent routes in the graph.
+  const issues = graphValidation.issues.filter((issue) =>
+    !(mode === "export" && options.previewUnconnected && issue.code === "unconnected-signal"));
+  if (issues.length) return {
     ok: false,
-    issues: graphValidation.issues.map((issue) => ({ ...issue, phase: "graph" })),
+    issues: issues.map((issue) => ({ ...issue, phase: "graph" })),
   };
   let compiled;
   try {

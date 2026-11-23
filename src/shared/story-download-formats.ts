@@ -21,6 +21,7 @@ export function isStoryDownloadFormat(
 export interface DouyinMiniAppOptions {
   playerUrl?: string;
   appId?: string;
+  previewUnconnected?: true;
 }
 
 export function validDouyinPlayerUrl(value: string): boolean {

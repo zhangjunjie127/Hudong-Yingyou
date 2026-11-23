@@ -15,6 +15,8 @@ import {
   type PlayableExportTargetDelivery,
   type PlayableExportTargetId,
 } from "../shared/playable-export-platforms.js";
+import { isStoryDownloadFormat, validDouyinAppId, validDouyinPlayerUrl, type DouyinMiniAppOptions } from "../shared/story-download-formats.js";
+import { ApiError } from "./api.js";
 import { CanvasFormatOptions } from "./canvas-format-options.js";
 import { Download, LoaderCircle } from "./icons.js";
 import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
@@ -116,6 +118,7 @@ export function PlayableProjectSettingsDialog({
     format: InteractiveStoryExportFormat,
     target?: PlayableExportTargetId,
     androidFormat?: AndroidStoryExportFormat,
+    miniApp?: DouyinMiniAppOptions,
   ) => Promise<void>;
   onClose: () => void;
 }) {
@@ -124,7 +127,10 @@ export function PlayableProjectSettingsDialog({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const [downloadRequested, setDownloadRequested] = useState(false);
+  const [requestedFormat, setRequestedFormat] = useState<InteractiveStoryExportFormat>();
+  const [playerUrl, setPlayerUrl] = useState("");
+  const [appId, setAppId] = useState("");
+  const [canPreviewUnconnected, setCanPreviewUnconnected] = useState(false);
   const [exportFormat, setExportFormat] =
     useState<InteractiveStoryExportFormat>("playable");
   const [exportMode, setExportMode] = useState<"format" | "platform">("format");
@@ -151,6 +157,8 @@ export function PlayableProjectSettingsDialog({
   function changeExportMode(mode: "format" | "platform"): void {
     if (mode === exportMode) return;
     if (exportScrollRef.current) exportScrollRef.current.scrollTop = 0;
+    setError(undefined);
+    setCanPreviewUnconnected(false);
     setExportMode(mode);
   }
 
@@ -168,9 +176,10 @@ export function PlayableProjectSettingsDialog({
     }
   }
 
-  async function exportProject(): Promise<void> {
+  async function exportProject(previewUnconnected = false): Promise<void> {
     setError(undefined);
-    setDownloadRequested(false);
+    setRequestedFormat(undefined);
+    setCanPreviewUnconnected(false);
     if (exportMode === "platform" && !selectedTarget.implemented) {
       setError(t("storySettings.exportTargetUnavailable"));
       return;
@@ -198,13 +207,28 @@ export function PlayableProjectSettingsDialog({
         } else {
           await onExport("platform", exportTarget);
         }
+      } else if (exportFormat === "douyin-mini-app") {
+        const url = playerUrl.trim(), id = appId.trim();
+        if (url && !validDouyinPlayerUrl(url)) { setError(t("storySettings.invalidPlayerUrl")); return; }
+        if (id && !validDouyinAppId(id)) { setError(t("storySettings.invalidAppId")); return; }
+        await onExport(exportFormat, undefined, undefined, { ...(url ? { playerUrl: url } : {}), ...(id ? { appId: id } : {}), ...(previewUnconnected ? { previewUnconnected: true } : {}) });
       } else {
         await onExport(exportFormat);
-        if (exportFormat === "editable") setDownloadRequested(true);
       }
+      if (exportMode === "format" && isStoryDownloadFormat(exportFormat)) setRequestedFormat(exportFormat);
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setError(detail === "Failed to fetch" ? t("storySettings.exportRequestFailed") : detail);
+      if (exportFormat === "douyin-mini-app" && cause instanceof ApiError && cause.code === "export_unconnected_exits") {
+        const routes = new Set(graph.edges.map((edge) => JSON.stringify([edge.source.nodeId, edge.source.signal])));
+        const exits = graph.nodes.flatMap((node) => node.signals.filter((signal) => signal.role !== "navigation" && !routes.has(JSON.stringify([node.id, signal.id])))
+          .map((signal) => `${node.title} / ${signal.label || signal.id}`));
+        setError(t("storySettings.unconnectedExits", { exits: exits.join("; ") || cause.message }));
+        setCanPreviewUnconnected(true);
+      } else if (cause instanceof ApiError && cause.code === "export_no_resources") {
+        setError(t(exportFormat === "video-assets" ? "storySettings.noVideos" : exportFormat === "ui-assets" ? "storySettings.noUi" : "storySettings.noResources"));
+      } else {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        setError(detail === "Failed to fetch" ? t("storySettings.exportRequestFailed") : detail);
+      }
     }
   }
 
@@ -286,6 +310,10 @@ export function PlayableProjectSettingsDialog({
               {([
                 ["playable", "storySettings.exportPlayable", "storySettings.exportPlayableHint"],
                 ["editable", "storySettings.exportEditable", "storySettings.exportEditableHint"],
+                ["video-assets", "storySettings.exportVideos", "storySettings.exportVideosHint"],
+                ["ui-assets", "storySettings.exportUi", "storySettings.exportUiHint"],
+                ["all-assets", "storySettings.exportResources", "storySettings.exportResourcesHint"],
+                ["douyin-mini-app", "storySettings.exportDouyin", "storySettings.exportDouyinHint"],
                 ["pico-web", "storySettings.exportPico", "storySettings.exportPicoHint"],
                 ["pico-apk", "storySettings.exportPicoApk", "storySettings.exportPicoApkHint"],
                 ["android-apk", "storySettings.exportAndroidApk", "storySettings.exportAndroidApkHint"],
@@ -297,7 +325,7 @@ export function PlayableProjectSettingsDialog({
                     value={format}
                     checked={exportFormat === format}
                     disabled={saving || exporting}
-                    onChange={() => setExportFormat(format)}
+                    onChange={() => { setExportFormat(format); setError(undefined); setCanPreviewUnconnected(false); }}
                   />
                   <span>
                     <strong>{t(title)}</strong>
@@ -427,6 +455,17 @@ export function PlayableProjectSettingsDialog({
               ) : null}
             </>
           )}
+          {exportMode === "format" && exportFormat === "douyin-mini-app" ? (
+            <div className="project-settings-export-target">
+              <label>{t("storySettings.miniAppUrl")}
+                <input type="text" inputMode="url" value={playerUrl} placeholder="https://example.com/story/" disabled={saving || exporting} onChange={(event) => setPlayerUrl(event.currentTarget.value)} />
+              </label>
+              <label>{t("storySettings.miniAppId")}
+                <input type="text" value={appId} placeholder="tt…" disabled={saving || exporting} onChange={(event) => setAppId(event.currentTarget.value)} />
+              </label>
+              <p className="project-settings-hint">{t("storySettings.miniAppSetup")}</p>
+            </div>
+          ) : null}
           {exportMode === "format" &&
           (exportFormat === "pico-web" ||
             exportFormat === "pico-apk" ||
@@ -474,21 +513,26 @@ export function PlayableProjectSettingsDialog({
               <Download size={14} />
             )}
             {exporting
-              ? t(exportMode === "format" && exportFormat === "editable" ? "storySettings.preparingDownload" : "storySettings.exporting")
+              ? t(exportMode === "format" && isStoryDownloadFormat(exportFormat) ? "storySettings.preparingDownload" : "storySettings.exporting")
               : exportMode === "platform"
                 ? isAndroidTarget
                   ? t("storySettings.exportAndroidTarget")
                   : t("storySettings.exportPlatformTarget")
                 : t("storySettings.exportSelected")}
           </button>
-          {downloadRequested && exportMode === "format" && exportFormat === "editable" ? (
-            <p className="project-settings-hint" role="status">{t("storySettings.editableDownloadRequested")}</p>
+          {requestedFormat === exportFormat && exportMode === "format" ? (
+            <p className="project-settings-hint" role="status">{t("storySettings.downloadRequested")}</p>
           ) : null}
         </fieldset>
         {error ? (
           <p className="project-settings-error" role="alert">
             {error}
           </p>
+        ) : null}
+        {canPreviewUnconnected && exportMode === "format" && exportFormat === "douyin-mini-app" ? (
+          <button type="button" className="project-settings-browser" disabled={!canExport || saving || exporting || changed} onClick={() => void exportProject(true)}>
+            {t("storySettings.exportPreviewProject")}
+          </button>
         ) : null}
         </div>
         <footer>

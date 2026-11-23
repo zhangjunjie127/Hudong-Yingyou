@@ -566,7 +566,9 @@ Playtest, and writes a static directory with the Player, sandbox,
   type, content type, size, and integrity.
 - The Daemon reads the directory back and verifies it before archiving. The
   Player repeats the checks before starting and fails explicitly on
-  any mismatch.
+  any mismatch. The hosted Douyin mini program build verifies the definition
+  at startup and each scene's media when that scene is entered, so the title
+  screen does not wait for every video in the story.
 - Editor layout, source files, thumbnails, Library paths, and workspace
   metadata are not included.
 

@@ -635,18 +635,25 @@ function AgentErrorActivity({ error, retry, active = false }: { error: ThreadIte
   const failed = !retry || retry.status === "failed";
   const shimmering = active && retry?.status === "inProgress";
   const presentation = agentErrorPresentation(error);
-  const label = failed ? presentation.title : t("timeline.reconnecting", { attempt: retry.attempt, max: retry.maxAttempts });
+  const label = failed ? presentation.title : presentation.inline
+    ? t(shimmering ? "timeline.modelRetrying" : "timeline.modelRetryAttempt", { reason: presentation.title, attempt: retry.attempt, max: retry.maxAttempts })
+    : t("timeline.reconnecting", { attempt: retry.attempt, max: retry.maxAttempts });
+  const guidance = failed ? presentation.message : shimmering ? t("timeline.modelRetryWait") : undefined;
+  const role = failed ? "alert" : shimmering ? "status" : undefined;
   const preview = failed && !error.code ? error.message.replace(/\s+/g, " ").trim() : "";
   const summary = preview ? `${label} — ${preview}` : label;
   const Icon = failed ? (["dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "stream_error", "network_error"].includes(error.code ?? "") ? WifiOff : X) : Wifi;
   return (
     <LazyDetails className={`connection-activity-details${failed ? " connection-activity-failed" : ""}`} summary={
-      <summary className="tool-activity tool-row timeline-activity connection-activity">
+      <summary className={`tool-activity tool-row timeline-activity connection-activity${presentation.inline ? " connection-activity-actionable" : ""}`}>
         <Icon size={13} aria-hidden="true" />
-        <ShimmerText text={summary} active={shimmering} className="tool-label" title={summary} role={failed ? "alert" : shimmering ? "status" : undefined} />
+        {presentation.inline ? <span className="connection-activity-explanation" role={role}>
+          <ShimmerText text={summary} active={shimmering} className="tool-label" />
+          {guidance ? <span className="connection-activity-hint">{guidance}</span> : null}
+        </span> : <ShimmerText text={summary} active={shimmering} className="tool-label" title={summary} role={role} />}
         <ChevronRight className="tool-detail-chevron" size={12} aria-hidden="true" />
       </summary>}>
-      <AgentErrorDetails error={error} guidance={failed ? presentation.message : undefined} />
+      <AgentErrorDetails error={error} guidance={failed && !presentation.inline ? presentation.message : undefined} />
     </LazyDetails>
   );
 }

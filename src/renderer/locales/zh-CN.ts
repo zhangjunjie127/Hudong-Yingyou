@@ -1286,12 +1286,12 @@ const zhCN: typeof en = {
         "服务商拒绝了这个请求。请检查你的账户是否有权使用这个模型，并查看下方服务商的返回信息。",
     },
     quota_exceeded: {
-      title: "服务商额度已用完",
-      message: "请检查你在服务商处的余额或用量限制，或换一个模型。",
+      title: "这个模型没有可用额度了",
+      message: "换个还有额度的模型，或到服务商查看余额和额度。",
     },
     rate_limited: {
-      title: "触发服务商速率限制",
-      message: "服务商收到的请求过多。请稍等片刻再试。",
+      title: "请求太频繁了",
+      message: "等一会儿再发，或先换个模型。",
     },
     invalid_request: {
       title: "模型请求被拒绝",
@@ -1303,9 +1303,13 @@ const zhCN: typeof en = {
       message:
         "服务商找不到请求的端点或模型。请在设置中检查 Base URL 和模型 ID。",
     },
+    model_busy: {
+      title: "模型现在太忙了",
+      message: "稍后再试，或换个模型继续。",
+    },
     provider_unavailable: {
-      title: "服务商服务不可用",
-      message: "服务商或网关返回了服务器错误。请稍后再试，或换一个服务商。",
+      title: "模型服务暂时不可用",
+      message: "稍后再试，或换一家服务商的模型。",
     },
     dns_error: {
       title: "DNS 解析失败",
@@ -1321,8 +1325,8 @@ const zhCN: typeof en = {
       message: "连接意外关闭。请检查网络或代理，然后重试。",
     },
     timeout: {
-      title: "模型请求超时",
-      message: "请求超过了超时时间。请检查网络和代理，或在服务商可用时重试。",
+      title: "等模型回复超时了",
+      message: "可以再试一次。如果一直超时，检查网络连接或换个模型。",
     },
     tls_error: {
       title: "安全连接失败",
@@ -1533,6 +1537,9 @@ const zhCN: typeof en = {
     stopped: "已停止",
     interrupted: "已中断",
     reconnecting: "正在重新连接 {{attempt}}/{{max}}",
+    modelRetrying: "{{reason}}，正在自动重试（{{attempt}}/{{max}}）",
+    modelRetryAttempt: "{{reason}} · 重试 {{attempt}}/{{max}}",
+    modelRetryWait: "不用重复发送，等这次重试的结果就好。",
     copyFailed: "无法复制，请选中上方的详情手动复制。",
     diagnosticsCopied: "诊断信息已复制",
     copyDiagnostics: "复制诊断信息",

@@ -43,8 +43,32 @@ describe("agent error diagnostics", () => {
     [404, "model_not_found", "model_unavailable"], [429, "rate_limit_error", "rate_limited"],
     [429, "insufficient_quota", "quota_exceeded"],
     [503, "service_unavailable", "provider_unavailable"],
+    [408, "request_timeout", "timeout"], [504, "gateway_timeout", "timeout"],
   ])("classifies HTTP %s (%s) using provider metadata", (statusCode, errorCode, expected) => {
     expect(normalizeAgentError("Provider returned an error", { statusCode, errorCode }).code).toBe(expected);
+  });
+
+  it("recognizes Google's wrapped high-demand response on live retry and on reload", () => {
+    const message = JSON.stringify({ error: {
+      code: 503, status: "Service Unavailable",
+      message: JSON.stringify({ error: { code: 503, status: "UNAVAILABLE", message: "This model is currently experiencing high demand. Please try again later." } }),
+    } });
+    expect(normalizeAgentError(message).code).toBe("model_busy");
+    expect(normalizeAgentError(message, { statusCode: 503, causes: [{ name: "ApiError", message }] }).code).toBe("model_busy");
+    expect(normalizeAgentError(message, { statusCode: 401 }).code).toBe("authentication_failed");
+    expect(normalizeAgentError("Temporarily unavailable", { statusCode: 503 }).code).toBe("provider_unavailable");
+    expect(normalizeAgentError("UNAVAILABLE", { statusCode: 503, causes: [{ message: "Model is overloaded" }] }).code).toBe("model_busy");
+  });
+
+  it("distinguishes a short request window from a zero allowance or insufficient balance", () => {
+    const minute = "You exceeded your current quota. Quota exceeded for GenerateRequestsPerMinutePerProjectPerModel";
+    expect(normalizeAgentError(minute + ", limit: 20", { statusCode: 429 }).code).toBe("rate_limited");
+    expect(normalizeAgentError(minute + ", limit: 0", { statusCode: 429 }).code).toBe("quota_exceeded");
+    expect(normalizeAgentError("Quota exceeded for GenerateRequestsPerDayPerProjectPerModel", { statusCode: 429 }).code).toBe("quota_exceeded");
+    expect(normalizeAgentError("RESOURCE_EXHAUSTED", { statusCode: 429 }).code).toBe("rate_limited");
+    expect(normalizeAgentError("账户额度不足").code).toBe("quota_exceeded");
+    expect(normalizeAgentError("Request failed", { causes: [{ message: "insufficient credits" }] }).code).toBe("quota_exceeded");
+    expect(normalizeAgentError("Request failed", { statusCode: 401, errorCode: "insufficient_quota" }).code).toBe("authentication_failed");
   });
 
   it("reads legacy HTTP messages and keeps unknown errors honest", () => {

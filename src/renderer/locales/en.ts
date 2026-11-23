@@ -1304,14 +1304,12 @@ const en = {
         "The provider denied this request. Check your account's access to this model and the provider's response below.",
     },
     quota_exceeded: {
-      title: "Provider quota exhausted",
-      message:
-        "Check your balance or usage limits with the provider, or choose another model.",
+      title: "No quota left for this model",
+      message: "Switch to a model with quota available, or check your balance and limits with the provider.",
     },
     rate_limited: {
-      title: "Provider rate limit reached",
-      message:
-        "The provider is receiving too many requests. Wait briefly, then try again.",
+      title: "Too many requests",
+      message: "Wait a moment before sending again, or switch models.",
     },
     invalid_request: {
       title: "Model request rejected",
@@ -1323,10 +1321,13 @@ const en = {
       message:
         "The provider couldn't find the requested endpoint or model. Check the Base URL and model ID in Settings.",
     },
+    model_busy: {
+      title: "The model is busy",
+      message: "Try again later, or switch to another model to keep going.",
+    },
     provider_unavailable: {
-      title: "Provider service unavailable",
-      message:
-        "The provider or gateway returned a server error. Try again later or choose another provider.",
+      title: "The model service is temporarily unavailable",
+      message: "Try again later, or use a model from a different provider.",
     },
     dns_error: {
       title: "DNS lookup failed",
@@ -1344,9 +1345,8 @@ const en = {
         "The connection closed unexpectedly. Check your network or proxy, then try again.",
     },
     timeout: {
-      title: "Model request timed out",
-      message:
-        "The request exceeded its timeout. Check your network and proxy, or try again when the provider is available.",
+      title: "Timed out waiting for the model",
+      message: "Try again. If it keeps timing out, check your connection or switch models.",
     },
     tls_error: {
       title: "Secure connection failed",
@@ -1562,6 +1562,9 @@ const en = {
     stopped: "Stopped",
     interrupted: "Interrupted",
     reconnecting: "Reconnecting {{attempt}}/{{max}}",
+    modelRetrying: "{{reason}} · Retrying automatically ({{attempt}}/{{max}})",
+    modelRetryAttempt: "{{reason}} · Retry {{attempt}}/{{max}}",
+    modelRetryWait: "No need to send your message again. Wait for this retry.",
     copyFailed:
       "Could not copy. Select the details above to copy them manually.",
     diagnosticsCopied: "Diagnostics copied",

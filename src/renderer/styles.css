@@ -9576,6 +9576,37 @@ button {
   display: none;
 }
 
+.connection-activity-actionable.tool-row {
+  grid-template-columns: 14px minmax(0, 1fr) 14px;
+  align-items: start;
+  padding-block: 3px;
+}
+
+.connection-activity-actionable > svg {
+  margin-top: 3px;
+}
+
+.connection-activity-explanation {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connection-activity-explanation .tool-label {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--text);
+  white-space: normal;
+}
+
+.connection-activity-hint {
+  color: var(--text-muted);
+  white-space: normal;
+}
+
 .connection-activity:focus-visible {
   outline: 1px solid var(--focus-ring);
   outline-offset: 2px;

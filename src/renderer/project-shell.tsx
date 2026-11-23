@@ -130,6 +130,7 @@ export function ProjectShell({
   const [state, dispatch] = useReducer(rendererReducer, initialRendererState);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [sendingInitialPrompt, setSendingInitialPrompt] = useState(false);
+  const [stopRequested, setStopRequested] = useState<{ conversationId: string; turnId: string }>();
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [agentCollapsed, setAgentCollapsed] = useState(
     view === "design" && !initialPrompt && !initialDraft,
@@ -255,6 +256,13 @@ export function ProjectShell({
     const unsubscribe = subscribeToProject(projectId, cursor, {
       onEvent: (event) => {
         dispatch({ type: "runtime-event", event });
+        if (
+          event.type === "item.completed" &&
+          event.conversationId === selectedConversationId &&
+          event.data.item.type === "dynamicToolCall" &&
+          event.data.item.tool === "playable_save_screenplay" &&
+          event.data.item.status === "completed"
+        ) setWorkspaceRevision((value) => value + 1);
         if (
           event.type === "item.completed" &&
           event.conversationId === selectedConversationId &&
@@ -490,6 +498,14 @@ export function ProjectShell({
 
   const displayedModel = state.settings.model ?? modelCatalog.defaultModel ?? modelCatalog.models[0];
   const activeTurn = state.turns.findLast((turn) => turn.status === "inProgress");
+  const stoppingTurnId = activeTurn && (state.agent.status === "cancelling" ||
+    (stopRequested?.conversationId === conversation?.id && stopRequested?.turnId === activeTurn.id))
+    ? activeTurn.id : undefined;
+  useEffect(() => {
+    if (stopRequested && (stopRequested.conversationId !== conversation?.id || stopRequested.turnId !== activeTurn?.id)) {
+      setStopRequested(undefined);
+    }
+  }, [stopRequested, conversation?.id, activeTurn?.id]);
   const items = state.turns.flatMap((turn) => turn.items);
   const questionnaire = activeTurn?.items.find((item): item is Extract<ThreadItem, { type: "userInputRequest" }> => (
     item.type === "userInputRequest" && item.status === "inProgress"
@@ -687,10 +703,12 @@ export function ProjectShell({
 
   async function stopAgent() {
     const turnId = activeTurn?.id;
-    if (!project || !conversation || !turnId || !currentConversationBusy) return;
+    if (!project || !conversation || !turnId || !currentConversationBusy || stoppingTurnId) return;
+    setStopRequested({ conversationId: conversation.id, turnId });
     try {
       await cancelPrompt(project.id, conversation.id, turnId);
     } catch (error) {
+      setStopRequested((current) => current?.conversationId === conversation.id && current.turnId === turnId ? undefined : current);
       dispatch({ type: "notice", message: errorMessage(error) });
     }
   }
@@ -916,6 +934,7 @@ export function ProjectShell({
               <ErrorBoundary label={t("errorBoundary.label.conversation")} resetKey={conversation?.id}>
               <AgentTimeline
                 turns={state.turns}
+                stoppingTurnId={stoppingTurnId}
                 projectId={projectId}
                 workspacePath={project?.workspacePath}
                 onOpenWorkspaceFile={project ? openWorkspaceFile : undefined}
@@ -979,7 +998,7 @@ export function ProjectShell({
             supportsDesign={project?.type !== "asset-canvas"}
             conversationReady={Boolean(conversation) && state.connection === "open"}
             running={currentConversationBusy}
-            stopping={state.agent.status === "cancelling" || sendingInitialPrompt}
+            stopping={Boolean(stoppingTurnId) || sendingInitialPrompt}
             pendingPrompts={state.pendingPrompts}
             plan={activePlan}
             planMode={state.plan.mode}

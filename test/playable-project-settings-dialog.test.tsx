@@ -26,6 +26,29 @@ afterEach(async () => {
 });
 
 describe("Playable project settings dialog", () => {
+  it.each([
+    [new TypeError("Failed to fetch"), "导出请求未完成，请检查网络连接或服务状态后重试。"],
+    [new Error("Build service unavailable"), "Build service unavailable"],
+  ])("shows an understandable export error while preserving other details", async (failure, expected) => {
+    await act(async () =>
+      root.render(
+        <PlayableProjectSettingsDialog
+          project={{ name: "Test project" } as never}
+          graph={createNodeGraphFixture()}
+          exporting={false}
+          canExport
+          onSave={vi.fn(async () => {})}
+          onExport={vi.fn(async () => { throw failure; })}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click();
+    });
+    expect(container.textContent).toContain(expected);
+  });
+
   it("keeps variable management in the editor instead of project settings", async () => {
     await act(async () =>
       root.render(

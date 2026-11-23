@@ -203,7 +203,8 @@ export function PlayableProjectSettingsDialog({
         if (exportFormat === "editable") setDownloadRequested(true);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      setError(detail === "Failed to fetch" ? t("storySettings.exportRequestFailed") : detail);
     }
   }
 

@@ -168,6 +168,12 @@ Chinese and Arabic chapter numbers are equivalent. Appending a lower episode
 number is refused instead of putting it after a later episode. When a new
 episode begins with several choices, each eligible entry is proposed; changing
 dialogue in the full editor does not approve those connections.
+When an author asks the Agent to write screenplay scenes, ordinary discussion
+stays in chat while the Agent saves the completed screenplay to this pane.
+New complete episodes are appended, and existing empty scenes can be filled.
+An existing screenplay conflict stops the save instead of replacing content.
+The Agent reports a failure if the
+screenplay cannot be saved, and the author can review the saved scenes here.
 The editor groups recognizable chapter, episode, and numbered
 scene headings, labels dialogue, operations, choices, and state changes, and
 proposes links from screenplay evidence. A unique match between a choice or
@@ -181,6 +187,17 @@ such as `Cabin_1` and `Cabin_2`; numbering restarts in the next episode. The
 suffix changes only the scene label, not the screenplay source text, and helps
 video matching distinguish repeated scenes. AI analysis adds scene metadata
 and route suggestions without replacing the original story beats.
+
+The Screenplay pane's **Analyze screenplay with AI** groups the extracted
+world, characters, conflicts, plot, and clues. Its source section groups
+model-supplied claims by theme, identifies model-labeled inferences, and shows
+the episode, scene, and excerpt.
+The editor checks whether each excerpt occurs literally in that scene; it marks
+missing or unmatched excerpts for review. A matching excerpt alone does not
+prove that the claim follows from it, so authors must check the interpretation.
+Older analysis results without evidence remain readable and are marked for
+manual review. If a model reaches its output limit, no partial analysis is
+saved; use a shorter scene or another model.
 
 The **Story Tree** pane is a read-only view of the story flow: chapter, episode,
 and scene order, scene metadata, and branch destinations. Pending-generation
@@ -888,6 +905,8 @@ background from the editor writes those two attributes in the Scene's HTML,
 the same way text edits are written. `showBackdrop()` plays it the same way
 everywhere: a video plays once with sound and stops on its last frame, an
 image stays still. Exits decide when to move on.
+The Scene settings file picker accepts PNG, JPEG, and WebP images as well as
+MP4, MOV, and WebM video backgrounds.
 
 For a Scene with one connected story Exit, **Automatically continue when the
 video ends** is an optional Scene setting. When enabled with a background

@@ -46,6 +46,7 @@ type ToolCallItem = Extract<ThreadItem, { type: "dynamicToolCall" | "mcpToolCall
 
 interface AgentTimelineProps {
   turns: ThreadTurn[];
+  stoppingTurnId?: string;
   projectId?: string;
   workspacePath?: string;
   onOpenWorkspaceFile?: (path: string) => void;
@@ -71,7 +72,7 @@ function turnDisplay(turn: ThreadTurn): TurnDisplay {
   return display;
 }
 
-export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, projectId = "", workspacePath, onOpenWorkspaceFile, revisionDisabled, onRevise, onRestore, changeControls, workspaceRevision, onAddToChat, waitingForInput = false }: AgentTimelineProps) {
+export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, stoppingTurnId, projectId = "", workspacePath, onOpenWorkspaceFile, revisionDisabled, onRevise, onRestore, changeControls, workspaceRevision, onAddToChat, waitingForInput = false }: AgentTimelineProps) {
   const [selectionRoot, setSelectionRoot] = useState<HTMLDivElement | null>(null);
   const [editingItemId, setEditingItemId] = useState<string>();
   const [draft, setDraft] = useState("");
@@ -140,6 +141,7 @@ export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, p
               key={turn.id}
               projectId={projectId}
               turn={turn}
+              stopping={turn.status === "inProgress" && turn.id === stoppingTurnId}
               waitingForInput={turn.status === "inProgress" && waitingForInput}
               steeringPending={steeringPending && index === latestSteeringIndex}
               changeControls={changeControls}
@@ -190,9 +192,10 @@ interface AssistantControls {
   onCopy: (id: string, text: string) => void;
 }
 
-const Turn = memo(function Turn({ turn, projectId, waitingForInput, steeringPending = false, userControls, assistantControls, changeControls }: {
+const Turn = memo(function Turn({ turn, projectId, stopping = false, waitingForInput, steeringPending = false, userControls, assistantControls, changeControls }: {
   turn: ThreadTurn;
   projectId: string;
+  stopping?: boolean;
   waitingForInput: boolean;
   steeringPending?: boolean;
   userControls: UserControls;
@@ -202,11 +205,11 @@ const Turn = memo(function Turn({ turn, projectId, waitingForInput, steeringPend
   const [now, setNow] = useState(Date.now());
   const active = turn.status === "inProgress";
   useEffect(() => {
-    if (!active) return;
+    if (!active || stopping) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, stopping]);
   const display = useMemo(() => active ? projectTurnDisplay(turn, now, waitingForInput) : turnDisplay(turn), [turn, active, now, waitingForInput]);
   const fileChanges = changeControls && display.status !== "inProgress" && display.user?.checkpointId && display.user.changes && display.user.changes.files > 0
     ? <TurnChangesFooter checkpointId={display.user.checkpointId} changes={display.user.changes} controls={changeControls} />
@@ -214,7 +217,7 @@ const Turn = memo(function Turn({ turn, projectId, waitingForInput, steeringPend
   return (
     <article className="agent-turn">
       <UserInput item={display.user} controls={userControls} />
-      {display.status === "inProgress" ? <ActiveWork display={display} now={now} /> : null}
+      {display.status === "inProgress" ? <ActiveWork display={display} now={now} stopping={stopping} /> : null}
       {display.status !== "inProgress" && (display.work.length > 0 || display.status === "cancelled") ? <CompletedWork display={display} /> : null}
       {display.messages.map((item) => <TimelineItem key={item.id} item={item} />)}
       {display.finalMessages.length > 0
@@ -225,7 +228,7 @@ const Turn = memo(function Turn({ turn, projectId, waitingForInput, steeringPend
     </article>
   );
 }, (previous, next) => previous.turn === next.turn && previous.projectId === next.projectId &&
-  previous.waitingForInput === next.waitingForInput && previous.steeringPending === next.steeringPending &&
+  previous.waitingForInput === next.waitingForInput && previous.stopping === next.stopping && previous.steeringPending === next.steeringPending &&
   equalControls(previous.userControls, next.userControls) && equalControls(previous.assistantControls, next.assistantControls) &&
   previous.changeControls === next.changeControls);
 
@@ -374,14 +377,14 @@ function ShimmerText({ text, active = true, className, title, role }: {
   );
 }
 
-function ActiveWork({ display, now }: { display: TurnDisplay; now: number }) {
-  const label = display.working ? t("timeline.workingFor", { duration: activeTurnDuration(display, now) }) : t("timeline.thinking");
+function ActiveWork({ display, now, stopping }: { display: TurnDisplay; now: number; stopping: boolean }) {
+  const label = stopping ? t("timeline.stopping") : display.working ? t("timeline.workingFor", { duration: activeTurnDuration(display, now) }) : t("timeline.thinking");
   return (
     <section className="work-activity work-activity-active">
       <div className={`work-summary work-summary-active${display.working ? "" : " work-summary-thinking"}`}>
-        <ShimmerText text={label} active={!display.working} />
+        <ShimmerText text={label} active={!display.working && !stopping} role={stopping ? "status" : undefined} />
       </div>
-      {display.work.length > 0 ? (
+      {!stopping && display.work.length > 0 ? (
         <div className="active-work-items">
           <WorkItems items={display.work} images={display.user?.images} activeRetryId={display.activeRetryId} />
         </div>
@@ -396,7 +399,7 @@ function CompletedWork({ display }: { display: TurnDisplay }) {
     return <WorkItems items={display.work} />;
   }
   const content = <div className="work-items">
-    <WorkItems items={display.work} images={display.user?.images} failed={display.status === "failed"} />
+    <WorkItems items={display.work} images={display.user?.images} failed={display.status === "failed"} cancelled={display.status === "cancelled"} />
     {display.status === "cancelled" && display.work.length === 0 ? (
       <div className="stopped-work-note">{display.hadThinking ? t("timeline.stoppedThinking") : t("timeline.stoppedBefore")}</div>
     ) : null}
@@ -422,9 +425,9 @@ function CompletedWork({ display }: { display: TurnDisplay }) {
   );
 }
 
-function WorkItems({ items, images, failed = false, activeRetryId }: { items: TurnDisplay["work"]; images?: PromptImage[]; failed?: boolean; activeRetryId?: string }) {
+function WorkItems({ items, images, failed = false, cancelled = false, activeRetryId }: { items: TurnDisplay["work"]; images?: PromptImage[]; failed?: boolean; cancelled?: boolean; activeRetryId?: string }) {
   const rendered = items.map((item) => {
-    if (item.kind === "tool-group") return <ToolActivityGroup key={item.id} tools={item.tools} thinking={item.thinking} />;
+    if (item.kind === "tool-group") return <ToolActivityGroup key={item.id} tools={item.tools} thinking={item.thinking} cancelled={cancelled} />;
     if (item.kind === "thinking") return <ThinkingActivity key={item.id} />;
     if (item.item.type === "retry") return <AgentErrorActivity key={item.item.id} error={item.item.error} retry={item.item} active={item.item.id === activeRetryId} />;
     return <TimelineItem
@@ -444,13 +447,17 @@ function WorkItems({ items, images, failed = false, activeRetryId }: { items: Tu
   return rendered;
 }
 
-function ToolActivityGroup({ tools, thinking }: { tools: ToolItem[]; thinking: boolean }) {
+function ToolActivityGroup({ tools, thinking, cancelled = false }: { tools: ToolItem[]; thinking: boolean; cancelled?: boolean }) {
   const runningTool = tools.findLast((tool) => tool.status === "preparing" || tool.status === "inProgress");
   const runningPresentation = runningTool ? toolPresentation(runningTool) : undefined;
   const Icon = runningPresentation?.icon ?? toolGroupIcon(tools);
   const runningLabel = runningTool && runningPresentation ? runningToolGroupLabel(runningTool, runningPresentation.label) : undefined;
   const showThinking = thinking && !runningTool;
-  const summaryLabel = showThinking ? t("timeline.thinking") : runningLabel ?? toolGroupSummary(tools);
+  const stoppedTools = cancelled ? tools.filter(isStoppedTool) : [];
+  const otherTools = tools.filter((tool) => !stoppedTools.includes(tool));
+  const summaryLabel = showThinking ? t("timeline.thinking") : runningLabel ?? (stoppedTools.length
+    ? [otherTools.length ? toolGroupSummary(otherTools) : "", t("timeline.stopped")].filter(Boolean).join(t("timeline.summary.separator"))
+    : toolGroupSummary(tools));
   return (
     <LazyDetails className="tool-activity-group" summary={
       <summary className={`tool-group-summary${showThinking ? " tool-group-summary-thinking" : ""}`}>
@@ -459,7 +466,7 @@ function ToolActivityGroup({ tools, thinking }: { tools: ToolItem[]; thinking: b
         <ChevronRight className="tool-group-chevron" size={13} aria-hidden="true" />
       </summary>}>
       <div className="tool-group-items">
-        {tools.map((tool) => <ToolActivity key={tool.id} item={tool} completed={tool.status === "completed" || tool.status === "failed"} />)}
+        {tools.map((tool) => <ToolActivity key={tool.id} item={tool} stopped={stoppedTools.includes(tool)} completed={tool.status === "completed" || tool.status === "failed"} />)}
       </div>
     </LazyDetails>
   );
@@ -686,10 +693,10 @@ function AgentErrorDetails({ error, guidance }: { error: ThreadItemError; guidan
   );
 }
 
-function ToolActivity({ item, completed = false }: { item: Extract<ThreadItem, { type: "dynamicToolCall" | "mcpToolCall" }>; completed?: boolean }) {
+function ToolActivity({ item, completed = false, stopped = false }: { item: Extract<ThreadItem, { type: "dynamicToolCall" | "mcpToolCall" }>; completed?: boolean; stopped?: boolean }) {
   const presentation = completed ? completedToolPresentation(item) : toolPresentation(item);
   const Icon = presentation.icon;
-  const label = item.status === "preparing" && item.type === "dynamicToolCall"
+  const label = stopped ? t("timeline.stopped") : item.status === "preparing" && item.type === "dynamicToolCall"
     ? preparingToolLabel(item.tool)
     : presentation.label;
   const expandable = hasToolDetails(item);
@@ -699,8 +706,8 @@ function ToolActivity({ item, completed = false }: { item: Extract<ThreadItem, {
       <span className="tool-label" title={label}>{label}</span>
       {item.type === "dynamicToolCall" && ["edit", "write"].includes(item.tool) && item.status === "completed" && item.lineChanges ? <ChangeCounts lines={item.lineChanges} /> : null}
       {expandable ? <ChevronRight className="tool-detail-chevron" size={12} aria-hidden="true" /> : null}
-      <span className="tool-result" aria-label={item.status}>
-        {item.status === "failed" ? <X size={12} /> : null}
+      <span className="tool-result" aria-label={stopped ? "cancelled" : item.status}>
+        {item.status === "failed" && !stopped ? <X size={12} /> : null}
       </span>
     </div>
   );
@@ -712,8 +719,16 @@ function ToolActivity({ item, completed = false }: { item: Extract<ThreadItem, {
   );
 }
 
+function isStoppedTool(tool: ToolItem): boolean {
+  return tool.status === "failed" && /(?:aborterror|(?:operation|request|task|generation) (?:was )?(?:aborted|cancelled)|aborted by user)/iu.test(tool.output ?? "");
+}
+
 function ToolDetails({ item }: { item: ToolCallItem }) {
   const args = record(item.arguments);
+  if (item.type === "dynamicToolCall" && item.tool === "playable_save_screenplay") return <div className="tool-details">
+    {item.output ? <ToolDetailBlock label={t("timeline.detail.result")}><pre>{item.output}</pre></ToolDetailBlock> : null}
+    {!item.output && item.status === "failed" ? <p className="tool-details-error">{t("timeline.detail.toolFailed")}</p> : null}
+  </div>;
   if (item.type === "dynamicToolCall" && item.tool === "web_search") return <WebSearchDetails item={item} args={args} />;
   if (item.type === "dynamicToolCall" && item.tool === "bash") return <ShellDetails item={item} command={text(args?.command)} />;
   if (item.type === "dynamicToolCall" && ["read", "grep", "find", "ls"].includes(item.tool)) return <FileOperationDetails item={item} args={args} />;
@@ -803,6 +818,7 @@ function ToolDetailBlock({ label, children }: { label: string; children: ReactNo
 }
 
 function hasToolDetails(item: ToolCallItem): boolean {
+  if (item.type === "dynamicToolCall" && item.tool === "playable_save_screenplay") return Boolean(item.output) || item.status === "failed";
   if (item.status === "failed" || item.truncated) return true;
   if (item.type === "mcpToolCall") return item.arguments !== undefined || Boolean(item.output) || Boolean(item.images?.length);
   if (item.tool === "bash") return Boolean(text(record(item.arguments)?.command) || item.output);
@@ -851,6 +867,7 @@ function ArtifactPreview({ projectId, artifact }: { projectId: string; artifact:
 
 function preparingToolLabel(toolName: string): string {
   switch (toolName) {
+    case "playable_save_screenplay": return t("timeline.savingScreenplay");
     case "bash":
     case "read":
     case "write":
@@ -885,6 +902,7 @@ function toolPresentation(item: Extract<ThreadItem, { type: "dynamicToolCall" | 
   const args = item.arguments;
   const values = record(args);
   switch (toolName) {
+    case "playable_save_screenplay": return { icon: FileText, label: t("timeline.savingScreenplay") };
     case "bash": return { icon: Terminal, label: t("timeline.running", { command: text(values?.command) || t("timeline.detail.command") }) };
     case "edit": return { icon: FilePenLine, label: withTarget("editing", values) };
     case "write": return { icon: FileText, label: withTarget("writing", values) };
@@ -907,6 +925,7 @@ function completedToolPresentation(item: Extract<ThreadItem, { type: "dynamicToo
   const args = item.arguments;
   const values = record(args);
   switch (toolName) {
+    case "playable_save_screenplay": return { icon: FileText, label: t("timeline.savedScreenplay") };
     case "bash": return { icon: Terminal, label: t("timeline.ran", { command: text(values?.command) || t("timeline.detail.command") }) };
     case "edit":
     case "write": return { icon: FilePenLine, label: withTarget("edited", values) };

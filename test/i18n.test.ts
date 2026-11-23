@@ -64,6 +64,15 @@ describe("t", () => {
   });
 
   it("translates playable workbench labels for the selected language", () => {
+    expect(translateText("Untitled story", "zh-CN")).toBe("未命名影游");
+    expect(translateText("Untitled story", "en")).toBe("Untitled story");
+    expect(t("playableWorkbench.completeButtonAdded", { lng: "zh-CN" })).toBe(
+      "完整按钮已添加，可按需替换底图或进度图。",
+    );
+    expect(t("playableWorkbench.completeButtonAdded", { lng: "en" })).toBe(
+      "Complete button added; replace the base or progress image as needed",
+    );
+    expect(t("storySettings.exportRequestFailed", { lng: "en" })).toContain("export request did not complete");
     expect(translateText("Tools", "zh-CN")).toBe("工具");
     expect(translateText("Scene settings", "zh-CN")).toBe("场景设置");
     expect(t("playableWorkbench.affectionSettingsTitle", { lng: "zh-CN" })).toBe(

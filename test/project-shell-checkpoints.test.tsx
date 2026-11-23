@@ -249,6 +249,35 @@ async function click(name: string) {
 }
 
 describe("checkpoints in the project shell", () => {
+  it("shows stopping immediately and keeps it until the active turn actually stops", async () => {
+    let resolveCancel!: (response: Response) => void;
+    const pendingCancel = new Promise<Response>((resolve) => { resolveCancel = resolve; });
+    const daemon = await openProject((route) => route.endsWith("/turns/turn-2/cancel") ? pendingCancel : undefined);
+    await act(async () => daemon.send(1, "agent.started", { prompt: "Write a story" }, "conversation", "turn-2"));
+    await settle();
+    await click("Stop agent");
+    expect(button("Stopping…")?.disabled).toBe(true);
+    expect(container.querySelector(".work-summary-active")?.textContent).toContain("Stopping…");
+    expect(container.querySelector(".work-summary-active")?.textContent).not.toContain("Working");
+    await act(async () => resolveCancel(new Response(null, { status: 204 })));
+    await settle();
+    expect(button("Stopping…")?.disabled).toBe(true);
+    await act(async () => daemon.send(2, "agent.cancelled", {}, "conversation", "turn-2"));
+    await settle();
+    expect(button("Stopping…")).toBeUndefined();
+    expect(container.querySelector(".work-summary-stopped")).not.toBeNull();
+  });
+
+  it("allows retrying stop if the stop request fails", async () => {
+    const daemon = await openProject((route) => route.endsWith("/turns/turn-2/cancel")
+      ? Response.json({ error: "Stop request failed" }, { status: 500 }) : undefined);
+    await act(async () => daemon.send(1, "agent.started", { prompt: "Write a story" }, "conversation", "turn-2"));
+    await settle();
+    await click("Stop agent");
+    expect(button("Stop agent")?.disabled).toBe(false);
+    expect(container.textContent).toContain("Stop request failed");
+    expect(container.querySelector(".work-summary-stopped")).toBeNull();
+  });
   it("creates a conversation when the selected address is stale and none remain", async () => {
     const daemon = await openProject(() => undefined);
     daemon.conversations = [];

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ProjectState, ProjectType } from "../shared/contracts.js";
 import { createProject } from "./api.js";
 import { defaultProjectName, PROJECT_TYPES, ProjectTypeIcon, projectTypeLabel, type ProjectTypeOption } from "./project-types.js";
-import { t } from "./i18n.js";
+import { t, translateText } from "./i18n.js";
 
 export function ProjectCreateDialog({ initialType = "interactive-story", fixedType, projectTypes = PROJECT_TYPES, onClose, onCreated }: {
   initialType?: ProjectType;
@@ -21,6 +21,7 @@ export function ProjectCreateDialog({ initialType = "interactive-story", fixedTy
   const [type, setType] = useState<ProjectType>(fixedType ?? initialType);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
+  const defaultName = translateText(defaultProjectName(type));
   creatingRef.current = creating;
   onCloseRef.current = onClose;
 
@@ -56,7 +57,7 @@ export function ProjectCreateDialog({ initialType = "interactive-story", fixedTy
     setError(undefined);
     try {
       const project = await createProject({
-        ...(name.trim() ? { name: name.trim() } : {}),
+        name: name.trim() || defaultName,
         type,
       });
       onCreated(project);
@@ -78,7 +79,7 @@ export function ProjectCreateDialog({ initialType = "interactive-story", fixedTy
         <form onSubmit={(event) => void submit(event)}>
           <label className="project-create-name">
             <span>{t("common.name")}</span>
-            <input ref={nameInput} value={name} maxLength={120} disabled={creating} placeholder={defaultProjectName(type)} onChange={(event) => setName(event.target.value)} />
+            <input ref={nameInput} value={name} maxLength={120} disabled={creating} placeholder={defaultName} onChange={(event) => setName(event.target.value)} />
           </label>
           {!fixedType ? (
             <fieldset className="project-create-types">

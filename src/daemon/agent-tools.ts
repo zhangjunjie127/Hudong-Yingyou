@@ -20,6 +20,7 @@ import { readCanvasAssets } from "./canvas-assets.js";
 import { AUDIO_VOICE_ID_MAX_LENGTH, AUDIO_VOICE_ID_PATTERN } from "../shared/audio.js";
 import { inspectPluginDraft } from "./plugin-draft.js";
 import type { PlayableStoryCreationResult } from "../shared/playable-story-generation.js";
+import { fillAgentScreenplayScenes, saveAgentScreenplay } from "./playable-agent-screenplay.js";
 
 const PI_TOOL_NAMES: Record<ToolId, string> = {
   "generate-image": "generate_image",
@@ -379,6 +380,26 @@ export function createAgentTools(
       durationSeconds: input.durationSeconds, loop: input.loop, output: { format: input.format },
     }, input.prompt, "music", signal),
   }), ...(project.type === "interactive-story" ? [
+    defineTool({
+      name: "playable_save_screenplay",
+      label: "Save Screenplay",
+      description: "Save actual screenplay text to the Screenplay panel, not ordinary chat or brainstorming. For new episodes supply screenplay with 第1集：标题 and a numbered scene heading such as 1-1 场景名 before each scene. For existing empty scenes read editor/story-tree.json first and supply sections with each exact sectionId and its screenplay text. Supply exactly one of screenplay or sections. Put screenplay bodies in the tool call, not the chat. Existing screenplay is never overwritten. On failure, do not claim it was saved; correct the format or explain the conflict.",
+      parameters: Type.Object({
+        screenplay: Type.Optional(Type.String({ minLength: 1, maxLength: 200_000, description: "Full screenplay text for complete new episodes, with numbered episode and scene headings" })),
+        sections: Type.Optional(Type.Array(Type.Object({
+          sectionId: Type.String({ minLength: 1, maxLength: 100 }),
+          text: Type.String({ minLength: 1, maxLength: 100_000 }),
+        }), { minItems: 1, maxItems: 200, description: "Screenplay bodies for existing empty scenes, identified by section ID" })),
+      }),
+      execute: async (_toolCallId, input, signal) => {
+        if (Boolean(input.screenplay) === Boolean(input.sections)) throw new Error("Provide exactly one of screenplay or sections. Nothing was saved.");
+        const result = input.screenplay
+          ? await saveAgentScreenplay(project.workspacePath, input.screenplay, signal)
+          : await fillAgentScreenplayScenes(project.workspacePath, input.sections!, signal);
+        await projects.touch(project.id).catch(() => {});
+        return { content: [{ type: "text" as const, text: `Screenplay saved to the Screenplay panel (${result.addedScenes} scenes). Existing scenes were preserved.` }], details: {} };
+      },
+    }),
     ...(createPlayableStory ? [defineTool({
       name: "playable_create_story",
       label: "Create Interactive Story",

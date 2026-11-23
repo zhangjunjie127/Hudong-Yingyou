@@ -391,6 +391,7 @@ export interface AssetCanvasTextGenerationRequest {
   model?: AgentModelRef;
   reasoningLevel?: AgentReasoningLevel;
   referenceSource?: AssetCanvasTextGenerationSource;
+  maxOutputTokens?: number;
 }
 
 export interface AssetCanvasTextGenerationSource {

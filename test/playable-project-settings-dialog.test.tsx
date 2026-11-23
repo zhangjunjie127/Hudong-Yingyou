@@ -68,7 +68,7 @@ describe("Playable project settings dialog", () => {
     ).not.toBeNull();
   });
 
-  it.each(["editable", "pico-web"] as const)(
+  it.each(["editable", "pico-web", "video-assets", "ui-assets", "all-assets"] as const)(
     "exports the selected %s format",
     async (format) => {
     const onExport = vi.fn(async () => {});

@@ -122,12 +122,13 @@ import {
   type PlayablePresetSummary,
   type PlayableProjectValidationIssue,
 } from "../shared/playable-editor.js";
+import { isStoryDownloadFormat, type DouyinMiniAppOptions } from "../shared/story-download-formats.js";
 import type { PlayableExportTargetId } from "../shared/playable-export-platforms.js";
 import {
   addPlayableNode,
   ApiError,
   buildInteractiveStory,
-  prepareEditableProjectDownload,
+  prepareStoryDownload,
   getNodeCodebase,
   getPlayableValidation,
   getWorkspaceFile,
@@ -2586,15 +2587,16 @@ export function PlayableEditorWorkspace({
     format: InteractiveStoryExportFormat,
     target?: PlayableExportTargetId,
     androidFormat?: AndroidStoryExportFormat,
+    miniApp?: DouyinMiniAppOptions,
   ): Promise<void> {
     if (!codebase || building) return;
     setBuilding(true);
     try {
       await save(codebase);
-      if (format === "editable") {
+      if (isStoryDownloadFormat(format)) {
         const link = document.createElement("a");
-        link.href = await prepareEditableProjectDownload(projectId);
-        link.download = `${project.name}-editable.zip`;
+        link.href = await prepareStoryDownload(projectId, format, miniApp);
+        link.download = `${project.name}-${format}.zip`;
         document.body.append(link);
         link.click();
         link.remove();

@@ -1,0 +1,233 @@
+import { constants } from "node:fs";
+import { copyFile, link, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { isNodeGraph } from "../../shared/playable-graph-validation.js";
+import { PLAYABLE_MOTION_ATTRIBUTES as motion } from "../../shared/playable-motion.js";
+import { playableHtmlStartTags } from "../../shared/playable-source-locations.js";
+import type { NodeGraph } from "../../shared/playable-nodes.js";
+import type { ResourceExportFormat } from "../../shared/story-download-formats.js";
+import type { AssetLibrary } from "../asset-library.js";
+import {
+  getWorkspaceMedia,
+  listWorkspaceFiles,
+  resolveWorkspaceEntry,
+} from "../workspace.js";
+
+export async function copyExportResource(
+  source: string,
+  destination: string,
+  libraryBlob: boolean,
+): Promise<void> {
+  if (libraryBlob) {
+    // Library writes replace the inode. A hard link keeps this revision alive through a slow download.
+    try {
+      await link(source, destination);
+      return;
+    } catch (cause) {
+      if (
+        ![
+          "EXDEV",
+          "EPERM",
+          "EACCES",
+          "ENOTSUP",
+          "EOPNOTSUPP",
+          "ENOSYS",
+          "EMLINK",
+        ].includes((cause as NodeJS.ErrnoException).code ?? "")
+      )
+        throw cause;
+    }
+  }
+  await copyFile(
+    source,
+    destination,
+    constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL,
+  );
+}
+
+const uiAttributes = new Set<string>([
+  motion.asset,
+  motion.pressedAsset,
+  motion.ringAsset,
+  motion.barAsset,
+  motion.swipeAsset,
+]);
+const excluded = new Set(["node_modules", "build", "dist", "out"]);
+function projectFile(name: string): boolean {
+  return name
+    .split("/")
+    .every((part) => part && !part.startsWith(".") && !excluded.has(part));
+}
+
+async function uiBindings(
+  workspace: string,
+  graph: NodeGraph,
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const file of new Set(graph.nodes.map((node) => node.source.html))) {
+    const { absolutePath } = await resolveWorkspaceEntry(workspace, file);
+    const html = await readFile(absolutePath, "utf8");
+    for (const { tag } of playableHtmlStartTags(html)) {
+      for (const attr of tag.matchAll(
+        /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g,
+      )) {
+        if (uiAttributes.has(attr[1]!.toLowerCase())) {
+          const id = attr[2] ?? attr[3] ?? attr[4];
+          if (id) ids.add(id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
+type Media = "video" | "image" | "audio" | "model" | "font";
+type Resource = {
+  name: string;
+  media: Media;
+  ui: boolean;
+  source:
+    { kind: "library"; assetId: string } | { kind: "workspace"; path: string };
+  assetIds: string[];
+};
+const folders = {
+  video: "videos",
+  image: "images",
+  audio: "audio",
+  model: "models",
+  font: "fonts",
+} as const;
+
+function filename(name: string, taken: Set<string>): string {
+  const base = path.posix
+    .basename(name.replaceAll("\\", "/"))
+    .normalize("NFC")
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
+    .replace(/[ .]+$/, "");
+  const ext = path.extname(base).slice(0, 16);
+  let stem =
+    [...path.basename(base, path.extname(base))]
+      .slice(0, 96)
+      .join("")
+      .replace(/[ .]+$/, "") || "asset";
+  while (Buffer.byteLength(stem) > 190) stem = [...stem].slice(0, -1).join("");
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem))
+    stem = "_" + stem;
+  let result = stem + ext;
+  for (let i = 2; taken.has(result.toLowerCase()); i++)
+    result = stem + "-" + i + ext;
+  taken.add(result.toLowerCase());
+  return result;
+}
+
+/** Only project-owned workspace media and this graph's Library references are eligible. */
+export async function writeProjectResources(
+  output: string,
+  workspace: string,
+  library: AssetLibrary,
+  format: ResourceExportFormat,
+): Promise<number> {
+  const graphFile = await resolveWorkspaceEntry(workspace, "graph.json");
+  const graph: unknown = JSON.parse(
+    await readFile(graphFile.absolutePath, "utf8"),
+  );
+  if (!isNodeGraph(graph)) throw new Error("The project graph is invalid.");
+  const bindings =
+    format === "video-assets"
+      ? new Set<string>()
+      : await uiBindings(workspace, graph);
+  const resources = new Map<string, Resource>();
+  for (const f of await listWorkspaceFiles(workspace)) {
+    if (f.directory || !projectFile(f.path)) continue;
+    const media =
+      f.mediaType ?? (/\.(woff2?|[ot]tf)$/i.test(f.path) ? "font" : undefined);
+    if (!media) continue;
+    const tagged =
+      f.libraryAssetId && library.get(f.libraryAssetId)?.category === "ui";
+    resources.set("workspace:" + f.path, {
+      name: path.posix.basename(f.path),
+      media,
+      ui:
+        media === "font" ||
+        (media === "image" && (!!tagged || /(?:^|\/)ui\//i.test(f.path))),
+      source: { kind: "workspace", path: f.path },
+      assetIds: [],
+    });
+  }
+  for (const [id, def] of Object.entries(graph.assets)) {
+    const src = def.source;
+    const rel =
+      src.kind === "workspace" ? src.path.replaceAll("\\", "/") : undefined;
+    if (rel !== undefined && !projectFile(rel))
+      throw new Error("Invalid project resource path: " + id);
+    const key =
+      src.kind === "library" ? "library:" + src.assetId : "workspace:" + rel;
+    const meta = src.kind === "library" ? library.get(src.assetId) : undefined;
+    const resource = resources.get(key) ?? {
+      name: meta?.name ?? (rel ? path.posix.basename(rel) : id),
+      media: def.type,
+      ui: false,
+      source: src,
+      assetIds: [],
+    };
+    if (resource.media !== def.type || (meta && meta.mediaType !== def.type))
+      throw new Error("Project resource type mismatch: " + id);
+    if (def.type === "image" && (meta?.category === "ui" || bindings.has(id)))
+      resource.ui = true;
+    resource.assetIds.push(id);
+    resources.set(key, resource);
+  }
+  const names = new Map<string, Set<string>>();
+  const manifest = [];
+  for (const resource of resources.values()) {
+    if (
+      (format === "video-assets" && resource.media !== "video") ||
+      (format === "ui-assets" && !resource.ui)
+    )
+      continue;
+    const folder =
+      resource.ui && resource.media === "image"
+        ? "ui"
+        : folders[resource.media];
+    const used = names.get(folder) ?? new Set<string>();
+    names.set(folder, used);
+    const relative = folder + "/" + filename(resource.name, used);
+    const src = resource.source;
+    let absolutePath: string;
+    let media: Media;
+    if (src.kind === "library") {
+      const content = await library.content(src.assetId);
+      absolutePath = content.absolutePath;
+      media = content.asset.mediaType;
+    } else if (resource.media === "font") {
+      absolutePath = (await resolveWorkspaceEntry(workspace, src.path))
+        .absolutePath;
+      media = "font";
+    } else {
+      const content = await getWorkspaceMedia(workspace, src.path);
+      absolutePath = content.absolutePath;
+      media = content.mediaType;
+    }
+    if (media !== resource.media)
+      throw new Error("Project resource type mismatch: " + resource.name);
+    await mkdir(path.join(output, folder), { recursive: true });
+    await copyExportResource(
+      absolutePath,
+      path.join(output, relative),
+      src.kind === "library",
+    );
+    manifest.push({
+      file: relative,
+      name: resource.name,
+      type: resource.media,
+      ui: resource.ui,
+      assetIds: resource.assetIds,
+    });
+  }
+  if (manifest.length)
+    await writeFile(
+      path.join(output, "resources.json"),
+      JSON.stringify({ version: 1, resources: manifest }, null, 2) + "\n",
+    );
+  return manifest.length;
+}

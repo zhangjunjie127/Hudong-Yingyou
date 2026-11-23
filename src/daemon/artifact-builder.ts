@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { access, copyFile, cp, link, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -25,20 +25,24 @@ import {
   type AndroidStoryArtifact,
 } from "./publish/android-story.js";
 import { getWorkspaceMedia } from "./workspace.js";
+import type { DouyinMiniAppOptions, StoryDownloadFormat } from "../shared/story-download-formats.js";
+import { writeDouyinMiniApp } from "./publish/douyin-mini-app.js";
+import { copyExportResource, writeProjectResources } from "./publish/story-resources.js";
 import { buildPicoStoryApk } from "./publish/pico-apk.js";
 
 export class ArtifactBuildError extends Error {
-  constructor(message: string, readonly statusCode = 409) {
+  constructor(message: string, readonly statusCode = 409, readonly code?: string) {
     super(message);
   }
 }
 
-export interface EditableProjectArchive {
+export interface StoryDownloadArchive {
+  format: StoryDownloadFormat;
   open(): { stream: Readable; size: number };
   dispose(): Promise<void>;
 }
 
-interface EditableZipEntry {
+interface StoryZipEntry {
   name: string;
   file: string;
   size: number;
@@ -46,12 +50,12 @@ interface EditableZipEntry {
 }
 
 /** A prepared snapshot only needs to outlive the handoff to the browser's download manager. */
-export class EditableProjectDownloads {
-  private readonly pending = new Map<string, { projectId: string; archive: EditableProjectArchive; timer: NodeJS.Timeout }>();
+export class StoryDownloads {
+  private readonly pending = new Map<string, { projectId: string; archive: StoryDownloadArchive; timer: NodeJS.Timeout }>();
 
   constructor(private readonly onCleanupError: (error: unknown) => void) {}
 
-  offer(projectId: string, archive: EditableProjectArchive): string {
+  offer(projectId: string, archive: StoryDownloadArchive): string {
     if (this.pending.size >= 8) this.discard(this.pending.keys().next().value!);
     const id = randomUUID();
     const timer = setTimeout(() => this.discard(id), 90_000).unref();
@@ -59,7 +63,7 @@ export class EditableProjectDownloads {
     return id;
   }
 
-  take(projectId: string, id: string): EditableProjectArchive | undefined {
+  take(projectId: string, id: string): StoryDownloadArchive | undefined {
     const item = this.pending.get(id);
     if (!item || item.projectId !== projectId) return;
     clearTimeout(item.timer);
@@ -96,25 +100,38 @@ export class ArtifactBuilder {
     }
   }
 
-  async prepareInteractiveStoryProject(project: ProjectState): Promise<EditableProjectArchive> {
+  async prepareStoryDownload(project: ProjectState, format: StoryDownloadFormat, miniApp: DouyinMiniAppOptions = {}): Promise<StoryDownloadArchive> {
     if (project.type !== "interactive-story") throw new ArtifactBuildError("Build requires an Interactive Story project");
     if (!this.library) throw new ArtifactBuildError("The Asset Library is not available.");
-    let output: string | undefined;
+    const directory = await mkdtemp(path.join(tmpdir(), "puteng-game-project-export-"));
     try {
-      output = await prepareEditableInteractiveStoryProject(project, this.library);
-      const directory = output;
-      const entries: EditableZipEntry[] = [];
+      if (format === "editable") {
+        await writeEditableInteractiveStoryProject(directory, project, this.library);
+      } else if (format === "douyin-mini-app") {
+        await writeDouyinMiniApp(directory, project.name, miniApp);
+        const player = await prepareInteractiveStory(project, this.library, this.playerDirectory, "scene");
+        try {
+          await rename(player, path.join(directory, "web"));
+        } catch (cause) {
+          await rm(player, { recursive: true, force: true });
+          throw cause;
+        }
+      } else if (!await writeProjectResources(directory, project.workspacePath, this.library, format)) {
+        throw new ArtifactBuildError("No matching resources in this project.", 409, "export_no_resources");
+      }
+      const entries: StoryZipEntry[] = [];
       for (const name of await filesIn(directory)) {
         const file = path.join(directory, name);
         const { size, mode } = await stat(file);
         entries.push({ name, file, size, mode });
       }
       return {
-        open: () => streamEditableZip(entries),
+        format,
+        open: () => streamStoryZip(entries),
         dispose: () => rm(directory, { recursive: true, force: true, maxRetries: 4 }),
       };
     } catch (cause) {
-      if (output) await rm(output, { recursive: true, force: true });
+      await rm(directory, { recursive: true, force: true });
       if (cause instanceof ArtifactBuildError) throw cause;
       throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -251,7 +268,7 @@ export class ArtifactBuilder {
 }
 
 /** Stored entries let yazl report the exact ZIP size before reading any media. */
-function streamEditableZip(entries: EditableZipEntry[]) {
+function streamStoryZip(entries: StoryZipEntry[]) {
   const zip = new ZipFile();
   const stream = zip.outputStream as Readable;
   let activeFile: ReturnType<typeof createReadStream> | undefined;
@@ -269,7 +286,7 @@ function streamEditableZip(entries: EditableZipEntry[]) {
     let length = -1;
     // With known sizes and compression disabled this callback runs inside end().
     zip.end(undefined, (size = -1) => { length = size; });
-    if (length < 0) throw new Error("Could not determine the editable project download size.");
+    if (length < 0) throw new Error("Could not determine the download size.");
     return { stream, size: length };
   } catch (cause) {
     stream.destroy();
@@ -277,57 +294,44 @@ function streamEditableZip(entries: EditableZipEntry[]) {
   }
 }
 
-async function prepareEditableInteractiveStoryProject(
+async function writeEditableInteractiveStoryProject(
+  output: string,
   project: ProjectState,
   library: AssetLibrary,
-): Promise<string> {
-  const output = await mkdtemp(path.join(tmpdir(), "puteng-game-project-export-"));
-  try {
-    for (const file of await filesIn(project.workspacePath)) {
-      const destination = path.join(output, ...file.split("/"));
-      await mkdir(path.dirname(destination), { recursive: true });
-      await copyFile(path.join(project.workspacePath, ...file.split("/")), destination, constants.COPYFILE_FICLONE);
-    }
-    const graphPath = path.join(output, "graph.json");
-    const graph = JSON.parse(await readFile(graphPath, "utf8")) as NodeGraph;
-    const pinned = new Map<string, string>();
-    for (const [assetId, definition] of Object.entries(graph.assets ?? {})) {
-      if (definition.source.kind !== "library") continue;
-      const { asset, absolutePath } = await library.content(definition.source.assetId);
-      const previous = pinned.get(asset.id);
-      if (previous) {
-        definition.source = { kind: "workspace", path: previous };
-        continue;
-      }
-      const extension = path.extname(asset.name).toLowerCase();
-      const stem = `assets/library/${sha256Hex(Buffer.from(assetId)).slice(0, 24)}`;
-      let relative = stem + extension;
-      for (let i = 1; await exists(path.join(output, relative)); i++) relative = `${stem}-${i}${extension}`;
-      const destination = path.join(output, relative);
-      await mkdir(path.dirname(destination), { recursive: true });
-      // Library blobs are immutable; pin the file even if the user removes it during download.
-      try {
-        await link(absolutePath, destination);
-      } catch (cause) {
-        if (!["EXDEV", "EPERM", "EACCES", "ENOTSUP", "ENOSYS", "EMLINK"].includes((cause as NodeJS.ErrnoException).code ?? "")) throw cause;
-        await copyFile(absolutePath, destination, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
-      }
-      pinned.set(asset.id, relative);
-      definition.source = { kind: "workspace", path: relative };
-    }
-    await writeFile(graphPath, `${JSON.stringify(graph, null, 2)}\n`);
-    await writeFile(
-      path.join(output, "EXPORT_README.md"),
-      "# Editable Interactive Story Project\n\n" +
-        "Extract this archive, then choose the extracted folder when creating a new Interactive Story project in puteng game.\n" +
-        "Library media used by the project has been copied into `assets/library/`.\n",
-    );
-    return output;
-  } catch (cause) {
-    await rm(output, { recursive: true, force: true });
-    if (cause instanceof ArtifactBuildError) throw cause;
-    throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause));
+): Promise<void> {
+  for (const file of await filesIn(project.workspacePath)) {
+    const destination = path.join(output, ...file.split("/"));
+    await mkdir(path.dirname(destination), { recursive: true });
+    await copyFile(path.join(project.workspacePath, ...file.split("/")), destination, constants.COPYFILE_FICLONE);
   }
+  const graphPath = path.join(output, "graph.json");
+  const graph = JSON.parse(await readFile(graphPath, "utf8")) as NodeGraph;
+  const pinned = new Map<string, string>();
+  for (const [assetId, definition] of Object.entries(graph.assets ?? {})) {
+    if (definition.source.kind !== "library") continue;
+    const { asset, absolutePath } = await library.content(definition.source.assetId);
+    const previous = pinned.get(asset.id);
+    if (previous) {
+      definition.source = { kind: "workspace", path: previous };
+      continue;
+    }
+    const extension = path.extname(asset.name).toLowerCase();
+    const stem = `assets/library/${sha256Hex(Buffer.from(assetId)).slice(0, 24)}`;
+    let relative = stem + extension;
+    for (let i = 1; await exists(path.join(output, relative)); i++) relative = `${stem}-${i}${extension}`;
+    const destination = path.join(output, relative);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await copyExportResource(absolutePath, destination, true);
+    pinned.set(asset.id, relative);
+    definition.source = { kind: "workspace", path: relative };
+  }
+  await writeFile(graphPath, `${JSON.stringify(graph, null, 2)}\n`);
+  await writeFile(
+    path.join(output, "EXPORT_README.md"),
+    "# Editable Interactive Story Project\n\n" +
+      "Extract this archive, then choose the extracted folder when creating a new Interactive Story project in puteng game.\n" +
+      "Library media used by the project has been copied into `assets/library/`.\n",
+  );
 }
 
 async function addPicoWebAppFiles(directory: string, name: string): Promise<void> {
@@ -392,7 +396,7 @@ function escapeXml(value: string): string {
   })[character]!);
 }
 
-async function prepareInteractiveStory(project: ProjectState, library?: AssetLibrary, playerDirectory?: string): Promise<string> {
+async function prepareInteractiveStory(project: ProjectState, library?: AssetLibrary, playerDirectory?: string, mediaLoading?: "scene"): Promise<string> {
   if (!library || !playerDirectory) throw new ArtifactBuildError("The exported Player is not available.");
   await assertNodePlayerBuilt(playerDirectory);
   let playable: NodePlayerDefinition | undefined;
@@ -402,7 +406,7 @@ async function prepareInteractiveStory(project: ProjectState, library?: AssetLib
     throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause));
   }
   if (!playable) throw new ArtifactBuildError("This project has no graph.json.");
-  return preparePlayableProject(project, playable, library, playerDirectory);
+  return preparePlayableProject(project, playable, library, playerDirectory, undefined, mediaLoading);
 }
 
 async function addPlayableWindowsLauncher(directory: string): Promise<void> {
@@ -523,6 +527,7 @@ async function preparePlayableProject(
   library: AssetLibrary,
   playerDirectory: string,
   scope = `published:${project.id}`,
+  mediaLoading?: "scene",
 ): Promise<string> {
   const output = await mkdtemp(path.join(tmpdir(), "ohmygame-playable-build-"));
   try {
@@ -530,6 +535,7 @@ async function preparePlayableProject(
     await mkdir(path.join(output, "assets", "media"), { recursive: true });
     const assets: Record<string, PublishedNodeAsset> = {};
     const writtenAssets = new Set<string>();
+    const sources = new Map<string, PublishedNodeAsset>();
     for (const [id, assetDefinition] of Object.entries(definition.graph.assets).sort(([left], [right]) => left.localeCompare(right))) {
       let absolutePath: string;
       let mediaType: string;
@@ -551,26 +557,33 @@ async function preparePlayableProject(
       if (mediaType !== assetDefinition.type) {
         throw new ArtifactBuildError(`Asset "${id}" is not a compatible ${assetDefinition.type} asset.`);
       }
-      const bytes = await readFile(absolutePath);
-      const digest = sha256Hex(bytes);
-      const relative = `assets/media/${digest}${extension}`;
+      const existing = sources.get(absolutePath);
+      if (existing) { assets[id] = existing; continue; }
+      const pending = path.join(output, "assets", "media", ".pending");
+      await copyExportResource(absolutePath, pending, assetDefinition.source.kind === "library");
+      const { digest, size } = await hashMediaFile(pending);
+      const relative = `assets/media/${digest.toString("hex")}${extension}`;
       if (!writtenAssets.has(relative)) {
-        await writeFile(path.join(output, ...relative.split("/")), bytes);
+        await rename(pending, path.join(output, ...relative.split("/")));
         writtenAssets.add(relative);
+      } else {
+        await rm(pending);
       }
       assets[id] = {
         path: `./${relative}`,
         type: assetDefinition.type,
         contentType,
-        size: bytes.length,
-        integrity: sha256Integrity(bytes),
+        size,
+        integrity: `sha256-${digest.toString("base64")}`,
       };
+      sources.set(absolutePath, assets[id]);
     }
     const definitionBytes = Buffer.from(`${JSON.stringify(definition)}\n`);
     await writeFile(path.join(output, "playable.json"), definitionBytes);
     const manifest: PublishedNodeManifest = {
       version: 1,
       runtime: "playable-nodes",
+      ...(mediaLoading ? { mediaLoading } : {}),
       scope,
       graphSignature: definition.graphSignature,
       definition: {
@@ -618,12 +631,14 @@ export async function validatePlayableExportDirectory(directory: string): Promis
     if (asset.type !== declared.type) {
       throw new ArtifactBuildError(`Exported asset "${id}" does not match its declared type.`);
     }
-    const bytes = await readExportedFile(directory, asset.path, `Exported asset "${id}"`);
-    if (bytes.length !== asset.size) {
+    const label = `Exported asset "${id}"`;
+    const file = exportedFilePath(directory, asset.path, label);
+    const { digest, size } = await hashMediaFile(file).catch(() => { throw new ArtifactBuildError(`${label} is missing.`); });
+    if (size !== asset.size) {
       throw new ArtifactBuildError(`Exported asset "${id}" does not match its declared size.`);
     }
-    assertIntegrity(`Exported asset "${id}"`, bytes, asset.integrity);
-    if (path.basename(asset.path, path.extname(asset.path)) !== sha256Hex(bytes)) {
+    if (`sha256-${digest.toString("base64")}` !== asset.integrity) throw new ArtifactBuildError(`${label} failed integrity validation.`);
+    if (path.basename(asset.path, path.extname(asset.path)) !== digest.toString("hex")) {
       throw new ArtifactBuildError(`Exported asset "${id}" does not use its content-addressed path.`);
     }
   }
@@ -638,13 +653,25 @@ async function readJsonFile(file: string, label: string): Promise<unknown> {
   }
 }
 
-async function readExportedFile(directory: string, exportedPath: string, label: string): Promise<Buffer> {
+async function hashMediaFile(file: string): Promise<{ digest: Buffer; size: number }> {
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(file)) { hash.update(chunk); size += chunk.length; }
+  return { digest: hash.digest(), size };
+}
+
+function exportedFilePath(directory: string, exportedPath: string, label: string): string {
   const relative = exportedPath.replace(/^\.\//, "");
   const absolute = path.resolve(directory, ...relative.split("/"));
   const relation = path.relative(path.resolve(directory), absolute);
-  if (!relative || relation.startsWith(`..${path.sep}`) || path.isAbsolute(relation)) {
+  if (!relative || !relation || relation === ".." || relation.startsWith(`..${path.sep}`) || path.isAbsolute(relation)) {
     throw new ArtifactBuildError(`${label} has an unsafe path.`);
   }
+  return absolute;
+}
+
+async function readExportedFile(directory: string, exportedPath: string, label: string): Promise<Buffer> {
+  const absolute = exportedFilePath(directory, exportedPath, label);
   try {
     return await readFile(absolute);
   } catch {

@@ -41,6 +41,19 @@ export function annotatePlayableSourceLocations(
 
   let output = "";
   let copied = 0;
+  for (const { open, nameEnd, tag } of playableHtmlStartTags(html)) {
+    if (!hasSourceAttribute(tag)) {
+      output +=
+        html.slice(copied, nameEnd) +
+        ` ${PLAYABLE_SOURCE_ATTRIBUTE}="${escapeAttribute(location(open))}"`;
+      copied = nameEnd;
+    }
+  }
+  return output + html.slice(copied);
+}
+
+/** Scan actual start tags without interpreting scripts, comments or quoted markup as elements. */
+export function* playableHtmlStartTags(html: string) {
   let index = 0;
   while (index < html.length) {
     const open = html.indexOf("<", index);
@@ -63,18 +76,12 @@ export function annotatePlayableSourceLocations(
     const tagName = html.slice(open + 1, nameEnd).toLowerCase();
     const tagEnd = startTagEnd(html, nameEnd);
     const tag = html.slice(open, tagEnd);
-    if (!hasSourceAttribute(tag)) {
-      output +=
-        html.slice(copied, nameEnd) +
-        ` ${PLAYABLE_SOURCE_ATTRIBUTE}="${escapeAttribute(location(open))}"`;
-      copied = nameEnd;
-    }
+    yield { open, nameEnd, tag };
     index = tagEnd;
     if (RAW_TEXT_ELEMENTS.has(tagName) && !tag.endsWith("/>")) {
       index = rawTextEnd(html, tagName, index);
     }
   }
-  return output + html.slice(copied);
 }
 
 function skipPast(html: string, marker: string, from: number): number {

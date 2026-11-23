@@ -1,8 +1,12 @@
 # Agent request errors
 
 Model request failures appear as a single collapsed row in the chat timeline.
-Expand the row to see actionable guidance, full diagnostics and a footer copy
-icon. Copy success briefly shows a checkmark before the icon resets.
+For quota, request limits, model overload, service outages and timeouts, the
+row shows the reason and the next step without expanding it. While the agent
+is automatically retrying, the row shows the current attempt and asks the
+author to wait instead of sending the same message again. A successful retry
+leaves the reply without an error warning. Expand the row for full diagnostics
+and a footer copy icon. Copy success briefly shows a checkmark before it resets.
 Unclassified failures include an ellipsized provider response in the summary.
 Only the current reconnect attempt uses the activity shimmer; later model or
 tool activity stops it, and successful retries disappear.
@@ -30,7 +34,10 @@ next attempt uses HTTP/SSE during the five-minute transport cooldown.
 The application converts Pi messages and thrown errors into the same
 `ThreadItemError` directly. Only the daemon classifies failures; the renderer
 maps its code to a title and guidance. Structured HTTP status takes precedence
-over generic wording, with explicit quota codes distinguished from rate limits.
+over generic wording. An explicit balance or zero-allowance error is distinct
+from a per-minute limit. A 503 with high-demand or overload evidence indicates
+a busy model; an unexplained 503 remains a service outage. HTTP 408 and 504
+indicate a timeout.
 Transport classification uses the saved cause codes, names and messages, so SDKs
 without native error codes still give useful diagnostics.
 

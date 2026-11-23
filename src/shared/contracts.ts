@@ -510,7 +510,7 @@ export type ItemStatus = "preparing" | "inProgress" | "completed" | "cancelled" 
 export type TurnStatus = Extract<ItemStatus, "inProgress" | "completed" | "cancelled" | "interrupted" | "failed">;
 
 export type ThreadItemErrorCode = "model_not_configured" | "authentication_failed" | "access_denied" |
-  "quota_exceeded" | "rate_limited" | "invalid_request" | "model_unavailable" | "provider_unavailable" |
+  "quota_exceeded" | "rate_limited" | "invalid_request" | "model_unavailable" | "model_busy" | "provider_unavailable" |
   "dns_error" | "connection_refused" | "connection_reset" | "timeout" | "tls_error" |
   "stream_error" | "network_error";
 

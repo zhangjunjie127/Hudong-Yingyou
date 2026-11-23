@@ -456,7 +456,7 @@ describe("AgentTimeline", () => {
   });
 
   it.each([
-    ["authentication_failed", "Authentication failed"], ["quota_exceeded", "Provider quota exhausted"],
+    ["authentication_failed", "Authentication failed"], ["quota_exceeded", "No quota left for this model"],
     ["invalid_request", "Model request rejected"], [undefined, "Model request failed"],
   ] as const)("does not call %s a connection error", (code, title) => {
     const html = renderToStaticMarkup(<AgentTimeline items={[user(), {
@@ -488,6 +488,40 @@ describe("AgentTimeline", () => {
     expect(html).not.toContain("second disconnect");
     expect(html).toContain("final disconnect");
     expect(html.indexOf("Third partial response.")).toBeLessThan(html.indexOf("Connection interrupted"));
+  });
+
+  it.each([
+    ["quota_exceeded", "No quota left for this model", "Switch to a model with quota available"],
+    ["rate_limited", "Too many requests", "Wait a moment before sending again"],
+    ["model_busy", "The model is busy", "Try again later, or switch"],
+    ["timeout", "Timed out waiting for the model", "If it keeps timing out, check your connection"],
+  ] as const)("explains a terminal %s before the reader opens technical details", (code, title, action) => {
+    const html = renderToStaticMarkup(<AgentTimeline items={[user(), {
+      id: "failure", turnId: "turn-1", type: "agentMessage", status: "failed", text: "",
+      error: { code, message: "Raw upstream diagnostic" },
+    }]} failedTurnId="turn-1" />);
+    const summary = html.match(/<summary[^>]*connection-activity-actionable[^>]*>([\s\S]*?)<\/summary>/)?.[1];
+    expect(summary).toContain(title);
+    expect(summary).toContain(action);
+    expect(summary).toContain('role="alert"');
+    expect(summary).not.toContain("Raw upstream diagnostic");
+    expect(html).toContain("<dd>Raw upstream diagnostic</dd>");
+    expect(html).not.toContain("Retrying automatically");
+  });
+
+  it("explains a live capacity retry, then removes the warning when the answer arrives", () => {
+    const retry = { id: "retry", turnId: "turn-1", type: "retry", status: "inProgress", attempt: 2, maxAttempts: 3,
+      delayMs: 1_000, error: { code: "model_busy", message: "high demand", diagnostics: { statusCode: 503 } } } as const;
+    const html = renderToStaticMarkup(<AgentTimeline items={[user(), retry]} activeTurnId="turn-1" />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain("The model is busy · Retrying automatically (2/3)");
+    expect(html).toContain("No need to send your message again.");
+    expect(html).not.toContain("Reconnecting");
+    const resumed = renderToStaticMarkup(<AgentTimeline items={[user(), retry, assistant("resumed", "Working again.", "commentary")]} activeTurnId="turn-1" />);
+    expect(resumed).not.toContain("Retrying automatically");
+    const recovered = renderToStaticMarkup(<AgentTimeline items={[user(), { ...retry, status: "completed" }, assistant("answer", "Here is the answer.", "final_answer")]} />);
+    expect(recovered).toContain("Here is the answer.");
+    expect(recovered).not.toContain("The model is busy");
   });
 
   it("shows only one expandable reconnect row for a retried stream error", () => {

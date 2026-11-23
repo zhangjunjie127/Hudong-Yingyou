@@ -79,22 +79,43 @@ export function thrownAgentError(cause: unknown): ThreadItemError {
   return normalizeAgentError(message, providerFailureFields(diagnostic));
 }
 
+/** Retry events can carry only the serialized provider response, without SDK diagnostics. */
+function messageHttpStatus(message: string): number | undefined {
+  const prefix = message.match(/^(?:([45]\d\d)(?::|\s)|[^()\n]*\(([45]\d\d)\)\s*:)/);
+  if (prefix) return Number(prefix[1] ?? prefix[2]);
+  if (!message.startsWith("{")) return undefined;
+  try {
+    const error = record(record(JSON.parse(message))?.error);
+    const status = error?.code;
+    return typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+  } catch { return undefined; }
+}
+
 function classifyAgentError(message: string, diagnostics: AgentErrorDiagnostics): ThreadItemErrorCode | undefined {
   const text = `${diagnostics.errorCode ?? ""} ${message}`;
-  const legacyStatus = message.match(/^(?:([45]\d\d)(?::|\s)|[^()\n]*\(([45]\d\d)\)\s*:)/);
-  const status = diagnostics.statusCode ?? Number(legacyStatus?.[1] ?? legacyStatus?.[2]);
+  const status = diagnostics.statusCode ?? messageHttpStatus(message);
   const causes = diagnostics.causes ?? [];
   const transportText = [message, ...causes.flatMap((cause) => [cause.name, cause.message])].filter(Boolean).join(" ");
   const codes = [diagnostics.errorCode, ...causes.map((cause) => cause.code)].filter(Boolean).join(" ").toUpperCase();
   if (/^No API key\b/i.test(message) || /select an available model|selected model .* is not available|provider .* is disabled/i.test(message)) return "model_not_configured";
-  const quota = /insufficient[_ ](?:quota|balance)|quota[_ ]exceeded|out of budget|billing[_ ](?:hard[_ ]|soft[_ ])?limit|usage limit|subscription_sharing_usage_limit_exceeded|GoUsageLimitError|FreeUsageLimitError/i;
-  if (status === 402 || quota.test(diagnostics.errorCode ?? "") || ((!Number.isFinite(status) || status < 400 || status === 429) && quota.test(message))) return "quota_exceeded";
+  const hints = `${codes} ${transportText}`;
+  const noStatus = status === undefined || status < 400;
+  const noCredit = /insufficient[_ -](?:quota|balance|credits?|funds)|out of (?:budget|credits?)|credit balance is too low|billing[_ ](?:hard[_ ]|soft[_ ])?limit|余额(?:已)?(?:不足|用完|耗尽)/i;
+  const quota = /quota[_ ](?:exceeded|exhausted)|quota (?:has been|is) exhausted|no (?:remaining|available) quota|exceeded your current quota|usage limit|subscription_sharing_usage_limit_exceeded|GoUsageLimitError|FreeUsageLimitError|(?:额度|配额)(?:已)?(?:不足|用完|耗尽)/i;
+  const shortWindow = /per[ _-]?(?:minute|second)|\b(?:rpm|tpm|rate_limit_exceeded)\b|每(?:分钟|秒)/i;
+  const zeroAllowance = /\b(?:limit|quotaValue)\\?["']?\s*:\s*\\?["']?0(?![\d.])/i;
   if (status === 401) return "authentication_failed";
+  if (status === 402 || (status === 403 && noCredit.test(diagnostics.errorCode ?? "")) ||
+      ((noStatus || status === 429) && (noCredit.test(hints) ||
+        (quota.test(hints) && (!shortWindow.test(hints) || zeroAllowance.test(hints)))))) return "quota_exceeded";
   if (status === 403) return "access_denied";
   if (status === 429) return "rate_limited";
   if (status === 404) return "model_unavailable";
   if (status === 400 || status === 422) return "invalid_request";
-  if (status >= 500 && status <= 599) return "provider_unavailable";
+  if (status === 408 || status === 504 || (noStatus && /DEADLINE_EXCEEDED|deadline exceeded/i.test(hints))) return "timeout";
+  if ((noStatus || status === 503 || status === 529) &&
+      /high demand|overloaded|at capacity|model[_ ](?:is (?:currently )?)?busy|模型(?:暂时|当前)?繁忙/i.test(hints)) return "model_busy";
+  if (status !== undefined && status >= 500 && status <= 599) return "provider_unavailable";
   if (/invalid[_ ]api[_ ]key|authentication[_ ]error|credentials.*expired/i.test(text)) return "authentication_failed";
   if (/rate.?limit|too many requests/i.test(text)) return "rate_limited";
   if (/CERT|TLS|SSL|UNABLE_TO_VERIFY|SELF_SIGNED|ERR_TLS/.test(codes) || /certificate|TLS handshake/i.test(transportText)) return "tls_error";

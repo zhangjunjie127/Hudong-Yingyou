@@ -1,11 +1,12 @@
 import type { ThreadItemError, ThreadItemErrorCode } from "../shared/contracts.js";
 import { t } from "./i18n.js";
 
-const KNOWN_CODES = new Set<ThreadItemErrorCode>(["model_not_configured", "authentication_failed", "access_denied", "quota_exceeded", "rate_limited", "invalid_request", "model_unavailable", "provider_unavailable", "dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "stream_error", "network_error"]);
+const KNOWN_CODES = new Set<ThreadItemErrorCode>(["model_not_configured", "authentication_failed", "access_denied", "quota_exceeded", "rate_limited", "invalid_request", "model_unavailable", "model_busy", "provider_unavailable", "dns_error", "connection_refused", "connection_reset", "timeout", "tls_error", "stream_error", "network_error"]);
+const INLINE_GUIDANCE = new Set<ThreadItemErrorCode>(["quota_exceeded", "rate_limited", "model_busy", "provider_unavailable", "timeout"]);
 
-export function agentErrorPresentation(error: ThreadItemError): { title: string; message: string } {
+export function agentErrorPresentation(error: ThreadItemError): { title: string; message: string; inline: boolean } {
   const code = error.code && KNOWN_CODES.has(error.code) ? error.code : "unknown";
-  return { title: t(`agentError.${code}.title`), message: t(`agentError.${code}.message`) };
+  return { title: t(`agentError.${code}.title`), message: t(`agentError.${code}.message`), inline: code !== "unknown" && INLINE_GUIDANCE.has(code) };
 }
 
 /** The same public fields are displayed and copied, with no request payload. */

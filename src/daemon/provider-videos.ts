@@ -165,6 +165,9 @@ export class ProviderVideos implements VideoGenerator {
         duration,
         resolution,
         aspect_ratio: aspectRatio,
+        // Relays built on new-api read `ratio` instead of `aspect_ratio` and
+        // reject the request when it is missing.
+        ratio: aspectRatio,
         ...referencePayload,
       }),
       signal,
@@ -178,8 +181,9 @@ export class ProviderVideos implements VideoGenerator {
       signal?.throwIfAborted();
       const status = await json(await this.request(pollingUrl, { headers: new URL(pollingUrl).origin === new URL(source.baseUrl).origin ? openRouterHeaders(source) : {}, signal }), "OpenRouter video status request failed");
       const state = string(status.status)?.toLowerCase();
-      if (state === "completed" || state === "succeeded" || state === "success") {
-        const contentUrl = firstHttpUrl(status.unsigned_urls) ?? httpUrl(status.content_url) ?? `${source.baseUrl}/videos/${encodeURIComponent(requestId)}/content`;
+      if (state === "completed" || state === "succeeded" || state === "success" || state === "succeed") {
+        const contentUrl = firstHttpUrl(status.unsigned_urls) ?? httpUrl(status.content_url) ?? httpUrl(status.url)
+          ?? `${source.baseUrl}/videos/${encodeURIComponent(requestId)}/content`;
         const content = await this.request(contentUrl, { headers: new URL(contentUrl).origin === new URL(source.baseUrl).origin ? openRouterHeaders(source) : {}, signal });
         if (!content.ok) throw new VideoGenerationError(`OpenRouter video download failed (${content.status})`, content.status);
         return { bytes: Buffer.from(await content.arrayBuffer()), mediaType: "video/mp4", requestId };

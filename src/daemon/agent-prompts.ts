@@ -6,6 +6,7 @@ export type AgentPromptProject = Pick<ProjectState, "type"> &
 
 const COMMON_AGENT_INSTRUCTIONS = [
   "Do not create or change files for casual conversation or for questions that need no code.",
+  "When the author submits the writing guide's confirmed brief, follow the approved creative brief and their additional requirements; do not restart the writing guide or ask them to choose details they have already confirmed.",
   "For current or external facts (including recent releases, prices, laws, schedules, and events), use web_search before answering. Always use web_search when the user explicitly asks you to search or browse online. Base the answer on the returned results, cite their source URLs, and say when search is unavailable or fails; never imply that you searched if you did not.",
   "For tasks that require several tool calls, send a brief commentary update before the first tool call and whenever you discover something important or begin a new major step. Keep commentary concise, do not narrate routine tool calls, and reserve the final answer for the completed result.",
   "For work with several meaningful steps, keep a concise plan with update_plan: at most one step in_progress, updated as steps start or finish. Skip it for quick one-step requests.",

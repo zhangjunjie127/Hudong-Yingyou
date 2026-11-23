@@ -2176,10 +2176,14 @@ describe("AgentManager", () => {
   it("starts a message that is sent while a turn that has ended is being closed, once that is done", async () => {
     const { session, userMessage } = checkpointSession();
     const second = deferred<void>();
+    const secondStarted = deferred<void>();
     let sent = 0;
     session.prompt.mockImplementation(async () => {
       userMessage(String(++sent), "a".repeat(40));
-      if (sent === 2) await second.promise;
+      if (sent === 2) {
+        secondStarted.resolve();
+        await second.promise;
+      }
     });
     const events = new RuntimeEventBus();
     const snapshot = deferred<string>();
@@ -2200,7 +2204,8 @@ describe("AgentManager", () => {
     expect(manager.pendingPrompts(project.id, conversation.summary.id)).toEqual([]);
 
     snapshot.resolve("b".repeat(40));
-    await Promise.all([turn.result, next.result, later.result]);
+    // A prompt may be accepted before its session starts on a busy host.
+    await Promise.all([turn.result, next.result, later.result, secondStarted.promise]);
     expect(session.prompt).toHaveBeenCalledTimes(2);
     expect(session.prompt).toHaveBeenLastCalledWith("Add a title");
     // The second one found the run of the first and was queued behind it like any message sent to a working Agent.

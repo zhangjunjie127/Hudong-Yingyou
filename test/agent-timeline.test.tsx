@@ -35,6 +35,12 @@ function AgentTimeline({ items, activeTurnId, failedTurnId, cancelledTurnId, ...
 }
 
 describe("AgentTimeline", () => {
+  it("keeps screenplay tool input out of chat while showing its result", () => {
+    const saved: ThreadItem = { id: "script", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "script", tool: "playable_save_screenplay", status: "completed", arguments: { screenplay: "SCREENPLAY_BODY_PRIVATE_TO_PANEL" }, output: "Screenplay saved" };
+    const html = renderToStaticMarkup(<AgentTimeline items={[user(), saved]} activeTurnId="turn-1" />);
+    expect(html).not.toContain("SCREENPLAY_BODY_PRIVATE_TO_PANEL");
+    expect(html).toContain("Screenplay saved");
+  });
   it("shows per-call line counts only for successful file edits", () => {
     const edit: ThreadItem = { id: "edit-1", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "call-1", tool: "edit", status: "completed", arguments: { path: "game.ts" }, output: "Updated", lineChanges: { added: 3, removed: 1 } };
     const html = renderToStaticMarkup(<AgentTimeline items={[user(), edit]} activeTurnId="turn-1" />);
@@ -83,6 +89,13 @@ describe("AgentTimeline", () => {
     expect(html).not.toContain("Working for");
     expect(html).not.toContain("Worked");
     expect(html).not.toContain("<details");
+  });
+
+  it("shows stopping immediately while the turn remains active", () => {
+    const html = renderToStaticMarkup(<AgentTimeline items={[user(), tool()]} activeTurnId="turn-1" stoppingTurnId="turn-1" />);
+    expect(html).toContain("Stopping…");
+    expect(html).not.toContain("Working for");
+    expect(html).not.toContain("You stopped after");
   });
 
   it("hides streamed reasoning text behind the generic Thinking state", () => {
@@ -260,6 +273,18 @@ describe("AgentTimeline", () => {
     expect(html).toContain('class="work-activity work-activity-stopped"');
     expect(html).not.toContain('<details class="work-activity"');
     expect(html).not.toContain("Stopped while thinking");
+  });
+
+  it("distinguishes a cancelled tool from an actual failure in a stopped turn", () => {
+    const interrupted: ThreadItem = { ...tool(), status: "failed", output: "This operation was aborted. The generated story source was saved to source.txt." };
+    const terminal: ThreadItem = { id: "stopped", turnId: "turn-1", type: "agentMessage", text: "", status: "cancelled" };
+    const stopped = renderToStaticMarkup(<AgentTimeline items={[user(), interrupted, terminal]} cancelledTurnId="turn-1" />);
+    expect(stopped).not.toContain("An action failed");
+    expect(stopped).toContain("Stopped");
+    expect(stopped).toContain("source.txt");
+    const actualFailure = renderToStaticMarkup(<AgentTimeline items={[user(), { ...interrupted, output: "Permission denied" }, terminal]} cancelledTurnId="turn-1" />);
+    expect(actualFailure).toContain("An action failed");
+    expect(actualFailure).toContain("Permission denied");
   });
 
   it("shows zero seconds when a turn is stopped in under a second", () => {

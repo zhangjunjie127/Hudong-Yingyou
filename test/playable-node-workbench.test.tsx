@@ -220,7 +220,7 @@ it("opens button appearance assets in Custom and chooses useful default categori
   expect(defaultPickerCategory("chat")).toBe("image");
 });
 
-it("opens a remembered video picker for the backdrop and applies its selected file", async () => {
+it("opens a remembered video and image picker for the backdrop and applies its selected file", async () => {
   const file = new File(["video"], "scene.mp4", { type: "video/mp4" });
   const showOpenFilePicker = vi.fn(async () => [
     { getFile: async () => file },
@@ -251,11 +251,14 @@ it("opens a remembered video picker for the backdrop and applies its selected fi
     excludeAcceptAllOption: true,
     types: [
       {
-        description: "Videos",
+        description: "视频和图片",
         accept: {
           "video/mp4": [".mp4"],
           "video/quicktime": [".mov"],
           "video/webm": [".webm"],
+          "image/png": [".png"],
+          "image/jpeg": [".jpg", ".jpeg"],
+          "image/webp": [".webp"],
         },
       },
     ],
@@ -273,16 +276,17 @@ it("opens a remembered video picker for the backdrop and applies its selected fi
   );
 });
 
-it("rejects non-video files selected as a scene backdrop", async () => {
+it("accepts an image selected as a scene backdrop", async () => {
   const file = new File(["image"], "still.png", { type: "image/png" });
   vi.stubGlobal(
     "showOpenFilePicker",
     vi.fn(async () => [{ getFile: async () => file }]),
   );
   const onError = vi.fn();
+  const onAsset = vi.fn();
 
   function Probe() {
-    const chooser = useMediaChooser(vi.fn(), onError);
+    const chooser = useMediaChooser(onAsset, onError);
     return (
       <>
         <button type="button" onClick={() => chooser.choose("backdrop")}>
@@ -297,13 +301,26 @@ it("rejects non-video files selected as a scene backdrop", async () => {
   await act(async () => root.render(<Probe />));
   await act(async () => container.querySelector("button")?.click());
 
-  expect(uploadLibraryAsset).not.toHaveBeenCalled();
-  expect(onError).toHaveBeenCalledWith(
-    t("sceneWorkbench.notVideo", { name: file.name }),
-  );
+  expect(onError).not.toHaveBeenCalled();
+  expect(uploadLibraryAsset).toHaveBeenCalledWith(file, "image/png", undefined);
+  expect(onAsset).toHaveBeenCalledWith(expect.objectContaining({ name: "still.png", type: "image" }), "backdrop");
 });
 
-it("falls back to a single-video input and keeps general media targets in the Library", async () => {
+it("rejects unsupported scene background files before uploading", async () => {
+  const file = new File(["document"], "notes.txt", { type: "text/plain" });
+  vi.stubGlobal("showOpenFilePicker", vi.fn(async () => [{ getFile: async () => file }]));
+  const onError = vi.fn();
+  function Probe() {
+    const chooser = useMediaChooser(vi.fn(), onError);
+    return <><button onClick={() => chooser.choose("backdrop")}>Choose</button>{chooser.fileInputs}</>;
+  }
+  await act(async () => root.render(<Probe />));
+  await act(async () => container.querySelector("button")?.click());
+  expect(uploadLibraryAsset).not.toHaveBeenCalled();
+  expect(onError).toHaveBeenCalledWith(t("sceneWorkbench.notMedia", { name: file.name }));
+});
+
+it("falls back to a single media input and keeps general media targets in the Library", async () => {
   vi.stubGlobal("showOpenFilePicker", undefined);
   loadLibraryAssets.mockResolvedValue([]);
 
@@ -329,7 +346,7 @@ it("falls back to a single-video input and keeps general media targets in the Li
   const backdropInput = container.querySelector<HTMLInputElement>(
     'input[data-media-target="backdrop"]',
   );
-  expect(backdropInput?.accept).toBe(".mp4,.mov,.webm");
+  expect(backdropInput?.accept).toBe(".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm");
   expect(backdropInput?.multiple).toBe(false);
   const click = vi.spyOn(backdropInput!, "click");
   await act(async () => container.querySelectorAll("button")[0]?.click());
@@ -1556,7 +1573,7 @@ it("keeps global font controls while removing node return and settings controls"
     [...container.querySelectorAll(".playable-preview-secondary-text")].map(
       (item) => item.textContent,
     ),
-  ).toEqual(["（背景视频）", "（秒）"]);
+  ).toEqual(["（秒）"]);
   expect(container.querySelector('[aria-label="互动方式"]')?.textContent).toContain("无需操作播放");
   expect(container.querySelector('[aria-label="互动方式"]')?.textContent).toContain("等待操作播放");
   expect(container.textContent).not.toContain("全局按键音效");
@@ -1587,7 +1604,7 @@ it("keeps global font controls while removing node return and settings controls"
           ".playable-preview-media-group-title",
         )?.textContent,
     ),
-  ).toEqual(["背景视频"]);
+  ).toEqual(["背景素材"]);
   const buttonSettings = container.querySelector(
     ".playable-preview-motion-library",
   );

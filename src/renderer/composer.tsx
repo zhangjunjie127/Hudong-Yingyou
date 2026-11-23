@@ -20,7 +20,7 @@ import { t } from "./i18n.js";
 import type { AgentContextUsage } from "../shared/contracts.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import { PlayableBriefGuide } from "./playable-brief-guide.js";
-import { confirmedWritingPrompt, createWritingGuideDraft, type WritingGuideDraft } from "./writing-guide.js";
+import { confirmedWritingPrompt, createWritingGuideDraft, writingGuideErrorMessage, type WritingGuideDraft } from "./writing-guide.js";
 import { WritingGuidePanel } from "./writing-guide-panel.js";
 
 export type { ComposerDraft } from "./composer-drafts.js";
@@ -194,7 +194,7 @@ export function Composer({
       const result = await generateCanvasText(projectId, instruction, selectedTextModel);
       return result.text;
     } catch (cause) {
-      setWritingGuideError(cause instanceof Error ? cause.message : String(cause));
+      setWritingGuideError(writingGuideErrorMessage(cause));
       throw cause;
     } finally {
       setWritingGuideRefining(false);

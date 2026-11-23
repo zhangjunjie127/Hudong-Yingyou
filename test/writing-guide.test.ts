@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import i18next from "i18next";
 import {
   confirmedWritingPrompt,
   createWritingGuideDraft,
@@ -6,10 +7,22 @@ import {
   normalizeWritingGuideDraft,
   WRITING_GUIDE_ANSWER_KEYS,
   writingGuideBrief,
+  writingGuideErrorMessage,
   writingGuideRefinementInstruction,
 } from "../src/renderer/writing-guide.js";
 
 describe("writing guide", () => {
+  it("explains missing model configuration while retaining other error details", async () => {
+    const previousLanguage = i18next.language;
+    try {
+      await i18next.changeLanguage("zh-CN");
+      expect(writingGuideErrorMessage(new Error("No language model is configured")))
+        .toContain("请先在设置中连接语言模型");
+      expect(writingGuideErrorMessage(new Error("provider detail"))).toBe("provider detail");
+    } finally {
+      await i18next.changeLanguage(previousLanguage);
+    }
+  });
   it("starts with an empty first-step draft", () => {
     expect(createWritingGuideDraft()).toEqual({
       stage: "questions",

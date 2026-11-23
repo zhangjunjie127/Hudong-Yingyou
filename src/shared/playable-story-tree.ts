@@ -216,6 +216,8 @@ export interface PlayableStoryTreeOverview {
     claim: string;
     quote: string;
     matched: boolean;
+    theme?: "world" | "characters" | "conflicts" | "plot" | "turning" | "clues" | "other";
+    kind?: "source" | "inference";
   }>;
   characterReview?: {
     totalPairs: number;
@@ -677,7 +679,9 @@ function isPlayableStoryTreeOverview(value: unknown): value is PlayableStoryTree
       !value.evidence.every((item) =>
         isRecord(item) && validText(item.sectionId, 120) &&
         validText(item.label, 1_000) && validText(item.claim, 1_000) &&
-        validText(item.quote, 1_000) && typeof item.matched === "boolean"))) return false;
+        validText(item.quote, 1_000) && typeof item.matched === "boolean" &&
+        (item.theme === undefined || ["world", "characters", "conflicts", "plot", "turning", "clues", "other"].includes(String(item.theme))) &&
+        (item.kind === undefined || item.kind === "source" || item.kind === "inference")))) return false;
   if (value.characterReview !== undefined &&
     (!isRecord(value.characterReview) ||
       !Number.isInteger(value.characterReview.totalPairs) ||
@@ -712,7 +716,9 @@ function isPlayableStoryTreeOverviewDraft(value: unknown): value is PlayableStor
       !part.evidence.every((item) =>
         isRecord(item) && validText(item.sectionId, 120) &&
         validText(item.label, 1_000) && validText(item.claim, 1_000) &&
-        validText(item.quote, 1_000) && typeof item.matched === "boolean")) return false;
+        validText(item.quote, 1_000) && typeof item.matched === "boolean" &&
+        (item.theme === undefined || ["world", "characters", "conflicts", "plot", "turning", "clues", "other"].includes(String(item.theme))) &&
+        (item.kind === undefined || item.kind === "source" || item.kind === "inference"))) return false;
     ids.add(part.id);
     return true;
   });

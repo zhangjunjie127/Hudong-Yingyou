@@ -355,12 +355,14 @@ describe("screenplay overview", () => {
   it("checks quotations against the actual scene fragment without trusting the model", () => {
     const chunk = { id: "chunk-1", label: "第1集 / 1-1", sectionId: "scene-1", text: "标签\n林夏拿起旧信。", sourceText: "林夏拿起旧信。" };
     const evidence = parseScreenplayEvidence(JSON.stringify({ evidence: [
-      { claim: "发现线索", quote: "林夏拿起旧信" },
+      { theme: "clues", claim: "发现线索", quote: "林夏拿起旧信" },
       { claim: "看见真相", quote: "信中写着真相" },
-      { claim: "没有依据", quote: "" },
+      { theme: "plot", kind: "inference", claim: "没有依据", quote: "" },
     ] }), chunk);
     expect(evidence.map((item) => item.matched)).toEqual([true, false, false]);
     expect(evidence[0]).toMatchObject({ sectionId: "scene-1", label: "第1集 / 1-1" });
+    expect(evidence[0]).toMatchObject({ theme: "clues" });
+    expect(evidence[2]).toMatchObject({ theme: "plot", kind: "inference" });
     expect(parseScreenplayEvidence("{}", chunk)).toEqual([]);
     expect(isPlayableStoryTree({
       version: 1, chapters: [], links: [],

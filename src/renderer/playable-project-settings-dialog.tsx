@@ -226,7 +226,8 @@ export function PlayableProjectSettingsDialog({
       } else if (cause instanceof ApiError && cause.code === "export_no_resources") {
         setError(t(exportFormat === "video-assets" ? "storySettings.noVideos" : exportFormat === "ui-assets" ? "storySettings.noUi" : "storySettings.noResources"));
       } else {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        setError(detail === "Failed to fetch" ? t("storySettings.exportRequestFailed") : detail);
       }
     }
   }

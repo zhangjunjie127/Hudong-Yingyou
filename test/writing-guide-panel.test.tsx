@@ -185,8 +185,68 @@ it("revises only the creative brief and never reintroduces removed production fi
     await act(async () => button?.click());
     expect(refine).toHaveBeenCalledWith(expect.stringContaining("Make the central mystery clearer."));
     expect(String(refine.mock.calls[0]?.[0])).not.toMatch(/production selections|目标平台|画面比例|清晰度|视频风格/iu);
-    expect(container.querySelector(".writing-guide-review dl")?.textContent).not.toMatch(/目标平台|画面比例|清晰度|视频风格/iu);
+    expect(container.querySelector(".writing-guide-review dl")).toBeNull();
+    expect(container.textContent).toContain("下方需求稿包含最新修改");
     expect(container.querySelector<HTMLTextAreaElement>(".writing-guide-final-brief")?.value).toBe("A revised suspense story.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a revised brief visible and asks before returning to old answers", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const confirmDiscard = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  function Example() {
+    const [value, setValue] = useState<WritingGuideDraft>({
+      stage: "review", step: 5, answers: { premise: "蓝色日记" },
+      revision: "", refinedBrief: "故事想法：红色日记",
+    });
+    return <WritingGuidePanel value={value} additionalPrompt="" onChange={setValue}
+      onAdditionalPromptChange={() => {}} onRefine={async () => ""} onConfirm={() => {}} onClose={() => {}} />;
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    expect(container.querySelector(".writing-guide-review dl")).toBeNull();
+    const back = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("返回问题"))!;
+    await act(async () => back.click());
+    expect(confirmDiscard).toHaveBeenCalledOnce();
+    expect(container.querySelector<HTMLTextAreaElement>(".writing-guide-final-brief")?.value).toBe("故事想法：红色日记");
+    confirmDiscard.mockReturnValue(true);
+    await act(async () => back.click());
+    expect(container.textContent).toContain("第 6 步");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    confirmDiscard.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("explains a failed request and preserves the brief and revision for retry", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  function Example() {
+    const [value, setValue] = useState<WritingGuideDraft>({
+      stage: "review", step: 5, answers: { premise: "蓝色日记" },
+      revision: "改成红色", refinedBrief: "故事想法：蓝色日记",
+    });
+    return <WritingGuidePanel value={value} additionalPrompt="" onChange={setValue}
+      onAdditionalPromptChange={() => {}} onRefine={async () => { throw new TypeError("Failed to fetch"); }} onConfirm={() => {}} onClose={() => {}} />;
+  }
+  try {
+    await act(async () => root.render(<Example />));
+    const refine = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("让 AI 更新需求稿"))!;
+    await act(async () => refine.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("需求稿更新失败，请检查网络连接或服务状态后重试。");
+    expect(container.querySelector<HTMLTextAreaElement>(".writing-guide-final-brief")?.value).toBe("故事想法：蓝色日记");
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[placeholder^="例如"]')?.value).toBe("改成红色");
   } finally {
     await act(async () => root.unmount());
     container.remove();

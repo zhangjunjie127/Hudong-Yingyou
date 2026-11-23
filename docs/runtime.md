@@ -1,5 +1,11 @@
 # Runtime
 
+The canvas text generation endpoint accepts an optional `maxOutputTokens`
+integer from 1 to 12,000. When supplied, the daemon caps it at the selected
+model's output limit and reports a length-truncated response as an error. When
+omitted, the existing 2,000-token default remains in effect. Screenplay
+analysis requests a larger budget for its structured per-scene result.
+
 ```text
 ┌──────────── Browser renderer ───────────────────────┐
 │  Conversation            │  Live preview / watch    │
@@ -245,6 +251,12 @@ after a short turn finishes. `/projects/activity` returns `{ activity, names }`;
 `names` contains only each project's `id`, `name` and optional `nameSource`.
 
 ## Checkpoints
+
+When the user stops a conversation, Chat immediately shows that stopping is in
+progress and keeps the turn active until cancellation completes. Interactive
+Story creation propagates the stop signal through novel generation, summaries,
+adaptation, and scene analysis; it does not start saving the Story Tree after
+cancellation. A source novel saved before the stop remains available.
 
 All project types record private workspace snapshots before each consumed user
 message and when its run ends. Finished, failed and cancelled turns show their

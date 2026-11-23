@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../src/renderer/api.js";
+import * as canvasApi from "../src/renderer/canvas-api.js";
 import * as libraryAssets from "../src/renderer/library-assets.js";
 import type { PlayableStoryTree } from "../src/shared/playable-story-tree.js";
 import { fingerprint, parseScreenplayText, playableStoryTreeSections } from "../src/shared/playable-story-tree.js";
@@ -99,6 +100,7 @@ const { tree } = vi.hoisted(() => {
 });
 
 import { PlayableStoryTreePanel } from "../src/renderer/playable-story-tree-panel.js";
+import { screenplayOverviewFingerprint } from "../src/renderer/screenplay-overview.js";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -152,6 +154,92 @@ afterEach(async () => {
 
 beforeEach(() => {
   vi.spyOn(api, "listLibraryAssets").mockResolvedValue([]);
+});
+
+it("shows world rules and distinguishes matching excerpts from unsupported analysis", async () => {
+  const analyzed = structuredClone(tree) as PlayableStoryTree;
+  analyzed.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "城门每晚十点关闭。";
+  analyzed.overview = {
+    sourceFingerprint: screenplayOverviewFingerprint(analyzed),
+    world: "", outline: "洪水逼近", characters: [], props: [],
+    worldProfile: { timeAndPlace: "海岬城", socialOrder: "", rules: ["城门每晚十点关闭"], stakes: [] },
+    evidence: [
+      { sectionId: "scene-1", label: "第1集 / 1-1", theme: "world", claim: "城门夜间关闭", quote: "城门每晚十点关闭", matched: true },
+      { sectionId: "scene-1", label: "第1集 / 1-1", theme: "world", claim: "城门永远不再打开", quote: "永远不再打开", matched: false },
+      { sectionId: "scene-1", label: "第1集 / 1-1", theme: "plot", kind: "inference", claim: "居民感到恐惧", quote: "", matched: false },
+    ],
+  };
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: analyzed, revision: "revision-1" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
+    await Promise.resolve();
+  });
+  const analysis = host.querySelector(".story-tree-screenplay-analysis")!;
+  expect(analysis.textContent).toContain("城门每晚十点关闭");
+  expect(analysis.textContent).toContain("原文摘录");
+  expect(analysis.textContent).toContain("未找到对应原文");
+  expect(analysis.textContent).toContain("未提供原文依据");
+  expect(analysis.querySelector(".story-tree-evidence-kind")?.textContent).toContain("AI 推断");
+  expect(analysis.textContent).toContain("第1集 / 1-1");
+});
+
+it("requests an adequate analysis budget and saves verifiable evidence by theme", async () => {
+  const source = structuredClone(tree) as PlayableStoryTree;
+  source.chapters[0]!.episodes = [source.chapters[0]!.episodes[0]!];
+  source.chapters[0]!.episodes[0]!.sections = [source.chapters[0]!.episodes[0]!.sections[0]!];
+  source.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "城门每晚十点关闭。";
+  source.links = [];
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText").mockResolvedValue({
+    model: { provider: "test", id: "model" },
+    text: JSON.stringify({
+      world: "", outline: "防潮警报", characters: [], props: [],
+      worldProfile: { timeAndPlace: "海岬城", socialOrder: "", rules: ["城门关闭"], stakes: [] },
+      evidence: [{ theme: "world", claim: "城门夜间关闭", quote: "城门每晚十点关闭" }],
+    }),
+  });
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await Promise.resolve();
+  });
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("AI 分析剧本"));
+  expect(button?.disabled).toBe(false);
+  await act(async () => {
+    button?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(generate).toHaveBeenCalledWith("project-1", expect.any(String), { provider: "test", id: "model" }, undefined, undefined, undefined, 8_000);
+  expect(save.mock.calls[0]![1].overview?.evidence).toEqual([expect.objectContaining({ theme: "world", matched: true, quote: "城门每晚十点关闭" })]);
+  expect(host.querySelector(".story-tree-screenplay-analysis")?.textContent).toContain("原文摘录");
+});
+
+it("reports a truncated analysis without saving partial results", async () => {
+  const source = structuredClone(tree) as PlayableStoryTree;
+  source.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "城门每晚十点关闭。";
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  vi.spyOn(canvasApi, "generateCanvasText").mockRejectedValue(new Error("The model reached the output limit. Try a shorter excerpt or another model."));
+  const save = vi.spyOn(api, "savePlayableStoryTree");
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await Promise.resolve();
+  });
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("AI 分析剧本"));
+  await act(async () => {
+    button?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("模型输出达到长度上限");
+  expect(save).not.toHaveBeenCalled();
 });
 
 it("does not render story tree search controls", async () => {

@@ -164,6 +164,10 @@ connection between the old and new episodes is marked for review. The combined
 source text remains available in the full screenplay editor. Appending extends
 the end of the screenplay; to insert an episode earlier, edit or update the
 full screenplay.
+Chinese and Arabic chapter numbers are equivalent. Appending a lower episode
+number is refused instead of putting it after a later episode. When a new
+episode begins with several choices, each eligible entry is proposed; changing
+dialogue in the full editor does not approve those connections.
 The editor groups recognizable chapter, episode, and numbered
 scene headings, labels dialogue, operations, choices, and state changes, and
 proposes links from screenplay evidence. A unique match between a choice or
@@ -202,6 +206,13 @@ nodes. Unchanged source retains manual edits and beat identities. Unrelated or
 ambiguous replacements do not inherit another scene's canvas edits: unmatched
 old scenes stay marked for removal review. Source-derived routes follow the
 new order; manually edited routes remain available for review.
+
+In the full screenplay editor, **Use translation as draft** preserves the
+existing scenes, canvas associations and routes when you preview and apply it.
+Keep chapter, episode and scene order, the numbered scene headings (including
+branch suffixes), and the lines for interactive beats. A one-scene translation
+may use a single unnumbered English film heading. If the structure cannot be
+matched safely, correct the draft before saving; the project is not changed.
 
 Choose **Generate nodes** to add every missing Scene without a setup preview or
 replacing existing canvas Scenes. Generated nodes contain the Scene title and

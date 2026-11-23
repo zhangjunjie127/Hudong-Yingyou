@@ -12,7 +12,7 @@ import { Maximize, X } from "./icons.js";
 import { PanelResizeHandle } from "./panel-resize-handle.js";
 import { previewScreenplayEdit, type ScreenplayEditPreview } from "./screenplay-edit.js";
 
-type Draft = { revision: string; text: string };
+type Draft = { revision: string; text: string; translation?: true };
 const DEFAULT_EDITOR_HEIGHT = 440;
 
 function readDraft(key: string): Draft | undefined {
@@ -20,7 +20,8 @@ function readDraft(key: string): Draft | undefined {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
     if (value && typeof value === "object" && "revision" in value && "text" in value &&
       typeof value.revision === "string" && typeof value.text === "string") {
-      return { revision: value.revision, text: value.text };
+      return { revision: value.revision, text: value.text,
+        ...("translation" in value && value.translation === true ? { translation: true } : {}) };
     }
   } catch { /* Storage can be unavailable. */ }
   return undefined;
@@ -121,8 +122,8 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [maximized, onClose]);
 
-  function change(text: string): void {
-    const next = { ...draft, text };
+  function change(text: string, translation = draft.translation): void {
+    const next = { revision: draft.revision, text, translation };
     setDraft(next);
     setPreview(undefined);
     setError(undefined);
@@ -147,13 +148,13 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
 
   function prepare(): void {
     if (stale || treeDirty) return;
-    const result = previewScreenplayEdit(tree, draft.text);
+    const result = previewScreenplayEdit(tree, draft.text, draft.translation ? "translation" : "edit");
     if (!result.ok) {
       setError(result.error === "no-scenes"
         ? t("storyTree.warningNoScenes")
         : result.error === "scene-limit"
           ? t("storyTree.overviewMergedSceneLimit", { count: 500 })
-          : t("storyTree.screenplayInvalid"));
+          : result.error === "translation-structure" ? t("storyTree.screenplayTranslationStructure") : t("storyTree.screenplayInvalid"));
       return;
     }
     setError(undefined);
@@ -165,7 +166,7 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
     const savedRevision = await onCommit(preview.tree, draft.revision);
     if (savedRevision) {
       try { localStorage.removeItem(key); } catch { /* Saved project is authoritative. */ }
-      setDraft({ revision: savedRevision, text: draft.text });
+      setDraft({ revision: savedRevision, text: preview.tree.source?.screenplayText ?? draft.text });
       setPreview(undefined);
     }
   }
@@ -203,7 +204,7 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
 
   function adoptTranslation(): void {
     if (!translationResult) return;
-    change(translationResult.translatedText);
+    change(translationResult.translatedText, true);
   }
 
   const titles = (ids: string[]) => ids.map((id) =>

@@ -20,6 +20,46 @@ function screenplay(text: string, fileName: string) {
 }
 
 describe("append screenplay files", () => {
+  it("offers every opening branch without replacing existing exits", () => {
+    const first = "第1集\n1-1 站台\n到了。";
+    const next = "第2集\n2-1A 分支 选项一：【甲】\n左。\n2-1B 分支 选项二：【乙】\n右。";
+    const old = screenplay(first, "a.txt");
+    const result = appendPlayableStoryTree(old, screenplay(next, "b.txt"));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const from = playableStoryTreeSections(old)[0]!.id;
+    const exits = result.tree.links.filter((link) => link.fromSectionId === from);
+    expect(exits.map((link) => link.toSectionId)).toEqual(
+      screenplay(first + "\n" + next, "full.txt").links.filter((link) => link.fromSectionId === from).map((link) => link.toSectionId),
+    );
+    expect(exits).toHaveLength(2);
+    expect(exits.every((link) => link.status === "suggested")).toBe(true);
+    old.links.push({ id: "manual", fromSectionId: from, toSectionId: from, label: "重来", status: "confirmed" });
+    const protectedResult = appendPlayableStoryTree(old, screenplay(next, "b.txt"));
+    expect(protectedResult.ok && protectedResult.tree.links.filter((link) => link.fromSectionId === from)).toEqual(old.links);
+  });
+
+  it("keeps an appended cross-episode route pending when only dialogue changes", () => {
+    const result = appendPlayableStoryTree(screenplay("第1集\n1-1 站台\n来了。", "a.txt"),
+      screenplay("第2集\n2-1 老街\n下雨。", "b.txt"));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const preview = previewScreenplayEdit(result.tree, result.tree.source!.screenplayText!.replace("下雨。", "雨停。"));
+    expect(preview.ok && preview.tree.links).toEqual(result.tree.links);
+    expect(preview.ok && preview.diff.changedLinks).toEqual([]);
+  });
+
+  it("normalizes chapter numbers on append and rejects an earlier missing episode or chapter", () => {
+    const old = screenplay("第十二篇章，归来\n第1集\n1-1 站台\n一。\n第3集\n3-1 老街\n三。", "a.txt");
+    const append = (value: string) => appendPlayableStoryTree(old, screenplay(value, "b.txt"));
+    expect(append("第12篇章，归来\n第1集\n1-1 车站\n重复")).toEqual({ ok: false, error: "episode-conflict" });
+    expect(append("第2集\n2-1 车站\n二。")).toEqual({ ok: false, error: "episode-order-conflict" });
+    expect(append("第十一篇章，前缘\n第2集\n2-1 车站\n二。")).toEqual({ ok: false, error: "chapter-order-conflict" });
+    const good = append("第12篇章，归来\n第4集\n4-1 车站\n四。");
+    expect(good.ok && good.tree.chapters).toHaveLength(1);
+    if (good.ok) expect(previewScreenplayEdit(good.tree, good.tree.source!.screenplayText!)).toMatchObject({ ok: true, tree: { chapters: [expect.anything()] } });
+  });
+
   it("demonstrates why treating the second episode as a full update marks the first as removed", () => {
     const previous = screenplay(
       "第1篇章，重逢\n第1集：初见\n1-1 会议室\n原文一。",

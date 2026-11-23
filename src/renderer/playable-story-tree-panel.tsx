@@ -24,6 +24,7 @@ import {
   X,
 } from "./icons.js";
 import {
+  appendPlayableStoryTree,
   diffPlayableStoryTrees,
   disambiguatePlayableStoryTreeEpisodeTitles,
   findNewPlayableScreenplayDuplicates,
@@ -47,6 +48,7 @@ import {
   type PlayableStoryTreeEpisode,
   type PlayableStoryTreeSection,
   type PlayableStoryTreeWarning,
+  type ParsedPlayableStoryTree,
 } from "../shared/playable-story-tree.js";
 import type { RankedPlayableStoryVideo } from "../shared/playable-story-video-match.js";
 import type { AgentModelRef } from "../shared/contracts.js";
@@ -204,6 +206,7 @@ export function PlayableStoryTreePanel({
   const [editingSectionId, setEditingSectionId] = useState<string>();
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
   const [diff, setDiff] = useState<PlayableStoryTreeDiff>();
+  const [pendingImport, setPendingImport] = useState<ParsedPlayableStoryTree>();
   const [pendingScreenplayDraft, setPendingScreenplayDraft] =
     useState<PlayableScreenplayDraft>();
   const [warnings, setWarnings] = useState<PlayableStoryTreeWarning[]>([]);
@@ -313,6 +316,7 @@ export function PlayableStoryTreePanel({
   useEffect(() => {
     let disposed = false;
     setLoading(true);
+    setPendingImport(undefined);
     setError("");
     setNotice("");
     void getPlayableStoryTree(projectId)
@@ -455,23 +459,57 @@ export function PlayableStoryTreePanel({
       if (parsed.warnings.includes("no-scenes")) {
         throw new Error(t("storyTree.warningNoScenes"));
       }
+      if (tree && playableStoryTreeSections(tree).length) {
+        setPendingImport(parsed);
+        return;
+      }
+      await applyImport(parsed, "initial");
+    } catch (cause) {
+      setNotice("");
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  async function applyImport(
+    parsed: ParsedPlayableStoryTree,
+    mode: "initial" | "append" | "update",
+  ): Promise<void> {
+    setPendingImport(undefined);
+    setBusy(true);
+    setError("");
+    try {
       let importedTree: PlayableStoryTree;
       let importedNotice: string;
-      if (tree && playableStoryTreeSections(tree).length) {
+      if (tree && mode === "append") {
+        const result = appendPlayableStoryTree(tree, parsed.tree);
+        if (!result.ok) {
+          const errorKey = {
+            "episode-conflict": "storyTree.importEpisodeConflict",
+            "chapter-order-conflict": "storyTree.importChapterOrderConflict",
+            "episode-order-conflict": "storyTree.importChapterOrderConflict",
+            "scene-limit": "storyTree.importSceneLimit",
+            "invalid-tree": "storyTree.screenplayInvalid",
+          } as const;
+          throw new Error(t(errorKey[result.error]));
+        }
+        importedTree = result.tree;
+        setDiff(result.diff);
+        importedNotice = t("storyTree.importAppended");
+      } else if (tree && mode === "update") {
         const reconciled = reconcilePlayableStoryTree(tree, parsed.tree);
         importedTree = reconciled.tree;
         setDiff(reconciled.diff);
-        setSelectedSectionId(undefined);
-        setOpenItems(openAllStoryTreeItems(reconciled.tree));
-        setEditingSectionId(undefined);
         importedNotice = t("storyTree.importMerged");
       } else {
         importedTree = parsed.tree;
-        setSelectedSectionId(undefined);
-        setOpenItems(openAllStoryTreeItems(parsed.tree));
-        setEditingSectionId(undefined);
         importedNotice = t("storyTree.importComplete");
       }
+      setSelectedSectionId(undefined);
+      setOpenItems(openAllStoryTreeItems(importedTree));
+      setEditingSectionId(undefined);
       setTree(importedTree);
       setDirty(true);
       if (revision === undefined) {
@@ -487,7 +525,6 @@ export function PlayableStoryTreePanel({
       setError(errorText(cause));
     } finally {
       setBusy(false);
-      if (fileInput.current) fileInput.current.value = "";
     }
   }
 
@@ -1309,6 +1346,21 @@ export function PlayableStoryTreePanel({
                 <StoryTreePaneToggle action="expand" />
               </div>
             </header>
+            {pendingImport ? (
+              <div className="story-tree-import-choice" role="dialog"
+                aria-label={t("storyTree.importChoiceTitle")}
+                onKeyDown={(event) => { if (event.key === "Escape") setPendingImport(undefined); }}>
+                <strong>{t("storyTree.importChoiceTitle")}</strong>
+                <p>{t("storyTree.importChoiceDescription")}</p>
+                <button type="button" autoFocus onClick={() => void applyImport(pendingImport, "append")}>
+                  {t("storyTree.importAppend")}
+                </button>
+                <button type="button" onClick={() => void applyImport(pendingImport, "update")}>
+                  {t("storyTree.importUpdate")}
+                </button>
+                <button type="button" onClick={() => setPendingImport(undefined)}>{t("common.cancel")}</button>
+              </div>
+            ) : null}
             <div
               className="story-tree-chapter-list"
               aria-label={t("storyTree.chapterTab")}

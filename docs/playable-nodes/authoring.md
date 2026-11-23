@@ -154,7 +154,16 @@ Connecting can happen two ways, and both produce the same edges:
 On the canvas, the Story Tree panel stays beside the Agent chat, with the
 **Screenplay** and **Story Tree** panes visible side by side. The Screenplay pane
 owns chapter, episode, and scene organization. Import a screenplay as `.docx` or
-`.txt`.
+`.txt`. When the project already has scenes, choose **Append new episodes** to
+add separate episode files, or **Update full screenplay** to compare a complete
+replacement against the existing tree. Appending preserves existing scenes,
+edits, canvas associations, and routes; an empty manually added episode with
+the same number receives the imported scenes. If that episode already contains
+scenes, append stops with a conflict instead of overwriting them. A proposed
+connection between the old and new episodes is marked for review. The combined
+source text remains available in the full screenplay editor. Appending extends
+the end of the screenplay; to insert an episode earlier, edit or update the
+full screenplay.
 The editor groups recognizable chapter, episode, and numbered
 scene headings, labels dialogue, operations, choices, and state changes, and
 proposes links from screenplay evidence. A unique match between a choice or

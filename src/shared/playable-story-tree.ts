@@ -1035,6 +1035,150 @@ function sameLink(
     JSON.stringify(left!.affectionConditions ?? []) === JSON.stringify(right.affectionConditions ?? []);
 }
 
+/** Adds independently imported episodes without treating missing old scenes as deletions. */
+export function appendPlayableStoryTree(
+  previous: PlayableStoryTree,
+  incoming: PlayableStoryTree,
+):
+  | { ok: true; tree: PlayableStoryTree; diff: PlayableStoryTreeDiff }
+  | { ok: false; error: "episode-conflict" | "chapter-order-conflict" | "episode-order-conflict" | "scene-limit" | "invalid-tree" } {
+  const tree = structuredClone(previous);
+  const chapterIds = new Set(tree.chapters.map((chapter) => chapter.id));
+  const episodeIds = new Set(tree.chapters.flatMap((chapter) => chapter.episodes.map((episode) => episode.id)));
+  const sectionIds = new Set(playableStoryTreeSections(tree).map((section) => section.id));
+  const linkIds = new Set(tree.links.map((link) => link.id));
+  const incomingSectionIds = new Map<string, string>();
+  const addedIds = new Set<string>();
+  const allocate = (base: string, used: Set<string>): string => {
+    let id = base;
+    let suffix = 2;
+    while (used.has(id)) id = `${base.slice(0, 90)}-import-${suffix++}`;
+    used.add(id);
+    return id;
+  };
+  const reusablePlaceholder = (episode: PlayableStoryTreeEpisode): PlayableStoryTreeSection | undefined => {
+    const section = episode.sections.length === 1 ? episode.sections[0] : undefined;
+    return section &&
+      section.sourceManaged === false && section.kind === "scene" && !section.sourceRemoved &&
+      ["新场景", "New scene"].includes(section.title) &&
+      section.title === section.sourceSnapshot.title && section.title === section.sourceSnapshot.heading &&
+      !section.sourceSnapshot.body && !section.sourceSnapshot.beats.length &&
+      !section.scriptText && !section.beats.length && !section.affectionChanges?.length &&
+      !section.objective && !section.prerequisite && !section.analysisFingerprint &&
+      !section.canvasNodeId && !section.canvasSnapshot && !section.sourcePending &&
+      !tree.links.some((link) => link.fromSectionId === section.id || link.toSectionId === section.id)
+      ? section : undefined;
+  };
+
+  for (const chapter of incoming.chapters) {
+    const chapterNumber = chapter.sourceHeading?.trim().match(/^第([一二三四五六七八九十百\d]+)篇章/u)?.[1];
+    const matching = tree.chapters.filter((existing) =>
+      chapter.sourceHeading &&
+      existing.sourceHeading?.trim().match(/^第([一二三四五六七八九十百\d]+)篇章/u)?.[1] === chapterNumber &&
+      (existing.sourceTitle === chapter.sourceTitle || existing.title === chapter.title),
+    );
+    const placeholderChapters = tree.chapters.filter((existing) =>
+      existing.episodes.some((episode) =>
+        chapter.episodes.some((item) => item.number === episode.number) &&
+        (!episode.sections.length || reusablePlaceholder(episode)),
+      ),
+    );
+    let target = !chapter.sourceHeading && chapter.title === "未分章"
+      ? placeholderChapters.length === 1 ? placeholderChapters[0] : tree.chapters.at(-1)
+      : matching.length === 1 ? matching[0] : undefined;
+    if (target && target !== tree.chapters.at(-1)) {
+      return { ok: false, error: "chapter-order-conflict" };
+    }
+    if (!target) {
+      target = { ...chapter, id: allocate(chapter.id, chapterIds), episodes: [] };
+      tree.chapters.push(target);
+    }
+    for (const episode of chapter.episodes) {
+      const existing = target.episodes.filter((item) => item.number === episode.number);
+      const emptyPlaceholder = existing[0] && reusablePlaceholder(existing[0]);
+      if (existing.length > 1 || (existing[0]?.sections.length && !emptyPlaceholder)) {
+        return { ok: false, error: "episode-conflict" };
+      }
+      if (existing[0] && existing[0] !== target.episodes.at(-1)) {
+        return { ok: false, error: "episode-order-conflict" };
+      }
+      let destination = existing[0];
+      if (!destination) {
+        destination = { ...episode, id: allocate(episode.id, episodeIds), sections: [] };
+        target.episodes.push(destination);
+      } else if (!destination.sourceTitle && destination.title === `第${episode.number}集`) {
+        destination.title = episode.title;
+        destination.sourceTitle = episode.sourceTitle;
+        destination.sourceHeading = episode.sourceHeading;
+      }
+      for (const [index, section] of episode.sections.entries()) {
+        const id = index === 0 && emptyPlaceholder
+          ? emptyPlaceholder.id
+          : allocate(section.id, sectionIds);
+        const remapBeats = (beats: PlayableStoryTreeBeat[]) => beats.map((beat) => ({
+          ...beat,
+          id: beat.id.startsWith(`${section.id}-beat-`)
+            ? `${id}${beat.id.slice(section.id.length)}`
+            : beat.id,
+        }));
+        const importedSection = {
+          ...structuredClone(section), id,
+          beats: remapBeats(section.beats),
+          sourceSnapshot: { ...section.sourceSnapshot, beats: remapBeats(section.sourceSnapshot.beats) },
+        };
+        if (index === 0 && emptyPlaceholder) destination.sections[0] = importedSection;
+        else destination.sections.push(importedSection);
+        incomingSectionIds.set(section.id, id);
+        addedIds.add(id);
+      }
+    }
+  }
+  if (playableStoryTreeSections(tree).length > PLAYABLE_STORY_MAX_SECTIONS) {
+    return { ok: false, error: "scene-limit" };
+  }
+  for (const link of incoming.links) {
+    const fromSectionId = incomingSectionIds.get(link.fromSectionId);
+    const toSectionId = incomingSectionIds.get(link.toSectionId);
+    if (!fromSectionId || !toSectionId) continue;
+    tree.links.push({
+      ...structuredClone(link),
+      id: allocate(`link-${fromSectionId}-to-${toSectionId}`, linkIds),
+      fromSectionId, toSectionId,
+      ...(link.sourceSnapshot ? { sourceSnapshot: {
+        ...link.sourceSnapshot, fromSectionId, toSectionId,
+      } } : {}),
+    });
+  }
+  const activeChapters = tree.chapters.map((chapter) => ({
+    ...chapter,
+    episodes: chapter.episodes.map((episode) => ({
+      ...episode, sections: episode.sections.filter((section) => !section.sourceRemoved),
+    })).filter((episode) => episode.sections.length),
+  }));
+  const sections = new Map(playableStoryTreeSections(tree).map((section) => [section.id, section]));
+  for (const link of suggestStoryTreeLinks(activeChapters)) {
+    if (addedIds.has(link.fromSectionId) || !addedIds.has(link.toSectionId)) continue;
+    if (sections.get(link.fromSectionId)?.kind === "ending") continue;
+    if (tree.links.some((existing) => existing.fromSectionId === link.fromSectionId)) continue;
+    tree.links.push({
+      ...link, id: allocate(link.id, linkIds), status: "suggested",
+      sourceSnapshot: { ...link.sourceSnapshot!, status: "suggested" },
+    });
+  }
+  const oldText = previous.source?.screenplayText ?? formatPlayableScreenplayText(previous);
+  const newText = incoming.source?.screenplayText ?? formatPlayableScreenplayText(incoming);
+  const combined = [oldText, newText].filter(Boolean).join("\n");
+  tree.source = {
+    fileName: previous.source?.fileName ?? incoming.source?.fileName ?? "screenplay.txt",
+    fingerprint: fingerprint(combined),
+    screenplayText: combined,
+  };
+  delete tree.overview;
+  delete tree.overviewDraft;
+  if (!isPlayableStoryTree(tree)) return { ok: false, error: "invalid-tree" };
+  return { ok: true, tree, diff: diffPlayableStoryTrees(previous, tree) };
+}
+
 export function reconcilePlayableStoryTree(
   previous: PlayableStoryTree,
   incoming: PlayableStoryTree,
@@ -1535,6 +1679,12 @@ export function parseScreenplayText(
           .replace(/[，,。；;]?\s*结束[。！!]?$/u, "")
           .replace(/^[，,、：:\s]+|[，,、：:\s]+$/gu, "")
           .trim();
+        const currentChapterNumber = currentChapter.sourceHeading?.trim()
+          .match(/^第([一二三四五六七八九十百\d]+)篇章/u)?.[1];
+        if (!chapterEndPending && !/结束/u.test(text) && currentChapterNumber === chapterMatch[1] &&
+          currentChapter.sourceTitle === title) {
+          continue;
+        }
         if (/结束/u.test(text)) {
           currentChapter.title = title || `第${chapterMatch[1]}篇章`;
           currentChapter.sourceTitle = currentChapter.title;
@@ -1543,12 +1693,15 @@ export function parseScreenplayText(
         } else if (chapterEndPending) {
           pushEpisode();
           openFollowingChapter(title, line);
-        } else if (currentChapter.episodes.length) {
-          startChapter(title, line);
-        } else if (title) {
-          currentChapter.title = title;
-          currentChapter.sourceTitle = title;
-          currentChapter.sourceHeading ??= line;
+        } else {
+          pushEpisode();
+          if (currentChapter.episodes.length) {
+            startChapter(title, line);
+          } else if (title) {
+            currentChapter.title = title;
+            currentChapter.sourceTitle = title;
+            currentChapter.sourceHeading ??= line;
+          }
         }
         continue;
       }

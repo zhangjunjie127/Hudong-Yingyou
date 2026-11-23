@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../src/renderer/api.js";
 import * as libraryAssets from "../src/renderer/library-assets.js";
 import type { PlayableStoryTree } from "../src/shared/playable-story-tree.js";
+import { fingerprint, parseScreenplayText, playableStoryTreeSections } from "../src/shared/playable-story-tree.js";
 
 const { tree } = vi.hoisted(() => {
   localStorage.setItem("ohmygame:language", "zh-CN");
@@ -692,6 +693,101 @@ it("persists an imported screenplay so it survives a page reload", async () => {
 
   expect(host.textContent).toContain("木屋");
   expect(host.textContent).toContain("她推开门。");
+});
+
+it("offers append or full update when importing a second episode and preserves the first", async () => {
+  const firstText = "第1篇章，重逢\n第1集：初见\n1-1 会议室\n林晚：好久不见。\n1-2 老街\n旧信。";
+  const first = parseScreenplayText(firstText.split("\n"), "first.txt").tree;
+  first.source = { fileName: "first.txt", fingerprint: fingerprint(firstText), screenplayText: firstText };
+  const firstScene = playableStoryTreeSections(first)[0]!;
+  firstScene.canvasNodeId = "canvas-first";
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_projectId, nextTree) => ({
+    tree: nextTree, revision: "revision-2",
+  }));
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: first, revision: "revision-1" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
+    await Promise.resolve();
+  });
+  const addEpisode = [...host.querySelectorAll<HTMLButtonElement>("button")]
+    .find((button) => button.textContent?.includes("添加集数"));
+  expect(addEpisode).toBeDefined();
+  await act(async () => addEpisode?.click());
+
+  const input = host.querySelector<HTMLInputElement>('input[type="file"][accept=".docx,.txt"]')!;
+  Object.defineProperty(input, "files", { configurable: true, value: [
+    new File(["第2集：旧信\n2-1 旧书店\n毕业照。"], "second.txt"),
+  ] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(save).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("更新整部剧本");
+  const append = [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((button) => button.textContent === "追加新集数");
+  expect(append).toBeDefined();
+  await act(async () => {
+    append?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(save).toHaveBeenCalledOnce();
+  const savedTree = save.mock.calls[0]![1];
+  expect(savedTree.chapters[0]!.episodes.map((episode) => episode.title)).toEqual(["初见", "旧信"]);
+  expect(playableStoryTreeSections(savedTree).map((section) => section.title)).toEqual(["会议室", "老街", "旧书店"]);
+  expect(playableStoryTreeSections(savedTree)[0]?.canvasNodeId).toBe("canvas-first");
+  expect(playableStoryTreeSections(savedTree).every((section) => !section.sourceRemoved)).toBe(true);
+});
+
+it("only marks old scenes missing when the user explicitly updates the full screenplay", async () => {
+  const firstText = "第1集\n1-1 会议室\n原文一。";
+  const first = parseScreenplayText(firstText.split("\n"), "first.txt").tree;
+  first.source = { fileName: "first.txt", fingerprint: fingerprint(firstText), screenplayText: firstText };
+  playableStoryTreeSections(first)[0]!.canvasNodeId = "canvas-first";
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_projectId, nextTree) => ({
+    tree: nextTree, revision: "revision-2",
+  }));
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: first, revision: "revision-1" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
+    await Promise.resolve();
+  });
+  const input = host.querySelector<HTMLInputElement>('input[type="file"][accept=".docx,.txt"]')!;
+  Object.defineProperty(input, "files", { configurable: true, value: [
+    new File(["第2集\n2-1 旧书店\n原文二。"], "replacement.txt"),
+  ] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const cancel = [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((button) => button.textContent === "取消");
+  expect(cancel).toBeDefined();
+  await act(async () => cancel?.click());
+  expect(save).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("会议室");
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const update = [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((button) => button.textContent === "更新整部剧本");
+  expect(update).toBeDefined();
+  await act(async () => {
+    update?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const sections = playableStoryTreeSections(save.mock.calls[0]![1]);
+  expect(sections.find((section) => section.title === "会议室")).toMatchObject({
+    sourceRemoved: true, canvasNodeId: "canvas-first",
+  });
+  expect(sections.find((section) => section.title === "旧书店")?.sourceRemoved).toBeUndefined();
 });
 
 it("keeps the update-nodes action wired to canvas synchronization", async () => {

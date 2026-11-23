@@ -1,0 +1,217 @@
+import { describe, expect, it } from "vitest";
+import {
+  appendPlayableStoryTree,
+  fingerprint,
+  isPlayableStoryTree,
+  parseScreenplayText,
+  playableStoryTreeSections,
+  reconcilePlayableStoryTree,
+} from "../src/shared/playable-story-tree.js";
+import { previewScreenplayEdit } from "../src/renderer/screenplay-edit.js";
+
+function screenplay(text: string, fileName: string) {
+  const tree = parseScreenplayText(text.split("\n"), fileName).tree;
+  tree.source = {
+    fileName,
+    fingerprint: fingerprint(text),
+    screenplayText: text,
+  };
+  return tree;
+}
+
+describe("append screenplay files", () => {
+  it("demonstrates why treating the second episode as a full update marks the first as removed", () => {
+    const previous = screenplay(
+      "第1篇章，重逢\n第1集：初见\n1-1 会议室\n原文一。",
+      "first.txt",
+    );
+    const incoming = screenplay(
+      "第2集：旧信\n2-1 旧书店\n原文二。",
+      "second.docx",
+    );
+    const result = reconcilePlayableStoryTree(previous, incoming);
+    expect(
+      playableStoryTreeSections(result.tree).find(
+        (section) => section.title === "会议室",
+      )?.sourceRemoved,
+    ).toBe(true);
+    expect(
+      playableStoryTreeSections(result.tree).find(
+        (section) => section.title === "旧书店",
+      )?.sourceRemoved,
+    ).toBeUndefined();
+  });
+
+  it("appends the next episode into a manually added empty episode without losing edits", () => {
+    const firstText =
+      "第1篇章，重逢\n第1集：初见\n1-1 会议室\n林晚：好久不见。\n1-2 老街\n周嘉禾送来旧信。";
+    const secondText = "第2集：旧信\n2-1 旧书店\n林晚发现毕业照。";
+    const previous = screenplay(firstText, "first.txt");
+    const firstScene = playableStoryTreeSections(previous)[0]!;
+    firstScene.canvasNodeId = "scene-on-canvas";
+    firstScene.objective = "人工编辑的目标";
+    previous.chapters[0]!.episodes.push({
+      id: "manual-episode-2",
+      number: 2,
+      title: "第2集",
+      sections: [],
+    });
+    const original = structuredClone(previous);
+
+    const result = appendPlayableStoryTree(
+      previous,
+      screenplay(secondText, "second.docx"),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.tree.chapters).toHaveLength(1);
+    expect(
+      result.tree.chapters[0]!.episodes.map((episode) => episode.title),
+    ).toEqual(["初见", "旧信"]);
+    expect(result.tree.chapters[0]!.episodes[1]!.id).toBe("manual-episode-2");
+    expect(
+      playableStoryTreeSections(result.tree).map((section) => section.title),
+    ).toEqual(["会议室", "老街", "旧书店"]);
+    expect(playableStoryTreeSections(result.tree)[0]).toEqual(firstScene);
+    expect(
+      playableStoryTreeSections(result.tree).every(
+        (section) => !section.sourceRemoved,
+      ),
+    ).toBe(true);
+    expect(result.tree.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fromSectionId: "ep-01-scene-02",
+          toSectionId: "ep-02-scene-01",
+        }),
+      ]),
+    );
+    expect(result.tree.source?.screenplayText).toContain(firstText);
+    expect(result.tree.source?.screenplayText).toContain(secondText);
+    expect(isPlayableStoryTree(result.tree)).toBe(true);
+    expect(previous).toEqual(original);
+    const preview = previewScreenplayEdit(
+      result.tree,
+      result.tree.source!.screenplayText!,
+    );
+    expect(preview.ok).toBe(true);
+    if (preview.ok) {
+      expect(preview.diff.removed).toEqual([]);
+      expect(preview.diff.changed).toEqual([]);
+    }
+  });
+
+  it("refuses to append an already populated episode without changing the current tree", () => {
+    const previous = screenplay("第1集\n1-1 木屋\n原文", "first.txt");
+    const original = structuredClone(previous);
+    const result = appendPlayableStoryTree(
+      previous,
+      screenplay("第1集\n1-1 医院\n新文本", "second.txt"),
+    );
+    expect(result).toEqual({ ok: false, error: "episode-conflict" });
+    expect(previous).toEqual(original);
+  });
+
+  it("fills an untouched empty scene in the added episode and retains its identity", () => {
+    const previous = screenplay("第1集\n1-1 会议室\n原文", "first.txt");
+    previous.chapters[0]!.episodes.push({
+      id: "manual-episode-2",
+      number: 2,
+      title: "第2集",
+      sections: [
+        {
+          id: "manual-placeholder",
+          episodeNumber: 2,
+          sceneNumber: 1,
+          title: "新场景",
+          kind: "scene",
+          objective: "",
+          prerequisite: "",
+          beats: [],
+          scriptText: "",
+          sourceManaged: false,
+          sourceSnapshot: {
+            heading: "新场景",
+            title: "新场景",
+            body: "",
+            beats: [],
+          },
+        },
+      ],
+    });
+    const result = appendPlayableStoryTree(
+      previous,
+      screenplay("第2集：旧信\n2-1 旧书店\n毕业照", "second.docx"),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const episodes = result.tree.chapters[0]!.episodes;
+    expect(episodes).toHaveLength(2);
+    expect(episodes[1]!.sections).toHaveLength(1);
+    expect(episodes[1]!.sections[0]).toMatchObject({
+      id: "manual-placeholder",
+      title: "旧书店",
+      scriptText: "毕业照",
+    });
+    expect(result.diff.removed).toEqual([]);
+  });
+
+  it("does not append an earlier chapter after a later one in the stored source", () => {
+    const previous = screenplay(
+      "第1篇章，重逢\n第1集：初见\n1-1 会议室\n原文一。\n第2篇章，回忆\n第3集：回忆\n3-1 校园\n原文三。",
+      "first.txt",
+    );
+    previous.chapters[0]!.episodes.push({
+      id: "empty-second",
+      number: 2,
+      title: "第2集",
+      sections: [],
+    });
+    const result = appendPlayableStoryTree(
+      previous,
+      screenplay("第2集：旧信\n2-1 旧书店\n毕业照。", "second.txt"),
+    );
+    expect(result).toEqual({ ok: false, error: "chapter-order-conflict" });
+  });
+
+  it("preserves an existing ending and its manually connected route", () => {
+    const previous = screenplay(
+      "第1集\n1-1 结局\n完。\n1-2 后记\n后记。",
+      "first.txt",
+    );
+    previous.links[0]!.label = "人工连线";
+    const oldLinks = structuredClone(previous.links);
+    const result = appendPlayableStoryTree(
+      previous,
+      screenplay("第2集\n2-1 新场景\n开始。", "second.txt"),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok)
+      expect(result.tree.links).toEqual(expect.arrayContaining(oldLinks));
+  });
+
+  it("keeps repeated chapter headings and both source texts when reopening the full screenplay", () => {
+    const first =
+      "第1篇章，重逢\n第1集：初见\n1-1 会议室\n原文一。\n第2集：旧信\n2-1 旧书店\n原文二。\n";
+    const second = "第1篇章：重逢\n第3集：回忆\n3-1 校园\n原文三。\n";
+    const result = appendPlayableStoryTree(
+      screenplay(first, "first.txt"),
+      screenplay(second, "second.txt"),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.tree.source!.screenplayText).toContain(first);
+    expect(result.tree.source!.screenplayText).toContain(second);
+    const preview = previewScreenplayEdit(
+      result.tree,
+      result.tree.source!.screenplayText!,
+    );
+    expect(preview.ok).toBe(true);
+    if (!preview.ok) return;
+    expect(preview.tree.chapters).toHaveLength(1);
+    expect(preview.tree.chapters[0]!.episodes).toHaveLength(3);
+    expect(preview.diff.removed).toEqual([]);
+    expect(preview.diff.changed).toEqual([]);
+  });
+});

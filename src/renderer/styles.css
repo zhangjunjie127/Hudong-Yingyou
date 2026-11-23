@@ -7396,6 +7396,34 @@ button {
   border-color: color-mix(in srgb, var(--warning) 60%, var(--border));
 }
 
+.story-tree-import-choice {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 6px;
+  margin: 8px 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-raised);
+}
+
+.story-tree-import-choice p {
+  margin: 0 0 2px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.story-tree-import-choice button {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
 .story-tree-video-match-review {
   flex: 0 1 auto;
   max-height: 34%;

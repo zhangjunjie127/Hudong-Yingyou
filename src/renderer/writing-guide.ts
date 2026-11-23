@@ -89,6 +89,13 @@ export function writingGuideText(key: string, fallback = key): string {
   return String(t(key as ParseKeys, { defaultValue: fallback }));
 }
 
+export function writingGuideErrorMessage(cause: unknown): string {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  if (detail === "Failed to fetch") return t("composer.writingGuide.requestFailed");
+  if (detail === "No language model is configured") return t("composer.writingGuide.modelUnavailable");
+  return detail;
+}
+
 export function writingGuideRefinementInstruction(currentBrief: string, revision: string): string {
   return [
     "Revise only the creative brief below. Apply the user's requested changes, preserve every other confirmed requirement, and do not begin writing the novel or screenplay, create files, or modify the project.",

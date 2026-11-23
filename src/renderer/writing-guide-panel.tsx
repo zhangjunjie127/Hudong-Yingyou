@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, LoaderCircle, Sparkles, X } from "./icons.js";
 import { useState } from "react";
 import type { WritingGuideDraft, WritingGuideAnswerKey } from "./writing-guide.js";
-import { WRITING_GUIDE_ANSWER_KEYS, writingGuideAnswerLabel, writingGuideBrief, writingGuideRefinementInstruction, writingGuideText } from "./writing-guide.js";
+import { WRITING_GUIDE_ANSWER_KEYS, writingGuideAnswerLabel, writingGuideBrief, writingGuideErrorMessage, writingGuideRefinementInstruction, writingGuideText } from "./writing-guide.js";
 import { t } from "./i18n.js";
 
 type ChoiceQuestion = {
@@ -82,6 +82,7 @@ export function WritingGuidePanel({
   const answer = value.answers[question.key] ?? "";
   const editingCustom = answer.startsWith("custom:");
   const currentBrief = value.refinedBrief ?? writingGuideBrief(value.answers);
+  const hasRevisedBrief = value.refinedBrief !== undefined && value.refinedBrief !== writingGuideBrief(value.answers);
 
   function updateAnswer(nextAnswer: string): void {
     onChange({
@@ -107,7 +108,8 @@ export function WritingGuidePanel({
 
   function previous(): void {
     if (value.stage === "review") {
-      onChange({ ...value, stage: "questions", step: QUESTIONS.length - 1 });
+      if (hasRevisedBrief && !window.confirm(t("composer.writingGuide.discardRevisedBrief"))) return;
+      onChange({ ...value, stage: "questions", step: QUESTIONS.length - 1, refinedBrief: undefined });
       return;
     }
     if (value.step > 0) onChange({ ...value, step: value.step - 1 });
@@ -123,7 +125,7 @@ export function WritingGuidePanel({
       onChange({ ...value, refinedBrief: result.trim(), revision: "" });
     } catch (cause) {
       onChange({ ...value, revision });
-      setLocalError(cause instanceof Error ? cause.message : String(cause));
+      setLocalError(writingGuideErrorMessage(cause));
     }
   }
 
@@ -238,7 +240,7 @@ export function WritingGuidePanel({
         </div>
       ) : (
         <div className="writing-guide-review">
-          <dl>
+          {hasRevisedBrief ? <p>{t("composer.writingGuide.revisedBriefNotice")}</p> : <dl>
             {WRITING_GUIDE_ANSWER_KEYS.map((key, index) => (
               <div key={key}>
                 <dt>{writingGuideText(`composer.writingGuide.fields.${key}`, key)}</dt>
@@ -248,7 +250,7 @@ export function WritingGuidePanel({
                 </button>
               </div>
             ))}
-          </dl>
+          </dl>}
           <label className="writing-guide-text-field">
             <span>{t("composer.writingGuide.revisionLabel")}</span>
             <textarea

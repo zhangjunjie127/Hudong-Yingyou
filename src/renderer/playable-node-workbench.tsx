@@ -133,7 +133,7 @@ import { parsePlayableSourceLocation } from "../shared/playable-text-edit.js";
 import { readLanguage, t, translateText } from "./i18n.js";
 
 const ASSET_UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm";
-const BACKDROP_VIDEO_ACCEPT = ".mp4,.mov,.webm";
+const BACKDROP_MEDIA_ACCEPT = ".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm";
 const PICKER_CATEGORIES: readonly {
   id: "video" | "image" | "audio" | "custom";
   label: string;
@@ -1357,7 +1357,7 @@ export function PlayableNodeWorkbench({
       showToast({
         tone: "info",
         text: config
-          ? "Complete button added; replace the base or progress image as needed"
+          ? t("playableWorkbench.completeButtonAdded")
           : t("playableWorkbench.buttonAdded"),
       });
     } catch (cause) {
@@ -5123,11 +5123,11 @@ export function useMediaChooser(
     if (!files.length) return;
     const unsupportedBackdropFile =
       selectedTarget === "backdrop"
-        ? files.find((file) => !/\.(mp4|mov|webm)$/i.test(file.name))
+        ? files.find((file) => !/\.(png|jpe?g|webp|mp4|mov|webm)$/i.test(file.name))
         : undefined;
     if (unsupportedBackdropFile) {
       onError(
-        t("sceneWorkbench.notVideo", {
+        t("sceneWorkbench.notMedia", {
           name: unsupportedBackdropFile.name,
         }),
       );
@@ -5192,11 +5192,14 @@ export function useMediaChooser(
         excludeAcceptAllOption: true,
         types: [
           {
-            description: "Videos",
+            description: t("sceneWorkbench.backgroundFileTypes"),
             accept: {
               "video/mp4": [".mp4"],
               "video/quicktime": [".mov"],
               "video/webm": [".webm"],
+              "image/png": [".png"],
+              "image/jpeg": [".jpg", ".jpeg"],
+              "image/webp": [".webp"],
             },
           },
         ],
@@ -5302,7 +5305,7 @@ export function useMediaChooser(
       <input
         ref={backdropFileInput}
         type="file"
-        accept={BACKDROP_VIDEO_ACCEPT}
+        accept={BACKDROP_MEDIA_ACCEPT}
         data-media-target="backdrop"
         hidden
         onChange={(event) => {
@@ -5488,11 +5491,7 @@ export function MediaMenu({
             onClick={choose("backdrop")}
           >
             <Image size={13} />
-            <span>
-              {renderParenthetical(
-                translateText("Add video/image (background video)", language),
-              )}
-            </span>
+            <span>{t("playableWorkbench.addVideoImage")}</span>
           </button>
           <div className="playable-preview-media-heading">
             {translateText("Interaction mode", language)}

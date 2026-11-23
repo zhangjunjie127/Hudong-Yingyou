@@ -868,6 +868,7 @@ export function createApp(options: AppOptions = {}) {
         model,
         source.instruction,
         reasoning,
+        signal,
       );
       signal?.throwIfAborted();
       const savedSource = await savePlayableStorySourceNovel(
@@ -883,6 +884,7 @@ export function createApp(options: AppOptions = {}) {
         reasoning,
         source.instruction,
         novelDraft,
+        signal,
       );
       signal?.throwIfAborted();
       const storyBiblePath = await savePlayableStoryBible(
@@ -894,7 +896,9 @@ export function createApp(options: AppOptions = {}) {
           characters: adapted.materials.characters,
         },
       );
+      signal?.throwIfAborted();
       const latest = await readPlayableStoryTree(project.workspacePath);
+      signal?.throwIfAborted();
       if (latest.revision !== current.revision) {
         throw new PlayableStoryCreationFailure(
           `The story tree changed during generation. The generated story source was saved to ${savedSource.novelPath}; retry from a new project to avoid overwriting changes.`,
@@ -2014,6 +2018,7 @@ export function createApp(options: AppOptions = {}) {
             },
           },
           reasoningLevel: { type: "string", enum: AGENT_REASONING_LEVELS },
+          maxOutputTokens: { type: "integer", minimum: 1, maximum: 12_000 },
           model: {
             type: "object",
             additionalProperties: false,
@@ -2065,7 +2070,7 @@ export function createApp(options: AppOptions = {}) {
         const result = await generateDesignTable(runtime, model, table.table, request.body.instruction, reasoningLevel);
         return { ...result, model: selected, revision: table.revision };
       }
-      const text = await generateCreativeText(runtime, model, request.body.instruction, reasoningLevel, references);
+      const text = await generateCreativeText(runtime, model, request.body.instruction, reasoningLevel, references, request.body.maxOutputTokens);
       if (!text) return reply.code(502).send({ error: "The language model returned no text" });
       return { text, model: selected };
     } catch (cause) {

@@ -34,4 +34,14 @@ describe("canvas generation API", () => {
     expect(fetchMock.mock.calls[0]![1]).toHaveProperty("signal");
     expect(fetchMock.mock.calls[1]![1]).not.toHaveProperty("signal");
   });
+  it("passes the requested output budget for screenplay analysis", async () => {
+    vi.stubGlobal("window", {});
+    const fetchMock = vi.fn(async () => Response.json({ text: "{}" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const model = { provider: "google", id: "gemini" };
+    await generateCanvasText("project", "Analyze", model, undefined, undefined, undefined, 8_000);
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects/project/canvas/text/generate", expect.objectContaining({
+      body: JSON.stringify({ instruction: "Analyze", model, maxOutputTokens: 8_000 }),
+    }));
+  });
 });

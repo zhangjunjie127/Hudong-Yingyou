@@ -610,6 +610,16 @@ describe("text generation", () => {
       expect.objectContaining({ maxTokens: 2_000, maxRetries: 0 }),
     );
   });
+  it("uses the requested analysis output budget and reports truncated responses", async () => {
+    const { runtime, completeSimple } = fixture(assistant("Complete JSON"));
+    await expect(generateCreativeText(runtime, model, "Analyze", undefined, [], 8_000)).resolves.toBe("Complete JSON");
+    expect(completeSimple.mock.calls[0]![2]?.maxTokens).toBe(8_000);
+    await generateCreativeText(runtime, { ...model, maxTokens: 4_096 }, "Analyze", undefined, [], 8_000);
+    expect(completeSimple.mock.calls[1]![2]?.maxTokens).toBe(4_096);
+    const truncated = fixture({ ...assistant("{\"world\":"), stopReason: "length" });
+    await expect(generateCreativeText(truncated.runtime, model, "Analyze", undefined, [], 8_000))
+      .rejects.toThrow("output limit");
+  });
   it("removes leaked thinking from generated canvas text", async () => {
     const { runtime } = fixture(assistant("<thinking>private</thinking>A polished image prompt."));
     await expect(generateCreativeText(runtime, model, "Write a prompt")).resolves.toBe("A polished image prompt.");

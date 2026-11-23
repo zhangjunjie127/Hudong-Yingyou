@@ -601,6 +601,10 @@ export function parseScreenplayEvidence(text: string, chunk: ScreenplayOverviewC
       claim: entry.claim.trim(),
       quote: entry.quote,
       matched: Boolean(entry.quote.trim()) && chunk.sourceText.includes(entry.quote),
+      ...(["world", "characters", "conflicts", "plot", "turning", "clues", "other"].includes(String(entry.theme))
+        ? { theme: entry.theme as "world" | "characters" | "conflicts" | "plot" | "turning" | "clues" | "other" }
+        : {}),
+      ...(entry.kind === "source" || entry.kind === "inference" ? { kind: entry.kind } : {}),
     };
   });
 }
@@ -615,7 +619,7 @@ export function screenplayOverviewInstruction(source: string): string {
     "coreElementOccurrences is a separate visual-asset count for the whole-story shortlist. For this excerpt, count distinct actual appearance/use events: a character must physically appear, a location must actually be shown, and a prop must be visibly present or used. Do not count mere dialogue/name mentions or repeat-count the same continuous presence. Return exact nonnegative integer counts per name, including zero only by omitting the name. The editor sums these counts across the screenplay and keeps entities with at least three actual appearances. characterLooks lists only explicitly distinct outfits worn by a named character; do not list routine clothing descriptions or count the same outfit repeatedly. Each genuinely different outfit is an independent look even if it appears fewer than three times.",
     "Preserve any explicitly stated protagonist, supporting or extra classification in the character role field. Do not claim a role was explicitly stated when it was inferred. Preserve meaningful named location details and parent location when given.",
     "Include character goals in character descriptions. Do not infer missing endings or rules. Use only facts supported by the screenplay.",
-    "Also include evidence as an array of objects with claim and quote. Quote must be a short exact verbatim excerpt supporting the claim; use an empty string if none exists. Up to 30 items.",
+    "Also include evidence as an array of objects with theme, kind, claim and quote. Set theme to one of world, characters, conflicts, plot, turning, clues, or other. Set kind to source for an explicit fact or inference for a conclusion not directly stated. Quote must be a short exact verbatim excerpt supporting the claim; use an empty string when no exact excerpt exists. Up to 30 items. Distinguish inferences from explicit facts.",
     "Use the screenplay's language. Include only supported facts. If unknown use an empty string or array. Do not invent information.",
     "<screenplay>",
     source,

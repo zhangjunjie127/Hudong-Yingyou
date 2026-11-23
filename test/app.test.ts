@@ -2630,6 +2630,9 @@ describe("Asset Canvas projects", () => {
 
     expect((await app.inject({ method: "GET", url: `/projects/${project.id}/canvas/workspace` })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: `/projects/${project.id}/canvas/text/generate`, payload: { instruction: "Write" } })).statusCode).toBe(409);
+    expect((await app.inject({ method: "POST", url: `/projects/${project.id}/canvas/text/generate`, payload: { instruction: "Write", maxOutputTokens: 8_000 } })).statusCode).toBe(409);
+    expect((await app.inject({ method: "POST", url: `/projects/${project.id}/canvas/text/generate`, payload: { instruction: "Write", maxOutputTokens: 12_001 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: `/projects/${project.id}/canvas/text/generate`, payload: { instruction: "Write", maxOutputTokens: 0 } })).statusCode).toBe(400);
   });
 
   it("protects and removes Library assets used by a canvas", async () => {

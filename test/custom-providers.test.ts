@@ -132,6 +132,13 @@ describe("custom providers", () => {
     expect(complete.mock.lastCall?.[2]?.reasoning).toBe("high");
     expect((await app.inject({ method: "POST", url: textUrl, payload: { instruction: "Write rules", model, reasoningLevel: "off" } })).statusCode).toBe(200);
     expect(complete.mock.lastCall?.[2]).not.toHaveProperty("reasoning");
+    const analysis = await app.inject({ method: "POST", url: textUrl, payload: { instruction: "Analyze", model, maxOutputTokens: 8_000 } });
+    expect(analysis.statusCode, analysis.body).toBe(200);
+    expect(complete.mock.lastCall?.[2]?.maxTokens).toBe(4_000);
+    complete.mockResolvedValueOnce({ ...response, stopReason: "length" });
+    const truncated = await app.inject({ method: "POST", url: textUrl, payload: { instruction: "Analyze", model, maxOutputTokens: 8_000 } });
+    expect(truncated.statusCode).toBe(502);
+    expect(truncated.json().error).toContain("output limit");
   });
 
   it("fills missing GPT relay capabilities from the catalog and preserves reasoning levels through edits", async () => {

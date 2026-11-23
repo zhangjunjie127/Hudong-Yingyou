@@ -186,6 +186,16 @@ const confirmationChangeKeys = {
     "storyTree.confirmMenuStartRouteUpdated",
 } as const;
 
+const screenplayEvidenceThemes = [
+  { id: "world", label: "storyTree.overviewEvidenceWorld" },
+  { id: "characters", label: "storyTree.overviewEvidenceCharacters" },
+  { id: "conflicts", label: "storyTree.overviewEvidenceConflicts" },
+  { id: "plot", label: "storyTree.overviewEvidencePlot" },
+  { id: "turning", label: "storyTree.overviewEvidenceTurning" },
+  { id: "clues", label: "storyTree.overviewEvidenceClues" },
+  { id: "other", label: "storyTree.overviewEvidenceOther" },
+] as const;
+
 export function PlayableStoryTreePanel({
   projectId,
   visible,
@@ -590,7 +600,7 @@ export function PlayableStoryTreePanel({
           throw new Error(`${chunk.label}: ${t("storyTree.overviewTooLong")}`);
         }
         setNotice(t("storyTree.overviewProgress", { current: index + 1, total: chunks.length }));
-        const result = await generateCanvasText(projectId, instruction, model);
+        const result = await generateCanvasText(projectId, instruction, model, undefined, undefined, undefined, 8_000);
         const overview = parseScreenplayOverview(result.text, sourceFingerprint);
         const evidence = parseScreenplayEvidence(result.text, chunk);
         parts.push({ label: chunk.label, overview, evidence });
@@ -612,7 +622,15 @@ export function PlayableStoryTreePanel({
       setNotice(t("storyTree.overviewUpdated"));
     } catch (cause) {
       setNotice("");
-      setError(`${t("storyTree.overviewFailed")} ${errorText(cause)}`);
+      const detail = errorText(cause);
+      const message = detail === "The model reached the output limit. Try a shorter excerpt or another model."
+        ? t("storyTree.overviewOutputLimit")
+        : detail === "Invalid overview" || detail === "Invalid JSON object"
+          ? t("storyTree.overviewInvalidResponse")
+          : detail === "The language model returned no text"
+            ? t("storyTree.overviewEmptyResponse")
+            : detail;
+      setError(`${t("storyTree.overviewFailed")} ${message}`);
     } finally {
       setBusy(false);
       setScreenplayAnalysisBusy(false);
@@ -1806,6 +1824,18 @@ export function PlayableStoryTreePanel({
                   {tree.overview.world.trim() ? (
                     <p><strong>{t("storyTree.overviewWorld")}：</strong>{tree.overview.world}</p>
                   ) : null}
+                  {tree.overview.worldProfile?.timeAndPlace ? (
+                    <p><strong>{t("storyTree.overviewTimeAndPlace")}：</strong>{tree.overview.worldProfile.timeAndPlace}</p>
+                  ) : null}
+                  {tree.overview.worldProfile?.socialOrder ? (
+                    <p><strong>{t("storyTree.overviewSocialOrder")}：</strong>{tree.overview.worldProfile.socialOrder}</p>
+                  ) : null}
+                  {tree.overview.worldProfile?.rules.length ? (
+                    <div><strong>{t("storyTree.overviewWorldRules")}：</strong><ul>{tree.overview.worldProfile.rules.map((rule, index) => <li key={`${rule}-${index}`}>{rule}</li>)}</ul></div>
+                  ) : null}
+                  {tree.overview.worldProfile?.stakes.length ? (
+                    <div><strong>{t("storyTree.overviewStakes")}：</strong><ul>{tree.overview.worldProfile.stakes.map((stake, index) => <li key={`${stake}-${index}`}>{stake}</li>)}</ul></div>
+                  ) : null}
                   {(tree.overview.plotSummary || tree.overview.outline).trim() ? (
                     <p><strong>{t("storyTree.overviewPlot")}：</strong>{tree.overview.plotSummary || tree.overview.outline}</p>
                   ) : null}
@@ -1833,6 +1863,27 @@ export function PlayableStoryTreePanel({
                   {tree.overview.endings?.length ? (
                     <div><strong>{t("storyTree.overviewEndings")}：</strong><ul>{tree.overview.endings.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul></div>
                   ) : null}
+                  <section className="story-tree-screenplay-evidence" aria-label={t("storyTree.overviewEvidence")}>
+                    <h3>{t("storyTree.overviewEvidence")}</h3>
+                    <p>{t("storyTree.overviewEvidenceNotice")}</p>
+                    {!tree.overview.evidence?.length ? <p>{t("storyTree.overviewEvidenceEmpty")}</p> : null}
+                    {screenplayEvidenceThemes.map(({ id, label }) => {
+                      const entries = (tree.overview?.evidence ?? []).filter((item) => (item.theme ?? "other") === id);
+                      if (!entries.length) return null;
+                      return <div key={id}>
+                        <strong>{t(label)}</strong>
+                        <ul>{entries.map((item, index) => {
+                          const source = sections.find((section) => section.id === item.sectionId);
+                          const matched = Boolean(item.quote.trim()) && Boolean(source?.scriptText.includes(item.quote));
+                          return <li key={`${item.sectionId}-${index}`}>
+                            <div>{item.kind === "inference" ? <strong className="story-tree-evidence-kind">{t("storyTree.overviewEvidenceInference")}：</strong> : null}{item.claim}</div>
+                            <small>{item.label} · {t(matched ? "storyTree.overviewEvidenceQuote" : item.quote.trim() ? "storyTree.overviewEvidenceUnmatched" : "storyTree.overviewEvidenceMissing")}</small>
+                            {item.quote.trim() ? <blockquote>{item.quote}</blockquote> : null}
+                          </li>;
+                        })}</ul>
+                      </div>;
+                    })}
+                  </section>
                 </section>
               ) : null}
             </section>

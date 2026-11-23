@@ -2,10 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { buffer } from "node:stream/consumers";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import yauzl from "yauzl";
 import { AssetLibrary } from "../src/daemon/asset-library.js";
-import { ArtifactBuilder, validatePlayableExportDirectory } from "../src/daemon/artifact-builder.js";
+import { ArtifactBuilder, EditableProjectDownloads, validatePlayableExportDirectory } from "../src/daemon/artifact-builder.js";
 import { isPublishedNodeManifest } from "../src/shared/playable-publish.js";
 import {
   createNodeGraphFixture,
@@ -163,20 +164,56 @@ describe("Interactive Story export", () => {
     delete graph.assets.theme;
     for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
     graph.assets.background!.source = { kind: "library", assetId: asset.id };
+    graph.assets.poster = structuredClone(graph.assets.background!);
     await writePlayableFixtureWorkspace(workspace, graph);
     await mkdir(path.join(workspace, ".putenggame", "thumbnails"), { recursive: true });
     await writeFile(path.join(workspace, ".putenggame", "thumbnails", "private.webp"), "cache");
 
-    const files = await unzip(
-      await new ArtifactBuilder(library).buildInteractiveStoryProject(project(workspace)),
-    );
+    const snapshot = await new ArtifactBuilder(library).prepareInteractiveStoryProject(project(workspace));
+    const files = await (async () => {
+      try {
+        // Edits and Library removal after the handoff must not change the download.
+        await writeFile(path.join(workspace, "graph.json"), "{}");
+        await library.delete(asset.id);
+        const { stream, size } = snapshot.open();
+        const bytes = await buffer(stream);
+        expect(bytes.length).toBe(size);
+        return await unzip(bytes);
+      } finally {
+        await snapshot.dispose();
+      }
+    })();
     const exportedGraph = JSON.parse(files.get("graph.json")!.toString("utf8"));
     const exportedAssetPath = exportedGraph.assets.background.source.path;
 
     expect(exportedGraph.assets.background.source.kind).toBe("workspace");
+    expect(exportedGraph.assets.poster.source.path).toBe(exportedAssetPath);
+    expect([...files.keys()].filter((file) => file.startsWith("assets/library/"))).toHaveLength(1);
     expect(files.get(exportedAssetPath)?.toString()).toBe("library-image");
     expect(files.has(".putenggame/thumbnails/private.webp")).toBe(false);
     expect(files.get("EXPORT_README.md")?.toString()).toContain("assets/library/");
+  });
+
+  it("releases unclaimed download snapshots on expiry and shutdown, but leaves a claimed snapshot to the sender", async () => {
+    vi.useFakeTimers();
+    try {
+      const downloads = new EditableProjectDownloads((error) => { throw error; });
+      const snapshot = () => ({ dispose: vi.fn(async () => {}), open: vi.fn() });
+      const expired = snapshot(), claimed = snapshot(), pending = snapshot();
+      const id = downloads.offer("one", expired);
+      const other = downloads.offer("two", claimed);
+      expect(downloads.take("one", other)).toBeUndefined();
+      expect(downloads.take("two", other)).toBe(claimed);
+      await vi.runAllTimersAsync();
+      expect(expired.dispose).toHaveBeenCalledOnce();
+      expect(downloads.take("one", id)).toBeUndefined();
+      downloads.offer("one", pending);
+      await downloads.close();
+      expect(pending.dispose).toHaveBeenCalledOnce();
+      expect(claimed.dispose).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

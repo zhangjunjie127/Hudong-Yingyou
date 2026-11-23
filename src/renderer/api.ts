@@ -461,6 +461,12 @@ export async function retryToolJob(jobId: string): Promise<ToolJob> {
 export type InteractiveStoryExportFormat = "playable" | "editable" | "pico-web" | "pico-apk" | "android-apk" | "platform";
 export type AndroidStoryExportFormat = "apk" | "aab" | "update";
 
+export async function prepareEditableProjectDownload(projectId: string): Promise<string> {
+  const base = `/projects/${encodeURIComponent(projectId)}/interactive-story`;
+  const { downloadId } = await request<{ downloadId: string }>(`${base}/build?format=editable&delivery=download`, { method: "POST" });
+  return apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`);
+}
+
 export async function buildInteractiveStory(
   projectId: string,
   format: InteractiveStoryExportFormat = "playable",

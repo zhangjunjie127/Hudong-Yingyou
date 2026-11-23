@@ -127,6 +127,7 @@ import {
   addPlayableNode,
   ApiError,
   buildInteractiveStory,
+  prepareEditableProjectDownload,
   getNodeCodebase,
   getPlayableValidation,
   getWorkspaceFile,
@@ -2590,6 +2591,15 @@ export function PlayableEditorWorkspace({
     setBuilding(true);
     try {
       await save(codebase);
+      if (format === "editable") {
+        const link = document.createElement("a");
+        link.href = await prepareEditableProjectDownload(projectId);
+        link.download = `${project.name}-editable.zip`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        return;
+      }
       const artifact = await buildInteractiveStory(projectId, format, undefined, target, androidFormat);
       const url = URL.createObjectURL(artifact);
       const link = window.document.createElement("a");

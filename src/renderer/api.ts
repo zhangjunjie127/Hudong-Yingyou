@@ -1,3 +1,4 @@
+import type { DouyinMiniAppOptions, StoryDownloadFormat } from "../shared/story-download-formats.js";
 import { runtimeConnection } from "./runtime-connection.js";
 import { assertWorkspaceVersion, observeWorkspaceVersion, workspaceVersion, type WorkspaceRequestInit } from "./workspace-version.js";
 import {
@@ -458,12 +459,12 @@ export async function retryToolJob(jobId: string): Promise<ToolJob> {
   return request(`/tool-jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST" });
 }
 
-export type InteractiveStoryExportFormat = "playable" | "editable" | "pico-web" | "pico-apk" | "android-apk" | "platform";
+export type InteractiveStoryExportFormat = "playable" | StoryDownloadFormat | "pico-web" | "pico-apk" | "android-apk" | "platform";
 export type AndroidStoryExportFormat = "apk" | "aab" | "update";
 
-export async function prepareEditableProjectDownload(projectId: string): Promise<string> {
+export async function prepareStoryDownload(projectId: string, format: StoryDownloadFormat, options?: DouyinMiniAppOptions): Promise<string> {
   const base = `/projects/${encodeURIComponent(projectId)}/interactive-story`;
-  const { downloadId } = await request<{ downloadId: string }>(`${base}/build?format=editable&delivery=download`, { method: "POST" });
+  const { downloadId } = await request<{ downloadId: string }>(`${base}/build?format=${format}&delivery=download`, { method: "POST", ...(options ? { body: JSON.stringify(options) } : {}) });
   return apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`);
 }
 

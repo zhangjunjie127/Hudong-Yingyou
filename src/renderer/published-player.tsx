@@ -39,6 +39,17 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
     | { loading: false; error: string }
   >({ loading: true });
 
+  const loadAssets = useCallback(async (ids: readonly string[]): Promise<Record<string, Blob>> => {
+    const entries = await mapConcurrent(ids, 4, async (id) => {
+      const asset = manifest.assets[id];
+      if (!asset) throw new Error(t("publishedPlayer.definitionMismatch"));
+      const bytes = await fetchVerified(asset.path, asset.integrity, t("publishedPlayer.asset", { id }));
+      if (bytes.byteLength !== asset.size) throw new Error(t("publishedPlayer.invalidAssetSize", { id }));
+      return [id, new Blob([bytes], { type: asset.contentType })] as const;
+    });
+    return Object.fromEntries(entries);
+  }, [manifest]);
+
   useEffect(() => {
     let disposed = false;
     void Promise.all([
@@ -48,28 +59,19 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
         t("publishedPlayer.definition"),
       )
         .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)) as unknown),
-      mapConcurrent(Object.entries(manifest.assets), 4, async ([id, asset]) => {
-        const bytes = await fetchVerified(
-          asset.path,
-          asset.integrity,
-          t("publishedPlayer.asset", { id }),
-        );
-        if (bytes.byteLength !== asset.size)
-          throw new Error(t("publishedPlayer.invalidAssetSize", { id }));
-        return [id, new Blob([bytes], { type: asset.contentType })] as const;
-      }),
+      manifest.mediaLoading === "scene" ? {} : loadAssets(Object.keys(manifest.assets)),
     ]).then(([definition, assets]) => {
       if (disposed) return;
       if (!isPublishedNodeDefinition(definition, manifest)) {
         throw new Error(t("publishedPlayer.definitionMismatch"));
       }
       document.title = definition.graph.title;
-      setState({ loading: false, definition, assets: Object.fromEntries(assets) });
+      setState({ loading: false, definition, assets });
     }).catch((cause) => {
       if (!disposed) setState({ loading: false, error: errorMessage(cause) });
     });
     return () => { disposed = true; };
-  }, [manifest]);
+  }, [manifest, loadAssets]);
 
   const saveKey = `ohmygame:playable:${manifest.scope}`;
   const [session, setSession] = useState(0);
@@ -84,6 +86,7 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
     key={session}
     definition={state.definition}
     assets={state.assets}
+    onLoadAssets={manifest.mediaLoading === "scene" ? loadAssets : undefined}
     saveKey={saveKey}
     showPauseMenu
     showPlaybackControls

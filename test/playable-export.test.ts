@@ -6,7 +6,7 @@ import { buffer } from "node:stream/consumers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yauzl from "yauzl";
 import { AssetLibrary } from "../src/daemon/asset-library.js";
-import { ArtifactBuilder, EditableProjectDownloads, validatePlayableExportDirectory } from "../src/daemon/artifact-builder.js";
+import { ArtifactBuilder, StoryDownloads, validatePlayableExportDirectory } from "../src/daemon/artifact-builder.js";
 import { isPublishedNodeManifest } from "../src/shared/playable-publish.js";
 import {
   createNodeGraphFixture,
@@ -169,7 +169,7 @@ describe("Interactive Story export", () => {
     await mkdir(path.join(workspace, ".putenggame", "thumbnails"), { recursive: true });
     await writeFile(path.join(workspace, ".putenggame", "thumbnails", "private.webp"), "cache");
 
-    const snapshot = await new ArtifactBuilder(library).prepareInteractiveStoryProject(project(workspace));
+    const snapshot = await new ArtifactBuilder(library).prepareStoryDownload(project(workspace), "editable");
     const files = await (async () => {
       try {
         // Edits and Library removal after the handoff must not change the download.
@@ -194,11 +194,107 @@ describe("Interactive Story export", () => {
     expect(files.get("EXPORT_README.md")?.toString()).toContain("assets/library/");
   });
 
+  it("exports project videos, UI artwork or all media without unrelated Library files or editor caches", async () => {
+    const workspace = await temporary("story-assets-");
+    const library = new AssetLibrary(await temporary("story-library-"));
+    await library.load();
+    const icon = await library.add("Start.png", Buffer.from("tagged"), { category: "ui" });
+    const movie = await library.add("Opening.mp4", Buffer.from("library video"));
+    await library.add("unrelated.mp4", Buffer.from("private"));
+    const graph = createNodeGraphFixture();
+    graph.assets.theme!.source = { kind: "workspace", path: "assets/theme.mp3" };
+    graph.assets.button = { type: "image", source: { kind: "workspace", path: "assets/start.png" } };
+    graph.assets.icon = { type: "image", source: { kind: "library", assetId: icon.id } };
+    graph.assets.movie = { type: "video", source: { kind: "library", assetId: movie.id } };
+    graph.assets.alias = structuredClone(graph.assets.movie);
+    await writePlayableFixtureWorkspace(workspace, graph);
+    await mkdir(path.join(workspace, ".putenggame"), { recursive: true });
+    await writeFile(path.join(workspace, ".putenggame", "cache.mp4"), "private");
+    await writeFile(path.join(workspace, "assets", "opening.mp4"), "workspace video");
+    await writeFile(path.join(workspace, "assets", "start.png"), "button texture");
+    await writeFile(path.join(workspace, "assets", "theme.mp3"), "music");
+    await writeFile(path.join(workspace, "nodes/menu/index.html"), '<!-- <button data-putenggame-button-asset="background"> --><button title=" data-putenggame-button-asset=background" data-putenggame-button-pressed-asset="button">Play</button>');
+    const build = new ArtifactBuilder(library);
+    for (const [format, expected] of [
+      ["video-assets", ["workspace video", "library video"]],
+      ["ui-assets", ["button texture", "tagged"]],
+      ["all-assets", ["workspace video", "library video", "button texture", "tagged", "fixture", "music"]],
+    ] as const) {
+      const archive = await build.prepareStoryDownload(project(workspace), format);
+      try {
+        const { stream, size } = archive.open();
+        const bytes = await buffer(stream);
+        expect(bytes.length).toBe(size);
+        const files = await unzip(bytes);
+        const manifest = JSON.parse(files.get("resources.json")!.toString()) as { resources: { file: string; assetIds: string[] }[] };
+        expect([...files.keys()].sort()).toEqual(["resources.json", ...manifest.resources.map((r) => r.file)].sort());
+        expect(manifest.resources.filter((r) => !r.file.startsWith("ui/layouts/")).map((r) => files.get(r.file)!.toString()).sort()).toEqual([...expected].sort());
+        expect(files.has("ui/layouts/nodes/menu/index.html")).toBe(format !== "video-assets");
+        expect(files.has("ui/layouts/nodes/menu/style.css")).toBe(format !== "video-assets");
+        expect([...files.keys()].some((p) => p.endsWith(".js") || p.endsWith("graph.json"))).toBe(false);
+        expect(new Set([...files.keys()].map((name) => name.toLowerCase())).size).toBe(files.size);
+        if (format !== "ui-assets") expect(manifest.resources.find((r) => r.assetIds.includes("movie"))?.assetIds).toContain("alias");
+      } finally { await archive.dispose(); }
+    }
+  });
+
+  it("builds an importable Douyin mini program alongside the actual player, without copying media into the code package", async () => {
+    const workspace = await temporary("story-miniapp-");
+    const library = new AssetLibrary(await temporary("story-library-"));
+    await library.load();
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
+    await writePlayableFixtureWorkspace(workspace, graph);
+    const archive = await new ArtifactBuilder(library, await playerFixture()).prepareStoryDownload(project(workspace), "douyin-mini-app", {
+      appId: "tt12345678", playerUrl: "https://story.example.org/film/",
+    });
+    try {
+      const files = await unzip(await buffer(archive.open().stream));
+      const json = (p: string) => JSON.parse(files.get(p)!.toString());
+      expect(json("miniapp/project.config.json")).toMatchObject({ appid: "tt12345678", compileType: "miniprogram" });
+      const entry = "miniapp/" + json("miniapp/app.json").pages[0];
+      expect(files.get(entry + ".ttml")?.toString()).toContain('<web-view');
+      expect(files.get(entry + ".js")?.toString()).toContain('require("../../config.js")');
+      expect(files.get("miniapp/config.js")?.toString()).toContain("https://story.example.org/film/");
+      expect([...files.keys()].filter((p) => p.startsWith("miniapp/")).some((p) => /\.(mp4|webp|html)$/.test(p))).toBe(false);
+      expect(files.has("web/index.html")).toBe(true);
+      expect(json("web/playable.json").graph.edges).toEqual(graph.edges);
+      const manifest = json("web/manifest.json");
+      expect(manifest.mediaLoading).toBe("scene");
+      expect(files.get("web/" + manifest.assets.background.path.slice(2))?.toString()).toBe("fixture");
+    } finally { await archive.dispose(); }
+  });
+
+  it("requires explicit consent for unfinished Douyin exits, labels the preview and still rejects missing files", async () => {
+    const workspace = await temporary("story-miniapp-preview-");
+    const library = new AssetLibrary(await temporary("story-library-"));
+    await library.load();
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
+    graph.edges.shift();
+    await writePlayableFixtureWorkspace(workspace, graph);
+    const builder = new ArtifactBuilder(library, await playerFixture());
+    const prepare = (previewUnconnected?: true) =>
+      builder.prepareStoryDownload(project(workspace), "douyin-mini-app", { previewUnconnected });
+    await expect(prepare()).rejects.toMatchObject({ code: "export_unconnected_exits" });
+    const preview = await prepare(true);
+    try {
+      expect(preview.preview).toBe(true);
+      const files = await unzip(await buffer(preview.open().stream));
+      expect(files.get("README.md")?.toString()).toContain("仅供预览");
+      expect(JSON.parse(files.get("web/playable.json")!.toString()).graph.edges).toEqual(graph.edges);
+    } finally { await preview.dispose(); }
+    await rm(path.join(workspace, graph.nodes[0]!.source.html));
+    await expect(prepare(true)).rejects.toThrow(/not found|missing|exist/i);
+  });
+
   it("releases unclaimed download snapshots on expiry and shutdown, but leaves a claimed snapshot to the sender", async () => {
     vi.useFakeTimers();
     try {
-      const downloads = new EditableProjectDownloads((error) => { throw error; });
-      const snapshot = () => ({ dispose: vi.fn(async () => {}), open: vi.fn() });
+      const downloads = new StoryDownloads((error) => { throw error; });
+      const snapshot = () => ({ format: "editable" as const, dispose: vi.fn(async () => {}), open: vi.fn() });
       const expired = snapshot(), claimed = snapshot(), pending = snapshot();
       const id = downloads.offer("one", expired);
       const other = downloads.offer("two", claimed);

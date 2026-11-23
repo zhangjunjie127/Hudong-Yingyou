@@ -2272,6 +2272,13 @@ describe("Playable Nodes projects", () => {
     expect(exported.headers["content-type"]).toContain("application/zip");
     expect(exported.headers["content-disposition"]).toContain("editable.zip");
     const prepareUrl = `/projects/${project.id}/interactive-story/build?format=editable&delivery=download`;
+    const exportUrl = `/projects/${project.id}/interactive-story/build`;
+    const emptyVideos = await app.inject({ method: "POST", url: exportUrl + "?format=video-assets&delivery=download" });
+    expect(emptyVideos.statusCode).toBe(409);
+    expect(emptyVideos.json().code).toBe("export_no_resources");
+    const invalidMini = await app.inject({ method: "POST", url: exportUrl + "?format=douyin-mini-app&delivery=download", payload: { playerUrl: "http://example.com" } });
+    expect(invalidMini.statusCode).toBe(400);
+    expect(invalidMini.json().code).toBe("invalid_mini_app_settings");
     const stale = await app.inject({ method: "POST", url: prepareUrl, headers: { "x-workspace-version": "stale" } });
     expect(stale.statusCode).toBe(409);
     const prepared = await app.inject({ method: "POST", url: prepareUrl });

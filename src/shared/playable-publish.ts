@@ -18,6 +18,8 @@ export const PLAYTEST_SCOPE_PREFIX = "playtest:";
 export interface PublishedNodeManifest {
   version: 1;
   runtime: "playable-nodes";
+  /** Hosted mobile builds verify the media for each scene when it is entered. */
+  mediaLoading?: "scene";
   scope: string;
   graphSignature: string;
   definition: PublishedNodeFile;
@@ -42,6 +44,7 @@ export const PUBLISHED_PLAYABLE_MANIFEST_SCHEMA = {
   properties: {
     version: { const: 1 },
     runtime: { const: "playable-nodes" },
+    mediaLoading: { const: "scene" },
     scope: { type: "string", minLength: 1 },
     graphSignature: { type: "string", pattern: "^[a-f0-9]{64}$" },
     definition: {

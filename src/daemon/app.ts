@@ -56,7 +56,8 @@ import type { CanvasTableDetail, CanvasTableGenerationRequest } from "../shared/
 import { registerCanvasRoutes } from "./canvas-routes.js";
 import { CanvasError, canvasLibraryAssetUsage } from "./canvas-workspace.js";
 import { gameDesignReference } from "./game-design-context.js";
-import { ArtifactBuilder, ArtifactBuildError, EditableProjectDownloads, type EditableProjectArchive } from "./artifact-builder.js";
+import { STORY_DOWNLOAD_FORMATS, isStoryDownloadFormat, validDouyinPlayerUrl, validDouyinAppId, type StoryDownloadFormat, type DouyinMiniAppOptions } from "../shared/story-download-formats.js";
+import { ArtifactBuilder, ArtifactBuildError, StoryDownloads, type StoryDownloadArchive } from "./artifact-builder.js";
 import { PlayableDraftServer } from "./playable-draft-server.js";
 import { promptContextBlock } from "./prompt-context.js";
 import { PreviewManager, PreviewCancelledError } from "./preview.js";
@@ -601,8 +602,8 @@ export function createApp(options: AppOptions = {}) {
   const agentPlaytests = new Map<string, OwnedPlaytestDriver>();
   const playerDirectory = options.interactiveStoryPlayerDirectory ?? path.join(repositoryRoot, "dist", "player");
   const artifacts = new ArtifactBuilder(library, playerDirectory, dataDirectory);
-  const cleanupError = (err: unknown) => app.log.warn({ err }, "Could not remove editable project export");
-  const editableDownloads = new EditableProjectDownloads(cleanupError);
+  const cleanupError = (err: unknown) => app.log.warn({ err }, "Could not remove story export");
+  const storyDownloads = new StoryDownloads(cleanupError);
   const playableDrafts = new PlayableDraftServer((project) => artifacts.preparePlayableDraft(project));
   const previews = new PreviewManager(events);
   const checkpoints = new CheckpointStore();
@@ -3966,7 +3967,7 @@ export function createApp(options: AppOptions = {}) {
     },
   );
 
-  function sendEditableArchive(reply: FastifyReply, archive: EditableProjectArchive, projectName: string) {
+  function sendStoryArchive(reply: FastifyReply, archive: StoryDownloadArchive, projectName: string) {
     try {
       const { stream, size } = archive.open();
       const abort = () => stream.destroy();
@@ -3976,9 +3977,10 @@ export function createApp(options: AppOptions = {}) {
         void archive.dispose().catch(cleanupError);
       });
       if (reply.raw.destroyed) stream.destroy();
-      const filename = encodeURIComponent(projectName + "-editable.zip").replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
+      const suffix = archive.format + (archive.preview ? "-preview" : "");
+      const filename = encodeURIComponent(projectName + "-" + suffix + ".zip").replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
       return reply.type("application/zip")
-        .header("content-disposition", `attachment; filename="project-editable.zip"; filename*=UTF-8''${filename}`)
+        .header("content-disposition", `attachment; filename="project-${suffix}.zip"; filename*=UTF-8''${filename}`)
         .header("content-length", size)
         .header("cache-control", "private, no-store")
         .header("x-accel-buffering", "no")
@@ -3993,17 +3995,17 @@ export function createApp(options: AppOptions = {}) {
     exposeHeadRoute: false,
   }, async (request, reply) => {
     const project = projects.get(request.params.projectId);
-    const archive = project && editableDownloads.take(project.id, request.params.downloadId);
+    const archive = project && storyDownloads.take(project.id, request.params.downloadId);
     if (!project || !archive) return reply.header("cache-control", "no-store").code(404).send({ error: "Download expired. Export the project again." });
     // The stream only reads the private snapshot; a slow download must not hold up a workspace restore.
     projectWrites.release(request);
-    return sendEditableArchive(reply, archive, project.name);
+    return sendStoryArchive(reply, archive, project.name);
   });
 
   app.post<{
     Params: { projectId: string };
     Querystring: {
-      format?: "playable" | "editable" | "pico-web" | "pico-apk" | "android-apk" | "platform";
+      format?: "playable" | StoryDownloadFormat | "pico-web" | "pico-apk" | "android-apk" | "platform";
       delivery?: "download";
       target?: PlayableExportTargetId;
       androidFormat?: "apk" | "aab" | "update";
@@ -4014,7 +4016,7 @@ export function createApp(options: AppOptions = {}) {
         type: "object",
         additionalProperties: false,
         properties: {
-          format: { enum: ["playable", "editable", "pico-web", "pico-apk", "android-apk", "platform"] },
+          format: { enum: ["playable", ...STORY_DOWNLOAD_FORMATS, "pico-web", "pico-apk", "android-apk", "platform"] },
           delivery: { const: "download" },
           target: { enum: PLAYABLE_EXPORT_TARGETS.map((target) => target.id) },
           androidFormat: { enum: ["apk", "aab", "update"] },
@@ -4066,15 +4068,27 @@ export function createApp(options: AppOptions = {}) {
           error: "Platform adaptation and build are not implemented for this target yet.",
         });
       }
-      if (format === "editable") {
-        const archive = await artifacts.prepareInteractiveStoryProject(project);
+      if (isStoryDownloadFormat(format)) {
+        let options: DouyinMiniAppOptions = {};
+        if (request.body != null) {
+          const body = request.body;
+          if (format !== "douyin-mini-app" || typeof body !== "object" || Array.isArray(body) ||
+              Object.keys(body).some((key) => key !== "appId" && key !== "playerUrl" && key !== "previewUnconnected") ||
+              ("previewUnconnected" in body && body.previewUnconnected !== true) ||
+              ("appId" in body && (typeof body.appId !== "string" || !validDouyinAppId(body.appId))) ||
+              ("playerUrl" in body && (typeof body.playerUrl !== "string" || !validDouyinPlayerUrl(body.playerUrl)))) {
+            return reply.code(400).send({ error: "Invalid mini program AppID or HTTPS player URL.", code: "invalid_mini_app_settings" });
+          }
+          options = body as DouyinMiniAppOptions;
+        }
+        const archive = await artifacts.prepareStoryDownload(project, format, options);
         if (request.query.delivery === "download") {
-          return reply.header("cache-control", "no-store").send({ downloadId: editableDownloads.offer(project.id, archive) });
+          return reply.header("cache-control", "no-store").send({ downloadId: storyDownloads.offer(project.id, archive) });
         }
         projectWrites.release(request);
-        return sendEditableArchive(reply, archive, project.name);
+        return sendStoryArchive(reply, archive, project.name);
       }
-      if (request.query.delivery) return reply.code(400).send({ error: "Native downloads require an editable project export." });
+      if (request.query.delivery) return reply.code(400).send({ error: "This format does not support a prepared download." });
       const artifact = format === "pico-apk"
           ? await artifacts.buildInteractiveStoryPicoApk(project)
         : format === "android-apk"
@@ -4114,7 +4128,7 @@ export function createApp(options: AppOptions = {}) {
         .send(artifact);
     } catch (cause) {
       const statusCode = cause instanceof ArtifactBuildError ? cause.statusCode : 500;
-      return reply.code(statusCode).send({ error: cause instanceof Error ? cause.message : String(cause) });
+      return reply.code(statusCode).send({ error: cause instanceof Error ? cause.message : String(cause), ...(cause instanceof ArtifactBuildError && cause.code ? { code: cause.code } : {}) });
     }
   });
 
@@ -4178,7 +4192,7 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.addHook("onClose", async () => {
-    await editableDownloads.close();
+    await storyDownloads.close();
     await projectNaming.close();
     await pluginCapabilities.host.close();
     await canvasStore.close();

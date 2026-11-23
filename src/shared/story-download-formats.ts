@@ -1,0 +1,44 @@
+export const RESOURCE_EXPORT_FORMATS = [
+  "video-assets",
+  "ui-assets",
+  "all-assets",
+] as const;
+export type ResourceExportFormat = (typeof RESOURCE_EXPORT_FORMATS)[number];
+
+export const STORY_DOWNLOAD_FORMATS = [
+  "editable",
+  ...RESOURCE_EXPORT_FORMATS,
+  "douyin-mini-app",
+] as const;
+export type StoryDownloadFormat = (typeof STORY_DOWNLOAD_FORMATS)[number];
+
+export function isStoryDownloadFormat(
+  value: string,
+): value is StoryDownloadFormat {
+  return STORY_DOWNLOAD_FORMATS.some((format) => format === value);
+}
+
+export interface DouyinMiniAppOptions {
+  playerUrl?: string;
+  appId?: string;
+  previewUnconnected?: true;
+}
+
+export function validDouyinPlayerUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      value.length <= 2048 &&
+      url.protocol === "https:" &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function validDouyinAppId(value: string): boolean {
+  return /^tt[A-Za-z0-9]{2,64}$/.test(value);
+}

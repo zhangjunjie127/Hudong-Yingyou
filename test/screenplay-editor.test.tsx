@@ -39,7 +39,8 @@ it("shows a bilingual proofread translation separately until the author adopts i
   });
   const tree = parseScreenplayText(source.split("\n"), "story.txt").tree;
   tree.source = { fileName: "story.txt", fingerprint: "source", screenplayText: source };
-  const commit = vi.fn(async () => undefined);
+  tree.chapters[0]!.episodes[0]!.sections[0]!.canvasNodeId = "saved-canvas";
+  const commit = vi.fn(async (_tree: PlayableStoryTree, _revision: string) => "revision-2");
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -85,6 +86,13 @@ it("shows a bilingual proofread translation separately until the author adopts i
     expect(host.querySelector<HTMLTextAreaElement>(".screenplay-full-editor > .screenplay-editor-text-layer textarea")?.value)
       .toBe(translatedText);
     expect(commit).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem("screenplay-editor-draft:translate")!)).toMatchObject({ translation: true });
+    for (const action of ["storyTree.screenplayPreview", "storyTree.screenplayApply"] as const) {
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === t(action))?.click());
+    }
+    expect(commit.mock.calls[0]?.[0].chapters[0]!.episodes[0]!.sections).toMatchObject([
+      { title: "Cabin", canvasNodeId: "saved-canvas", id: "ep-01-scene-01" },
+    ]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

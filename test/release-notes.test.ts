@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
-  mkdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -256,110 +255,12 @@ describe("release notes CLI", () => {
   );
 });
 
-describe("desktop release publication", () => {
-  const workflow = parse(
-    readFileSync(".github/workflows/release-desktop.yml", "utf8"),
-  );
-
-  it("requires changelog validation before packaging", () => {
-    const jobs = workflow.jobs;
-    expect(jobs.windows.needs).toBe("release-notes");
-    expect(jobs.macos.needs).toBe("release-notes");
+describe("browser release checks", () => {
+  it("validates release notes before building the browser application", () => {
+    const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
+    const steps = workflow.jobs.check.steps.map((step: { run?: string }) => step.run);
+    const gate = steps.indexOf("bun run changelog:check");
+    expect(gate).toBeGreaterThanOrEqual(0);
+    expect(steps.indexOf("bun run build:renderer")).toBeGreaterThan(gate);
   });
-
-  it.each([`v${version}`, "v0.0.0-beta.4.8"])(
-    "prepares notes locally for tag %s",
-    (tag) => {
-      const directory = fixture();
-      const temporary = path.join(directory, "temp");
-      mkdirSync(temporary);
-      mkdirSync(path.join(directory, "scripts"));
-      writeFileSync(
-        path.join(directory, "scripts", "release-notes.mjs"),
-        readFileSync(script),
-      );
-      mkdirSync(path.join(directory, "src", "shared"), { recursive: true });
-      writeFileSync(
-        path.join(directory, "src", "shared", "changelog.ts"),
-        readFileSync("src/shared/changelog.ts"),
-      );
-      const prepare = workflow.jobs.release.steps.find(
-        (step: any) => step.name === "Prepare release notes",
-      );
-      const result = spawnSync("bash", ["-e", "-c", prepare.run], {
-        cwd: directory,
-        encoding: "utf8",
-        env: { ...process.env, RELEASE_TAG: tag, RUNNER_TEMP: temporary },
-      });
-      const notes = readFileSync(
-        path.join(temporary, "release-notes.md"),
-        "utf8",
-      );
-      if (tag === `v${version}`) {
-        expect(result.status, result.stderr).toBe(0);
-        expect(notes).toBe(`${body}\n`);
-      } else {
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain("does not match package.json");
-        expect(notes).toBe("");
-      }
-    },
-  );
-
-  it.each([false, true])(
-    "publishes changelog text when the release already exists: %s",
-    (exists) => {
-      const directory = fixture();
-      const notesFile = path.join(directory, "release notes.md");
-      writeFileSync(notesFile, `${body}\n`);
-      mkdirSync(path.join(directory, "bin"));
-      mkdirSync(path.join(directory, "release-assets"));
-      for (const extension of ["exe", "dmg", "zip"]) {
-        writeFileSync(
-          path.join(directory, "release-assets", `puteng game.${extension}`),
-          "fixture",
-        );
-      }
-      const logFile = path.join(directory, "gh.jsonl");
-      writeFileSync(
-        path.join(directory, "bin", "gh"),
-        `#!/usr/bin/env node
-const fs = require("node:fs");
-const args = process.argv.slice(2);
-const notesIndex = args.indexOf("--notes-file");
-fs.appendFileSync(process.env.GH_TEST_LOG, JSON.stringify({ args, notes: notesIndex < 0 ? null : fs.readFileSync(args[notesIndex + 1], "utf8") }) + "\\n");
-if (args[1] === "view") process.exit(process.env.GH_TEST_EXISTS === "true" ? 0 : 1);
-`,
-        { mode: 0o755 },
-      );
-      const publish = workflow.jobs.release.steps.find(
-        (step: any) => step.name === "Publish GitHub prerelease",
-      );
-      const result = spawnSync("bash", ["-e", "-c", publish.run], {
-        cwd: directory,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${path.join(directory, "bin")}${path.delimiter}${process.env.PATH}`,
-          GITHUB_REF_NAME: `v${version}`,
-          RELEASE_NOTES_FILE: notesFile,
-          GH_TEST_LOG: logFile,
-          GH_TEST_EXISTS: String(exists),
-        },
-      });
-      expect(result.status, result.stderr).toBe(0);
-      const calls = readFileSync(logFile, "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line));
-      expect(calls.map((call) => call.args[1])).toEqual(
-        exists ? ["view", "upload", "edit"] : ["view", "create"],
-      );
-      const publication = calls.at(-1);
-      expect(publication.notes).toBe(`${body}\n`);
-      expect(publication.args).toContain(`v${version}`);
-      expect(publication.args).not.toContain("--generate-notes");
-      if (!exists) expect(publication.args).toContain("--verify-tag");
-    },
-  );
 });

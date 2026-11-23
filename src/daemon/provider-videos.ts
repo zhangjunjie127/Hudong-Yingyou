@@ -156,7 +156,7 @@ export class ProviderVideos implements VideoGenerator {
     const referencePayload = mode === "frame" && referenceItems.length
       ? { frame_images: referenceItems.slice(0, 2).map((reference, index) => ({ ...reference, frame_type: index === 0 ? "first_frame" : "last_frame" })) }
       : referenceItems.length ? { input_references: referenceItems } : {};
-    const created = await json(await this.request(`${source.baseUrl}/videos`, {
+    const submit = (relayRatio = false) => this.request(`${source.baseUrl}/videos`, {
       method: "POST",
       headers: openRouterHeaders(source, true),
       body: JSON.stringify({
@@ -165,13 +165,23 @@ export class ProviderVideos implements VideoGenerator {
         duration,
         resolution,
         aspect_ratio: aspectRatio,
-        // Relays built on new-api read `ratio` instead of `aspect_ratio` and
-        // reject the request when it is missing.
-        ratio: aspectRatio,
+        ...(relayRatio ? { ratio: aspectRatio } : {}),
         ...referencePayload,
       }),
       signal,
-    }), "OpenRouter video generation request failed");
+    });
+    let response = await submit();
+    // Some custom relays explicitly reject the standard shape before creating a job.
+    // Never resubmit a paid generation on a timeout, server error, or ambiguous reply.
+    if (model.provider !== "openrouter" && (response.status === 400 || response.status === 422)) {
+      const rejection = await response.clone().json().catch(() => null);
+      const detail = errorMessage(rejection?.error) ?? string(rejection?.message);
+      if (!rejection?.id && !rejection?.task_id && detail &&
+          /\bratio\b(?:["']?\s+)(?:must be a non-empty string|is required|is missing)\b/iu.test(detail)) {
+        response = await submit(true);
+      }
+    }
+    const created = await json(response, "OpenRouter video generation request failed");
     const requestId = string(created.id);
     const pollingUrl = httpUrl(created.polling_url) ?? (requestId ? `${source.baseUrl}/videos/${encodeURIComponent(requestId)}` : undefined);
     if (!requestId || !pollingUrl) throw new VideoGenerationError("OpenRouter returned no video job ID");

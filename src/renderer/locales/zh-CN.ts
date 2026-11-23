@@ -3224,6 +3224,7 @@ const zhCN: typeof en = {
     screenplaySourceNotice: "编辑的是导入或保存的完整剧本原文。",
     screenplayResize: "调整剧本编辑区高度",
     screenplayFullDraftStale: "项目在编辑期间发生变化，这份本地草稿暂不能预览或保存。",
+    screenplayTranslationStructure: "译稿需要保留原场景编号、顺序及互动行，才能对应已有画布节点。请核对草稿后重新预览。",
     screenplayDiscardDraft: "放弃本地草稿",
     screenplayPreview: "预览剧本变更",
     screenplayPreviewNotice: "预览只修改剧情树，不会自动更新画布节点。确认后再手动同步。",

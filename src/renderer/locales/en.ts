@@ -3289,6 +3289,7 @@ const en = {
     screenplayTranslationTooLarge: "The screenplay or translation exceeds the model limit. Translate fewer scenes at a time.",
     screenplayTranslationInvalid: "The model did not return a complete valid translation. Try again or choose another model.",
     screenplayTranslationTimeout: "Translation took too long. Shorten the screenplay and try again.",
+    screenplayTranslationStructure: "Keep the original scene numbers, order and interactive lines in the translation so existing canvas links stay attached. Check the draft and preview again.",
     screenplayDraftStorageUnavailable: "The browser could not save this local draft. Copy your unsaved text before continuing.",
     screenplayReconstructed: "This screenplay text was reconstructed from the story tree. Edit it and preview the changes before saving.",
     screenplaySourceNotice: "Editing the complete screenplay source that was imported or saved.",

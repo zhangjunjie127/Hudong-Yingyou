@@ -6,6 +6,39 @@ import {
 } from "../src/shared/playable-story-tree.js";
 
 describe("screenplay edit preview", () => {
+  it("translates numbered scenes in place, including canvas, interactive beats and manually edited routes", () => {
+    const source = "第1篇章，故乡\n第1集：故人\n1-1 车站\n选项1：离开\n1-2 出口\n到家。";
+    const tree = parseScreenplayText(source.split("\n"), "story.txt").tree;
+    tree.source!.screenplayText = source;
+    const [first] = playableStoryTreeSections(tree);
+    first!.canvasNodeId = "bound";
+    first!.beats[0]!.id = first!.sourceSnapshot.beats[0]!.id = "saved-choice";
+    tree.links[0]!.label = "自定义";
+    const translated = "Chapter 1: Home\nEpisode 1: Reunion\n1-1 Station\nOption 1: Leave\n1-2 Exit\nHome at last.";
+    const result = previewScreenplayEdit(tree, translated, "translation");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.diff).toMatchObject({ added: [], removed: [], changedLinks: [] });
+    expect(result.tree.links).toEqual(tree.links);
+    expect(playableStoryTreeSections(result.tree)[0]).toMatchObject({ id: first!.id, canvasNodeId: "bound", title: "Station",
+      beats: [{ id: "saved-choice", kind: "choice", text: "Option 1: Leave" }] });
+    expect(result.tree.chapters[0]!.episodes[0]!.title).toBe("Reunion");
+    expect(tree.chapters[0]!.episodes[0]!.title).toBe("故人");
+    expect(previewScreenplayEdit(tree, translated)).toMatchObject({ ok: true, diff: { removed: expect.arrayContaining([first!.id]) } });
+    for (const bad of [translated.replace("1-1", "1-9"), translated.replace("\n1-2 Exit\nHome at last.", "")]) {
+      expect(previewScreenplayEdit(tree, bad, "translation")).toEqual({ ok: false, error: "translation-structure" });
+    }
+  });
+
+  it("can restore the number of a single English slug without guessing across multiple slugs", () => {
+    const tree = parseScreenplayText(["第1集", "1-1 木屋", "她推开门。"], "story.txt").tree;
+    const result = previewScreenplayEdit(tree, "Episode 1\nINT. CABIN - DAY\nShe opens the door.", "translation");
+    expect(result.ok && result.tree.source?.screenplayText).toContain("1-1 INT. CABIN - DAY");
+    expect(result.ok && result.diff.removed).toEqual([]);
+    expect(previewScreenplayEdit(tree, "INT. CABIN - DAY\nHello.\nEXT. FIELD - NIGHT\nGoodbye.", "translation"))
+      .toEqual({ ok: false, error: "translation-structure" });
+  });
+
   it("preserves source text, node identity, and manual scene edits without mutating the tree", () => {
     const tree = parseScreenplayText(
       ["标题", "第1集", "1-1 木屋", "原剧情"],

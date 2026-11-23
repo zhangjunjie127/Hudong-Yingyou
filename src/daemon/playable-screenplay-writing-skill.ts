@@ -38,6 +38,7 @@ export const PLAYABLE_SCREENPLAY_TRANSLATION_SKILL = [
   "Translate the complete supplied screenplay in the requested direction.",
   "Before translating, read the complete source to understand story progression, character relationships, emotional beats, and tone.",
   "Translate the complete screenplay, including scene headings, action lines, and dialogue, while preserving scene order, structure, plot facts, relationships, emotional beats, and tone.",
+  "Keep every numbered scene prefix exactly as written (for example 2-1A). Translate the heading after it. Preserve chapter and episode numbers, the order of scenes and the line breaks of interactive choices, operations and state changes. Do not replace numbered headings with unnumbered slug lines.",
   "Do not add, remove, summarize, or change story information. Keep action concise, visual, and filmable, and keep dialogue natural and speakable.",
   "For Chinese-to-English, use natural North American English throughout. Localize idioms and slang by meaning, not literally. Make dialogue concise, emotionally clear, fluent, and speakable, with distinct character voices. Keep the pacing natural for North American short-form television without making the material more dramatic than the source.",
   "For English-to-Chinese, use fluent, natural Chinese screenplay language while preserving the original character voices and intent.",

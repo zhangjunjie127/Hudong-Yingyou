@@ -1035,6 +1035,24 @@ function sameLink(
     JSON.stringify(left!.affectionConditions ?? []) === JSON.stringify(right.affectionConditions ?? []);
 }
 
+const chapterHeading = /^第([零〇一二两三四五六七八九十百千\d]+)篇章(?:[，,、：:\s]+)?(.*)$/u;
+const englishChapterHeading = /^Chapter\s+(\d+)\b[，,、：:\s-]*(.*)$/iu;
+
+export function screenplayChapterNumber(heading?: string): number | undefined {
+  const text = heading?.trim();
+  const label = text && (chapterHeading.exec(text) ?? englishChapterHeading.exec(text))?.[1];
+  if (!label) return undefined;
+  if (/^\d+$/u.test(label)) return Number(label);
+  const digits = "零一二三四五六七八九";
+  let total = 0, group = 0;
+  for (const char of label.replaceAll("〇", "零").replaceAll("两", "二")) {
+    const unit = char === "十" ? 10 : char === "百" ? 100 : char === "千" ? 1000 : 0;
+    if (unit) { total += (group || 1) * unit; group = 0; }
+    else group = group * 10 + Number(/\d/u.test(char) ? char : digits.indexOf(char));
+  }
+  return total + group;
+}
+
 /** Adds independently imported episodes without treating missing old scenes as deletions. */
 export function appendPlayableStoryTree(
   previous: PlayableStoryTree,
@@ -1047,6 +1065,7 @@ export function appendPlayableStoryTree(
   const episodeIds = new Set(tree.chapters.flatMap((chapter) => chapter.episodes.map((episode) => episode.id)));
   const sectionIds = new Set(playableStoryTreeSections(tree).map((section) => section.id));
   const linkIds = new Set(tree.links.map((link) => link.id));
+  const existingExits = new Set(previous.links.map((link) => link.fromSectionId));
   const incomingSectionIds = new Map<string, string>();
   const addedIds = new Set<string>();
   const allocate = (base: string, used: Set<string>): string => {
@@ -1071,11 +1090,9 @@ export function appendPlayableStoryTree(
   };
 
   for (const chapter of incoming.chapters) {
-    const chapterNumber = chapter.sourceHeading?.trim().match(/^第([一二三四五六七八九十百\d]+)篇章/u)?.[1];
+    const chapterNumber = screenplayChapterNumber(chapter.sourceHeading);
     const matching = tree.chapters.filter((existing) =>
-      chapter.sourceHeading &&
-      existing.sourceHeading?.trim().match(/^第([一二三四五六七八九十百\d]+)篇章/u)?.[1] === chapterNumber &&
-      (existing.sourceTitle === chapter.sourceTitle || existing.title === chapter.title),
+      chapterNumber !== undefined && screenplayChapterNumber(existing.sourceHeading) === chapterNumber,
     );
     const placeholderChapters = tree.chapters.filter((existing) =>
       existing.episodes.some((episode) =>
@@ -1090,6 +1107,10 @@ export function appendPlayableStoryTree(
       return { ok: false, error: "chapter-order-conflict" };
     }
     if (!target) {
+      if (chapterNumber !== undefined && tree.chapters.some((item) =>
+        (screenplayChapterNumber(item.sourceHeading) ?? -1) >= chapterNumber)) {
+        return { ok: false, error: "chapter-order-conflict" };
+      }
       target = { ...chapter, id: allocate(chapter.id, chapterIds), episodes: [] };
       tree.chapters.push(target);
     }
@@ -1099,7 +1120,8 @@ export function appendPlayableStoryTree(
       if (existing.length > 1 || (existing[0]?.sections.length && !emptyPlaceholder)) {
         return { ok: false, error: "episode-conflict" };
       }
-      if (existing[0] && existing[0] !== target.episodes.at(-1)) {
+      if ((existing[0] && existing[0] !== target.episodes.at(-1)) ||
+          target.episodes.some((item) => item.number > episode.number)) {
         return { ok: false, error: "episode-order-conflict" };
       }
       let destination = existing[0];
@@ -1159,7 +1181,7 @@ export function appendPlayableStoryTree(
   for (const link of suggestStoryTreeLinks(activeChapters)) {
     if (addedIds.has(link.fromSectionId) || !addedIds.has(link.toSectionId)) continue;
     if (sections.get(link.fromSectionId)?.kind === "ending") continue;
-    if (tree.links.some((existing) => existing.fromSectionId === link.fromSectionId)) continue;
+    if (existingExits.has(link.fromSectionId)) continue;
     tree.links.push({
       ...link, id: allocate(link.id, linkIds), status: "suggested",
       sourceSnapshot: { ...link.sourceSnapshot!, status: "suggested" },
@@ -1327,6 +1349,9 @@ export function reconcilePlayableStoryTree(
   const links = incoming.links.map((link) => {
     const old = previousLinks.get(link.id);
     if (!old) return link;
+    // Re-reading adjacency is not an author's approval of a pending exit.
+    if (old.status === "suggested" && link.status === "confirmed" &&
+        old.fromSectionId === link.fromSectionId && old.toSectionId === link.toSectionId) return old;
     return storyTreeLinkMatchesSource(old) ? link : old;
   });
   for (const old of previous.links) {
@@ -1670,19 +1695,16 @@ export function parseScreenplayText(
         if (currentSection) currentSection.lines.push(line);
         continue;
       }
-      const chapterMatch = text.match(
-        /^第([一二三四五六七八九十百\d]+)篇章(?:[，,、：:\s]+)?(.*)$/u,
-      );
+      const chapterMatch = chapterHeading.exec(text) ?? englishChapterHeading.exec(text);
       if (chapterMatch) {
         flushSection();
         const title = chapterMatch[2]!
           .replace(/[，,。；;]?\s*结束[。！!]?$/u, "")
           .replace(/^[，,、：:\s]+|[，,、：:\s]+$/gu, "")
           .trim();
-        const currentChapterNumber = currentChapter.sourceHeading?.trim()
-          .match(/^第([一二三四五六七八九十百\d]+)篇章/u)?.[1];
-        if (!chapterEndPending && !/结束/u.test(text) && currentChapterNumber === chapterMatch[1] &&
-          currentChapter.sourceTitle === title) {
+        if (!chapterEndPending && !/结束/u.test(text) &&
+          screenplayChapterNumber(currentChapter.sourceHeading) === screenplayChapterNumber(text) &&
+          (!title || currentChapter.sourceTitle === title)) {
           continue;
         }
         if (/结束/u.test(text)) {
@@ -1697,15 +1719,16 @@ export function parseScreenplayText(
           pushEpisode();
           if (currentChapter.episodes.length) {
             startChapter(title, line);
-          } else if (title) {
-            currentChapter.title = title;
-            currentChapter.sourceTitle = title;
+          } else {
+            currentChapter.title = title || `第${chapterMatch[1]}篇章`;
+            currentChapter.sourceTitle = currentChapter.title;
             currentChapter.sourceHeading ??= line;
           }
         }
         continue;
       }
-      const episodeMatch = text.match(/^第\s*(\d+)\s*集(?:\s*[:：|｜]\s*(.+))?/u);
+      const episodeMatch = text.match(/^第\s*(\d+)\s*集(?:\s*[:：|｜]\s*(.+))?/u)
+        ?? text.match(/^Episode\s+(\d+)\b[\s:：|｜-]*(.*)$/iu);
       if (episodeMatch) {
         flushSection();
         pushEpisode();

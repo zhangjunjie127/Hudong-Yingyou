@@ -156,6 +156,27 @@ describe("unified custom media models", () => {
     expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body)).model).toBe("custom-video");
   });
 
+  it("uses the extra ratio field only after a custom relay explicitly rejects the standard request", async () => {
+    const posts: Record<string, unknown>[] = [];
+    const request = vi.fn<typeof fetch>(async (url, init) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        posts.push(body);
+        return body.ratio ? Response.json({ id: "relay-job" })
+          : Response.json({ message: "ratio must be a non-empty string" }, { status: 400 });
+      }
+      return String(url).endsWith("/content") ? new Response(Buffer.from("movie"))
+        : Response.json({ status: "succeed", url: "https://videos.test/content" });
+    });
+    const { app, save } = await fixture(request);
+    const { id } = await save([model("relay-video", { video: defaultVideoSettings() })]);
+    await generate(app, "generate-video", { prompt: "A garden", duration: 6, resolution: "720p", aspectRatio: "16:9", model: { provider: id, id: "relay-video" } });
+    expect(posts).toHaveLength(2);
+    expect(posts[0]).not.toHaveProperty("ratio");
+    expect(posts[1]).toEqual({ ...posts[0], ratio: "16:9" });
+    expect(request.mock.calls.at(-1)?.[0]).toBe("https://videos.test/content");
+  });
+
   it.each(["image", "video"] as const)("resolves %s node overrides, project defaults and global inheritance without switching unavailable selections", async (usage) => {
     const request = vi.fn<typeof fetch>(async (url, init) => {
       if (String(url) === "https://files.test/output.mp4") return new Response(Buffer.from("generated"));

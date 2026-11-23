@@ -93,6 +93,10 @@ image connection to generate again.
 | Video | OpenRouter Videos | `/videos`, task polling and output download |
 | Video | Seedance | `/contents/generations/tasks`, task polling and output download |
 
+Video requests send `aspect_ratio`. If a custom OpenRouter-compatible relay
+explicitly rejects the request because it requires `ratio`, the app submits
+once more with both fields. It does not retry an ambiguous generation failure.
+
 Custom models use the exact model ID you save, including gateway aliases. The
 endpoint must implement the selected protocol and accept that ID. A matching name
 is not required. Each use has an optional Base URL override; leave it blank to

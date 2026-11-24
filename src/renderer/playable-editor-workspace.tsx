@@ -122,20 +122,16 @@ import {
   type PlayablePresetSummary,
   type PlayableProjectValidationIssue,
 } from "../shared/playable-editor.js";
-import { isStoryDownloadFormat, type DouyinMiniAppOptions } from "../shared/story-download-formats.js";
-import type { PlayableExportTargetId } from "../shared/playable-export-platforms.js";
+import type { DouyinMiniAppOptions, StoryExportFormat } from "../shared/story-download-formats.js";
 import {
   addPlayableNode,
   ApiError,
-  buildInteractiveStory,
   prepareStoryDownload,
   getNodeCodebase,
   getPlayableValidation,
   getWorkspaceFile,
   listPlayablePresets,
   updateNodeCodebase,
-  type AndroidStoryExportFormat,
-  type InteractiveStoryExportFormat,
 } from "./api.js";
 import { playtestHash } from "./routes.js";
 import {
@@ -2583,37 +2579,17 @@ export function PlayableEditorWorkspace({
     }
   }
 
-  async function exportGame(
-    format: InteractiveStoryExportFormat,
-    target?: PlayableExportTargetId,
-    androidFormat?: AndroidStoryExportFormat,
-    miniApp?: DouyinMiniAppOptions,
-  ): Promise<void> {
+  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions): Promise<void> {
     if (!codebase || building) return;
     setBuilding(true);
     try {
       await save(codebase);
-      if (isStoryDownloadFormat(format)) {
-        const link = document.createElement("a");
-        link.href = await prepareStoryDownload(projectId, format, miniApp);
-        link.download = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        return;
-      }
-      const artifact = await buildInteractiveStory(projectId, format, undefined, target, androidFormat);
-      const url = URL.createObjectURL(artifact);
-      const link = window.document.createElement("a");
-      link.href = url;
-      const extension = format === "pico-apk" || format === "android-apk" || target === "pico-apk" || androidFormat === "apk"
-        ? "apk"
-        : androidFormat === "aab"
-          ? "aab"
-          : "zip";
-      link.download = `${project.name}-${target ?? format}${androidFormat ? `-${androidFormat}` : ""}.${extension}`;
+      const link = document.createElement("a");
+      link.href = await prepareStoryDownload(projectId, format, miniApp);
+      link.download = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`;
+      document.body.append(link);
       link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      link.remove();
     } finally {
       setBuilding(false);
     }

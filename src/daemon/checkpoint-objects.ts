@@ -178,18 +178,13 @@ export async function writeObject(
   const header = Buffer.from(`${type} ${content.length}\0`);
   const oid = createHash("sha1").update(header).update(content).digest("hex");
   const target = objectPath(gitdir, oid);
-  const valid = () => objects.has(gitdir, oid, type);
-  if (!(await valid())) {
+  await storeObject(target, async (temporary) => {
     const deflated = await deflateBuffer(
       Buffer.concat([header, content]),
       COMPRESSION,
     );
-    await storeObject(
-      target,
-      (temporary) => writeFile(temporary, deflated, { flag: "wx" }),
-      valid,
-    );
-  }
+    await writeFile(temporary, deflated, { flag: "wx" });
+  }, () => objects.has(gitdir, oid, type));
   return oid;
 }
 
@@ -210,7 +205,6 @@ export async function writeFileBlob(
   const oid = await fileBlobId(file, size);
   const target = objectPath(gitdir, oid);
   const valid = () => objects.has(gitdir, oid, "blob");
-  if (await valid()) return oid;
   await storeObject(
     target,
     async (temporary) => {
@@ -610,7 +604,6 @@ async function storeObject(
   write: (temporary: string) => Promise<void>,
   valid: () => Promise<boolean>,
 ): Promise<void> {
-  await mkdir(path.dirname(target), { recursive: true });
   const key = path.resolve(target);
   while (true) {
     const pending = objectWrites.get(key);
@@ -639,6 +632,9 @@ async function publishObject(
   write: (temporary: string) => Promise<void>,
   valid: () => Promise<boolean>,
 ): Promise<void> {
+  // A second writer must join the first before it can observe the target as missing.
+  if (await valid()) return;
+  await mkdir(path.dirname(target), { recursive: true });
   // The name git gives its own unfinished objects, which it knows to ignore.
   const temporary = path.join(path.dirname(target), `tmp_obj_${randomUUID()}`);
   try {

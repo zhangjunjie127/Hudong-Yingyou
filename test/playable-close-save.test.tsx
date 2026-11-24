@@ -11,6 +11,7 @@ import { parsePlayableMotionConfig } from "../src/shared/playable-motion.js";
 
 const codebase = createStarterCodebaseWithScene("Close save", { width: 1280, height: 720 });
 const update = vi.fn(async (_projectId: string, _next: NodeCodebaseUpdate) => ({ revision: "saved" }));
+const validate = vi.fn(async (): Promise<any> => ({ issues: [] }));
 let move!: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
 let viewport = { x: 32, y: 64, zoom: 1.2 };
 let workbenchProps: Record<string, any> | undefined;
@@ -77,7 +78,7 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async original => ({
   }),
   listPlayablePresets: async () => ({ presets: [] }),
   listPlayableThumbnails: async () => ({}),
-  getPlayableValidation: async () => ({ issues: [] }),
+  getPlayableValidation: validate,
   updateNodeCodebase: update,
 }));
 const { PlayableEditorWorkspace } = await import("../src/renderer/playable-editor-workspace.js");
@@ -99,6 +100,7 @@ beforeEach(async () => {
     htmlSource = next.sources?.["nodes/start/index.html"] ?? htmlSource;
     return { revision: "saved" };
   });
+  validate.mockReset().mockResolvedValue({ issues: [] });
   htmlSource = "<main>Original</main>";
   persistedCodebase = undefined;
   workbenchProps = undefined;
@@ -141,6 +143,33 @@ it("flushes the pending viewport when the browser page is hidden", async () => {
     "p",
     expect.objectContaining({ editorLayout: expect.objectContaining({ viewport }) }),
   ));
+});
+
+it("keeps node button previews visible while a saved canvas position is revalidated", async () => {
+  const definition = {
+    graph: { assets: {} },
+    compiled: { nodes: { start: { html: '<button data-signal="next">Next</button>' } } },
+  };
+  validate.mockResolvedValueOnce({ issues: [], definition });
+  viewport = { x: 20, y: 30, zoom: 1 };
+  await act(async () => { move(null, viewport); await flushCanvas!(); });
+  expect(editorCanvasProps!.nodes[0].data.buttonPreviews).toHaveLength(1);
+
+  let finishValidation!: (value: unknown) => void;
+  validate.mockImplementationOnce(() => new Promise((resolve) => {
+    finishValidation = resolve;
+  }));
+  viewport = { x: 40, y: 60, zoom: 1 };
+  await act(async () => { move(null, viewport); await flushCanvas!(); });
+  expect(editorCanvasProps!.nodes[0].data.buttonPreviews).toHaveLength(1);
+  await act(async () => finishValidation({
+    issues: [],
+    definition: {
+      ...definition,
+      compiled: { nodes: { start: { html: '<button data-signal="next">Updated</button>' } } },
+    },
+  }));
+  expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].label).toBe("Updated");
 });
 
 it("reports deleted canvas nodes and flushes them before story-tree sync", async () => {

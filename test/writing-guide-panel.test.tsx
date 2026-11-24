@@ -97,7 +97,7 @@ it("collects choices one step at a time, supports review edits, and confirms onl
     await click("继续");
     await click("紧张悬疑");
     await click("继续");
-    await click("短篇");
+    await click("第 1–3 集");
     await click("继续");
     await click("由 AI 按剧情设计");
     await click("查看需求清单");
@@ -107,6 +107,7 @@ it("collects choices one step at a time, supports review edits, and confirms onl
     expect(container.textContent).not.toMatch(/视频风格|目标平台|画面比例|清晰度|Visual style|Target platform|Aspect ratio|Resolution/iu);
     await click("确认需求并开始创作");
     expect(confirmed).toHaveBeenCalledWith(expect.stringContaining("剧本类型：爱情"));
+    expect(confirmed).toHaveBeenCalledWith(expect.stringContaining("第 1–3 集"));
     expect(String(confirmed.mock.calls[0]?.[0])).not.toMatch(/视频风格|目标平台|画面比例|清晰度|Visual style|Target platform|Aspect ratio|Resolution/iu);
   } finally {
     await act(async () => root.unmount());

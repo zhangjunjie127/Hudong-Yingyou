@@ -2,9 +2,13 @@
 import { expect, it, vi } from "vitest";
 import {
   PLAYABLE_BUTTON_FEEDBACKS,
+  PLAYABLE_BUTTON_PRESET_Z_INDEX,
+  PLAYABLE_BUTTON_PRESET_STYLE,
+  PLAYABLE_BUTTON_THEMES,
   PLAYABLE_MOTION_ATTRIBUTES,
   insertPlayableButtonPreset,
   mountPlayableMotionElement,
+  motionAttributes,
   parsePlayableMotionConfig,
   playableContinueWithoutInput,
   playableNoInputMode,
@@ -18,6 +22,243 @@ import {
   setPlayableNoInputMode,
   updatePlayableButtonLabelScale,
 } from "../src/shared/playable-motion.js";
+import { SYSTEM_BUTTON_ART, SYSTEM_BUTTON_PROGRESS } from "../src/shared/system-button-art.generated.js";
+import { ANCIENT_BUTTON_ART } from "../src/shared/ancient-button-art.generated.js";
+
+it.each(["scifi", "cartoon", "realistic"])(
+  "treats the retired %s theme as system while keeping interaction and custom artwork",
+  (theme) => {
+    const result = insertPlayableButtonPreset(
+      "<main></main>", "scene.html", `putenggame-button-${theme}`, "next",
+      "Continue", {
+        kind: "button-feedback", mode: "visual", duration: 0.1,
+        buttonTheme: "system", interaction: "click", feedback: "none",
+      },
+    );
+    const root = document.createElement("div");
+    root.innerHTML = result!.html;
+    const button = root.querySelector("button")!;
+    button.removeAttribute("data-putenggame-system-art");
+    button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, theme);
+    expect(parsePlayableMotionConfig(button)).toMatchObject({
+      buttonTheme: "system",
+      interaction: "click",
+    });
+    const cleanup = mountPlayableMotionElement(button, {} as never);
+    expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+    expect(button.textContent).toBe("Continue");
+    cleanup();
+    button.style.backgroundImage = 'url("custom.png")';
+    const cleanupCustom = mountPlayableMotionElement(button, {} as never);
+    expect(button.style.backgroundImage).toContain("custom.png");
+    cleanupCustom();
+  },
+);
+
+it("uses translucent modern styling without overriding custom imagery", () => {
+  const result = insertPlayableButtonPreset(
+    "<main></main>", "scene.html", "putenggame-button-modern", "next",
+    "Next", {
+      kind: "button-feedback", mode: "visual", duration: 0.1,
+      buttonTheme: "modern", feedback: "none",
+    },
+  );
+  const root = document.createElement("div");
+  root.innerHTML = result!.html;
+  const button = root.querySelector("button")!;
+  const cleanup = mountPlayableMotionElement(button, {} as never);
+  expect(button.style.background).toContain("rgba");
+  expect(button.style.background).toContain("0.22");
+  expect(button.style.backdropFilter).toBe("");
+  cleanup();
+  expect(button.style.backdropFilter).toBe("");
+  button.style.backgroundImage = 'url("custom.png")';
+  const cleanupCustom = mountPlayableMotionElement(button, {} as never);
+  expect(button.style.backgroundImage).toContain("custom.png");
+  expect(button.style.backdropFilter).toBe("");
+  cleanupCustom();
+});
+
+it("uses the approved ancient art for button states without replacing custom images", () => {
+  const result = insertPlayableButtonPreset(
+    "<main></main>", "scene.html", "putenggame-button-ancient", "next",
+    "Next", {
+      kind: "button-feedback", mode: "visual", duration: 0.1,
+      buttonTheme: "ancient", feedback: "none",
+    },
+  );
+  const root = document.createElement("div");
+  root.innerHTML = result!.html;
+  const button = root.querySelector("button")!;
+  const context = { assets: { url: () => "data:image/png;base64,custom" } } as never;
+  const cleanup = mountPlayableMotionElement(button, context);
+  expect(button.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.default);
+  expect(button.style.color).toBe("#4b3828");
+  button.dispatchEvent(new Event("pointerenter"));
+  expect(button.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.focus);
+  button.dispatchEvent(new Event("pointerdown"));
+  expect(button.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.pressed);
+  cleanup();
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "custom");
+  const cleanupCustom = mountPlayableMotionElement(button, context);
+  expect(button.querySelector("[data-putenggame-button-asset-image] img")?.getAttribute("src"))
+    .toBe("data:image/png;base64,custom");
+  expect(button.style.backgroundImage).not.toContain(ANCIENT_BUTTON_ART.default);
+  cleanupCustom();
+});
+
+it("uses three independent system button states and preserves custom artwork", () => {
+  const config = {
+    kind: "button-feedback" as const,
+    mode: "visual" as const,
+    duration: 0.1,
+    buttonTheme: "system" as const,
+    feedback: "none" as const,
+  };
+  const result = insertPlayableButtonPreset(
+    "<main></main>", "scene.html", "putenggame-button-new", "next", "Next", config,
+  );
+  expect(result?.html).toContain("data-putenggame-system-art");
+  const root = document.createElement("div");
+  root.innerHTML = result!.html;
+  const button = root.querySelector("button")!;
+  const context = {
+    assets: { url: () => "data:image/png;base64,custom" },
+  } as never;
+  const cleanup = mountPlayableMotionElement(button, context);
+  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+  button.dispatchEvent(new Event("pointerenter"));
+  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.focus);
+  button.dispatchEvent(new Event("pointerdown"));
+  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.pressed);
+  button.dispatchEvent(new Event("pointerup"));
+  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.focus);
+  cleanup();
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "custom");
+  const cleanupCustom = mountPlayableMotionElement(button, context);
+  expect(button.style.backgroundImage).not.toContain(SYSTEM_BUTTON_ART.click.default);
+  expect(button.querySelector("[data-putenggame-button-asset-image] img")?.getAttribute("src"))
+    .toBe("data:image/png;base64,custom");
+  cleanupCustom();
+});
+
+it("keeps system progress artwork independent of the button base", () => {
+  expect(SYSTEM_BUTTON_PROGRESS.track).toMatch(/^data:image\/png;base64,/);
+  expect(SYSTEM_BUTTON_PROGRESS.fill).toMatch(/^data:image\/png;base64,/);
+  expect(SYSTEM_BUTTON_PROGRESS.track).not.toBe(SYSTEM_BUTTON_PROGRESS.fill);
+});
+
+it("keeps manually set preset dimensions fixed when text changes", () => {
+  const button = document.createElement("button");
+  button.setAttribute("data-putenggame-button-preset", "");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "button-feedback");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.mode, "visual");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.duration, "1");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonShape, "rectangle");
+  button.style.width = "220px";
+  button.style.height = "65px";
+  button.style.minWidth = "14cqw";
+  const cleanup = mountPlayableMotionElement(button, {} as never);
+  button.textContent = "这是一段远长于原来按钮内容的文字";
+  expect(button.style.width).toBe("220px");
+  expect(button.style.height).toBe("65px");
+  expect(button.style.minWidth).toBe("0");
+  expect(button.style.overflow).toBe("hidden");
+  cleanup();
+});
+
+it("renders the new system art on legacy default choices without changing custom colors", () => {
+  const button = document.createElement("button");
+  button.dataset.signal = "choice";
+  button.style.background = PLAYABLE_BUTTON_PRESET_STYLE.background;
+  const cleanup = mountPlayableMotionElement(button, {} as never);
+  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+  cleanup();
+  expect(button.style.background).toBeTruthy();
+  button.style.background = "rgb(12, 34, 56)";
+  const cleanupCustom = mountPlayableMotionElement(button, {} as never);
+  expect(button.style.backgroundImage).not.toContain(SYSTEM_BUTTON_ART.click.default);
+  cleanupCustom();
+});
+
+it.each(PLAYABLE_BUTTON_THEMES)(
+  "persists the %s button appearance theme without changing its interaction",
+  (buttonTheme) => {
+    const button = document.createElement("button");
+    for (const [name, value] of Object.entries({
+      [PLAYABLE_MOTION_ATTRIBUTES.kind]: "hold-charge",
+      [PLAYABLE_MOTION_ATTRIBUTES.mode]: "interactive",
+      [PLAYABLE_MOTION_ATTRIBUTES.duration]: "5",
+      [PLAYABLE_MOTION_ATTRIBUTES.interaction]: "hold",
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: buttonTheme,
+    }))
+      button.setAttribute(name, value);
+
+    expect(parsePlayableMotionConfig(button)).toEqual(
+      expect.objectContaining({
+        kind: "hold-charge",
+        interaction: "hold",
+        buttonTheme,
+      }),
+    );
+    expect(
+      motionAttributes({
+        kind: "hold-charge",
+        mode: "interactive",
+        duration: 5,
+        interaction: "hold",
+        buttonTheme,
+      }),
+    ).toContain(`${PLAYABLE_MOTION_ATTRIBUTES.buttonTheme}="${buttonTheme}"`);
+  },
+);
+
+it("rejects unknown button appearance themes", () => {
+  const button = document.createElement("button");
+  for (const [name, value] of Object.entries({
+    [PLAYABLE_MOTION_ATTRIBUTES.kind]: "button-feedback",
+    [PLAYABLE_MOTION_ATTRIBUTES.mode]: "visual",
+    [PLAYABLE_MOTION_ATTRIBUTES.duration]: "0.1",
+    [PLAYABLE_MOTION_ATTRIBUTES.feedback]: "hover-press",
+    [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: "unknown",
+  }))
+    button.setAttribute(name, value);
+
+  expect(parsePlayableMotionConfig(button)).toBeUndefined();
+});
+
+it("applies themed button colors while preserving a custom background image", () => {
+  const button = document.createElement("button");
+  button.style.backgroundImage = 'url("custom-button.png")';
+  for (const [name, value] of Object.entries({
+    [PLAYABLE_MOTION_ATTRIBUTES.kind]: "button-feedback",
+    [PLAYABLE_MOTION_ATTRIBUTES.mode]: "visual",
+    [PLAYABLE_MOTION_ATTRIBUTES.duration]: "0.1",
+    [PLAYABLE_MOTION_ATTRIBUTES.feedback]: "hover-press",
+    [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: "ancient",
+  }))
+    button.setAttribute(name, value);
+  const context = {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: {
+      emit: async () => {},
+      fail: async () => {},
+      back: async () => {},
+      connected: () => true,
+    },
+  };
+
+  const cleanup = mountPlayableMotionElement(button, context);
+  expect(button.style.backgroundImage).toContain("custom-button.png");
+  expect(button.style.borderColor).toContain("194, 151, 73");
+  cleanup();
+  expect(button.style.borderColor).toBe("");
+});
 
 it("removes only matching signal attributes from HTML tags", () => {
   const html =
@@ -3112,6 +3353,7 @@ it("inserts a source-backed button preset with an independently connectable sign
       kind: "progress-ring",
       mode: "visual",
       duration: 5,
+      buttonShape: "circle",
       signal: "button-1",
       ringAssetId: "ring-image",
       ringAssetScale: 135,
@@ -3132,7 +3374,10 @@ it("inserts a source-backed button preset with an independently connectable sign
   expect(inserted?.source).toBe("nodes/start/index.html:2:1");
   expect(inserted?.html).toContain('data-putenggame-motion="progress-ring"');
   expect(inserted?.html).toContain(
-    "width:5em;height:5em;min-width:0;min-height:0;padding:0;border-radius:50%;aspect-ratio:1",
+    'data-putenggame-button-shape="rectangle"',
+  );
+  expect(inserted?.html).toContain(
+    "width:14cqw;height:5cqh;min-width:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;padding:1cqh 2cqw;border-radius:6px",
   );
   expect(inserted?.html).toContain(
     'data-putenggame-motion-signal="button-1"',
@@ -3270,7 +3515,7 @@ it("matches the return-button frame to its normal-state image ratio", () => {
   cleanup();
 });
 
-it("inserts the circular bouncing click button as a round control", () => {
+it("inserts the bouncing click preset as a rectangular control", () => {
   const inserted = insertPlayableButtonPreset(
     "<main></main>",
     "nodes/start/index.html",
@@ -3289,7 +3534,7 @@ it("inserts the circular bouncing click button as a round control", () => {
   );
 
   expect(inserted?.html).toContain(
-    "width:5em;height:5em;min-width:0;min-height:0;padding:0;border-radius:50%;aspect-ratio:1",
+    "width:14cqw;height:5cqh;min-width:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;padding:1cqh 2cqw;border-radius:6px",
   );
   expect(inserted?.html).toContain(
     'data-putenggame-motion-feedback="bounce-hover-press"',
@@ -3400,7 +3645,7 @@ it("inserts the ripple-hint preset without visible button text", () => {
   expect(inserted?.html).toContain('aria-label="扩散提示"');
   expect(inserted?.html).toContain('data-putenggame-motion-feedback="ripple-hint"');
   expect(inserted?.html).toContain(
-    "width:2.2cqw;height:2.2cqw;min-width:0;min-height:0;padding:0;border-radius:50%",
+    "width:2.2cqw;height:1.4cqh;min-width:0;min-height:0;padding:0;border-radius:3px",
   );
   expect(inserted?.html).toMatch(/<\/button>/);
   expect(inserted?.html).not.toContain(">扩散提示</button>");

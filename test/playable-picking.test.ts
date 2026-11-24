@@ -716,7 +716,10 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     window.close();
   });
 
-  it("inserts a live button preset and emits its declared Signal", async () => {
+  it.each([
+    ["plain main", "<main></main>"],
+    ["stage class", '<main class="stage"></main>'],
+  ])("inserts a live button preset in %s and emits its declared Signal", async (_name, html) => {
     const window = new Window();
     Object.defineProperty(window, "top", { value: {} });
     Object.defineProperty(window, "origin", { value: "null" });
@@ -736,7 +739,7 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     await host.mountNode(
       {
         id: "start",
-        html: '<main class="stage"></main>',
+        html,
         css: "",
         javascript: "",
         inputs: [],
@@ -783,7 +786,9 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     const button = surface.shadowRoot!.querySelector<HTMLElement>(
       "button[data-putenggame-button-preset]",
     )!;
+    expect(button.parentElement?.tagName).toBe("MAIN");
     expect(button.textContent).toBe("新按钮");
+    expect(button.style.zIndex).toBe("2147483646");
     expect(button.getAttribute("data-putenggame-motion")).toBe(
       "progress-bar",
     );
@@ -805,6 +810,126 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     button.click();
 
     expect(emit).toHaveBeenCalledWith("button-1");
+    host.controlMedia({
+      command: "insert-button-preset",
+      nodeId: "start",
+      id: "putenggame-button-system",
+      source: "nodes/start/index.html:1:1",
+      signal: "button-2",
+      label: "系统按钮",
+      motion: {
+        kind: "button-feedback",
+        mode: "visual",
+        duration: 0.1,
+        buttonTheme: "system",
+        feedback: "none",
+      },
+    });
+    const systemButton = surface.shadowRoot!.querySelector<HTMLElement>(
+      "#putenggame-button-system",
+    )!;
+    expect(systemButton.hasAttribute("data-putenggame-system-art")).toBe(true);
+    expect(systemButton.style.backgroundImage).toContain("data:image/png;base64,");
+    host.controlMedia({
+      command: "insert-button-preset",
+      nodeId: "start",
+      id: "putenggame-button-ancient",
+      source: "nodes/start/index.html:1:1",
+      signal: "button-ancient",
+      label: "古风",
+      motion: {
+        kind: "button-feedback",
+        mode: "visual",
+        duration: 0.1,
+        buttonTheme: "ancient",
+        feedback: "none",
+      },
+    });
+    const ancientButton = surface.shadowRoot!.querySelector<HTMLElement>(
+      "#putenggame-button-ancient",
+    )!;
+    expect(ancientButton.style.backgroundImage).toContain("data:image/png;base64,");
+    expect(ancientButton.style.color).toBe("#4b3828");
+    host.controlMedia({
+      command: "insert-button-preset",
+      nodeId: "start",
+      id: "putenggame-button-system",
+      source: "nodes/start/index.html:1:1",
+      signal: "button-2",
+      label: "系统按钮",
+    });
+    expect(surface.shadowRoot!.querySelectorAll("#putenggame-button-system")).toHaveLength(1);
+    systemButton.click();
+    expect(emit).toHaveBeenCalledWith("button-2");
+    const icon = document.createElement("span");
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "★";
+    systemButton.prepend(icon);
+    host.updateMotion({
+      sequence: 5,
+      target: {
+        kind: "element",
+        pick: {
+          nodeId: "start",
+          source: "nodes/start/index.html:1:1",
+          cssPath: "button#putenggame-button-system",
+          tag: "button",
+          text: "系统按钮",
+          box: { x: 0, y: 0, width: 100, height: 40 },
+        },
+      },
+      config: {
+        kind: "button-feedback",
+        mode: "visual",
+        duration: 0.1,
+        buttonTheme: "system",
+        feedback: "none",
+      },
+      buttonText: "新的文字",
+    });
+    expect(icon.textContent).toBe("★");
+    expect(systemButton.textContent).toBe("★新的文字");
+    systemButton.setAttribute(
+      PLAYABLE_SOURCE_ATTRIBUTE,
+      "nodes/start/index.html:1:20",
+    );
+    host.updateMotion({
+      sequence: 6,
+      target: {
+        kind: "element",
+        pick: {
+          nodeId: "start",
+          source: "nodes/start/index.html:1:1",
+          cssPath: "button#putenggame-button-system",
+          tag: "button",
+          text: "新的文字",
+          box: { x: 0, y: 0, width: 100, height: 40 },
+        },
+      },
+      buttonText: "再次修改",
+      buttonTextOnly: true,
+    });
+    expect(icon.textContent).toBe("★");
+    expect(systemButton.textContent).toBe("★再次修改");
+    expect(systemButton.getAttribute("data-putenggame-motion")).toBe("button-feedback");
+    systemButton.setAttribute(PLAYABLE_SOURCE_ATTRIBUTE, "other.html:1:20");
+    host.updateMotion({
+      sequence: 7,
+      target: {
+        kind: "element",
+        pick: {
+          nodeId: "start",
+          source: "nodes/start/index.html:1:1",
+          cssPath: "button#putenggame-button-system",
+          tag: "button",
+          text: "再次修改",
+          box: { x: 0, y: 0, width: 100, height: 40 },
+        },
+      },
+      buttonText: "错误目标",
+      buttonTextOnly: true,
+    });
+    expect(systemButton.textContent).toBe("★再次修改");
     host.destroy();
     window.close();
   });
@@ -983,7 +1108,7 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     await host.mountNode(
       {
         id: "choice",
-        html: '<main><button data-signal="next" data-putenggame-source="nodes/choice/index.html:1:7">Choose <small>Start</small></button></main>',
+        html: '<main><button data-signal="next" data-putenggame-source="nodes/choice/index.html:1:7"><span aria-hidden="true">★</span>Choose <small>Start</small></button></main>',
         css: "",
         javascript: "",
         inputs: [],
@@ -1041,6 +1166,7 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       tag: "button",
       signal: "next",
       text: "Choose 开始",
+      sourceText: "Choose Start",
       source: "nodes/choice/index.html:1:7",
     });
 

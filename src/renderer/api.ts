@@ -857,6 +857,10 @@ export async function getConversation(projectId: string, conversationId: string,
   return request(`/projects/${projectId}/conversations/${conversationId}${reset ? "?reset=1" : ""}`);
 }
 
+export async function deleteConversation(projectId: string, conversationId: string): Promise<void> {
+  return request(`/projects/${projectId}/conversations/${conversationId}`, { method: "DELETE" });
+}
+
 export async function renameConversation(
   projectId: string,
   conversationId: string,

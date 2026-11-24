@@ -38,6 +38,7 @@ import {
   cancelPlan,
   compactConversation,
   createConversation,
+  deleteConversation,
   getConversation,
   getConversationContextUsage,
   getConversationCapabilities,
@@ -262,7 +263,11 @@ export function ProjectShell({
           event.data.item.type === "dynamicToolCall" &&
           event.data.item.tool === "playable_save_screenplay" &&
           event.data.item.status === "completed"
-        ) setWorkspaceRevision((value) => value + 1);
+        ) {
+          setWorkspaceRevision((value) => value + 1);
+          setStoryTreeVisible(true);
+          setStoryTreeCollapsed(false);
+        }
         if (
           event.type === "item.completed" &&
           event.conversationId === selectedConversationId &&
@@ -294,6 +299,17 @@ export function ProjectShell({
         if (event.type === "conversation.renamed") {
           setConversations((current) => current.map((conversation) =>
             conversation.id === event.data.conversation.id ? event.data.conversation : conversation));
+        }
+        if (event.type === "conversation.deleted") {
+          composerDrafts.deleteConversation({ projectId, conversationId: event.data.conversationId });
+          void listConversations(projectId).then(async (items) => {
+            if (disposed) return;
+            setConversations(items);
+            if (event.data.conversationId === selectedConversationId) {
+              const next = items[0] ?? await createConversation(projectId, await initialConversationModel());
+              if (!disposed) onOpenConversation(next.id, true);
+            }
+          }).catch((cause: unknown) => { if (!disposed) dispatch({ type: "notice", message: errorMessage(cause) }); });
         }
         if (
           event.type === "agent.started" || event.type === "agent.completed" ||
@@ -811,6 +827,20 @@ export function ProjectShell({
     setConversations((items) => items.map((item) => item.id === renamed.id ? renamed : item));
   }
 
+  async function removeConversation(conversationId: string): Promise<void> {
+    if (!project) return;
+    let remaining = conversations.filter((item) => item.id !== conversationId);
+    if (!remaining.length) {
+      const created = await createConversation(project.id);
+      remaining = [created];
+      setConversations((items) => [created, ...items]);
+    }
+    await deleteConversation(project.id, conversationId);
+    composerDrafts.deleteConversation({ projectId: project.id, conversationId });
+    setConversations(remaining);
+    if (conversationId === conversation?.id) onOpenConversation(remaining[0]!.id, true);
+  }
+
   function requestHome(): void {
     const save = saveDesign.current;
     if (!save) { onHome(); return; }
@@ -904,6 +934,7 @@ export function ProjectShell({
               activeConversationId={activeTurn?.conversationId}
               disabled={!conversation}
               onRename={rename}
+              onDelete={removeConversation}
               onSelect={onOpenConversation}
             />
             {viewerCollapsed ? (

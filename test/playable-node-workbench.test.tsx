@@ -70,7 +70,6 @@ vi.doMock(path.resolve("src/renderer/browser-library-folders.ts"), async (origin
 }));
 
 const {
-  GameFunctionSettings,
   MediaMenu,
   PreviewToolbar,
   defaultPickerCategory,
@@ -382,18 +381,13 @@ it("opens a direct local file picker for button images and icons", async () => {
         <PreviewToolbar
           tool="select"
           disabled={false}
-          strokes={0}
           picks={0}
           motionSignals={[]}
           mediaState={{ currentTime: 0, duration: 0, paused: true }}
           onMediaCommand={vi.fn()}
-          fonts={[]}
-          onTextStyle={vi.fn()}
           onInteractionTiming={vi.fn()}
           onApplyMotion={vi.fn(async () => {})}
           onTool={vi.fn()}
-          onUndoStroke={vi.fn()}
-          onClearStrokes={vi.fn()}
           pickerInputs={chooser.fileInputs}
           picker={chooser.elements}
           pickerOpen={chooser.isOpen}
@@ -861,19 +855,14 @@ it("places the open asset picker beside the inspector instead of inside it", asy
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
         pickerOpen
         picker={<section data-testid="asset-picker" />}
       />,
@@ -887,24 +876,24 @@ it("places the open asset picker beside the inspector instead of inside it", asy
   expect(inspector?.contains(picker)).toBe(false);
 });
 
-it("keeps the four preview tools and removes guide and alignment panels", async () => {
+it("keeps only selection and movement preview tools", async () => {
   await act(async () =>
     root.render(
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[]}
-        mediaState={{ currentTime: 0, duration: 0, paused: true }}
+        mediaState={{
+          currentTime: 0,
+          duration: 0,
+          paused: true,
+          backdropAssetId: "backdrop-video",
+        }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -912,7 +901,7 @@ it("keeps the four preview tools and removes guide and alignment panels", async 
   const toolButtons = container.querySelectorAll(
     ".playable-preview-tool-buttons button",
   );
-  expect(toolButtons).toHaveLength(4);
+  expect(toolButtons).toHaveLength(2);
   expect(
     [...toolButtons].every(
       (button) => button.getAttribute("aria-label") && !button.textContent?.trim(),
@@ -925,6 +914,9 @@ it("keeps the four preview tools and removes guide and alignment panels", async 
   expect(container.querySelectorAll(".playable-preview-tool-group details")).toHaveLength(0);
   expect(container.querySelector(".playable-preview-guide-tools")).toBeNull();
   expect(container.querySelector(".playable-preview-alignment-tools")).toBeNull();
+  expect(container.textContent).not.toContain("完整画面");
+  expect(container.textContent).not.toContain("左眼");
+  expect(container.textContent).not.toContain("右眼");
 });
 
 it("switches preview tools and toggles video playback before the preview is ready", async () => {
@@ -936,18 +928,13 @@ it("switches preview tools and toggles video playback before the preview is read
         <PreviewToolbar
           tool="select"
           disabled
-          strokes={0}
           picks={0}
           motionSignals={[]}
           mediaState={{ currentTime: 0, duration: 30, paused }}
           onMediaCommand={onMediaCommand}
-          fonts={[]}
-          onTextStyle={vi.fn()}
           onInteractionTiming={vi.fn()}
           onApplyMotion={vi.fn(async () => {})}
           onTool={onTool}
-          onUndoStroke={vi.fn()}
-          onClearStrokes={vi.fn()}
         />,
       ),
     );
@@ -980,9 +967,7 @@ it("switches preview tools and toggles video playback before the preview is read
 
   for (const [key, tool] of [
     ["s", "select"],
-    ["t", "text"],
     ["m", "move"],
-    ["d", "draw"],
   ] as const) {
     const event = new KeyboardEvent("keydown", {
       key,
@@ -994,6 +979,12 @@ it("switches preview tools and toggles video playback before the preview is read
     expect(event.defaultPrevented).toBe(true);
   }
 
+  for (const key of ["t", "d"]) {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await act(async () => window.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+  }
+
   const input = document.createElement("input");
   document.body.append(input);
   const typingEvent = new KeyboardEvent("keydown", {
@@ -1002,7 +993,7 @@ it("switches preview tools and toggles video playback before the preview is read
     cancelable: true,
   });
   await act(async () => input.dispatchEvent(typingEvent));
-  expect(onTool).toHaveBeenCalledTimes(6);
+  expect(onTool).toHaveBeenCalledTimes(4);
   expect(typingEvent.defaultPrevented).toBe(false);
   input.remove();
 
@@ -1015,124 +1006,6 @@ it("switches preview tools and toggles video playback before the preview is read
   expect(onTool).toHaveBeenLastCalledWith("play");
   expect(onMediaCommand).toHaveBeenLastCalledWith({ command: "pause" });
   expect(playEvent.defaultPrevented).toBe(true);
-});
-
-it("routes undo and redo to brush strokes before scene history", async () => {
-  const onUndoStroke = vi.fn();
-  const onRedoStroke = vi.fn();
-  const onHistoryCommand = vi.fn();
-  const renderToolbar = (strokes: number, redoStrokes: number) =>
-    act(async () =>
-      root.render(
-        <PreviewToolbar
-          tool="draw"
-          disabled={false}
-          strokes={strokes}
-          redoStrokes={redoStrokes}
-          picks={0}
-          motionSignals={[]}
-          mediaState={{ currentTime: 0, duration: 0, paused: true }}
-          onMediaCommand={vi.fn()}
-          fonts={[]}
-          onTextStyle={vi.fn()}
-          onInteractionTiming={vi.fn()}
-          onApplyMotion={vi.fn(async () => {})}
-          onTool={vi.fn()}
-          onUndoStroke={onUndoStroke}
-          onRedoStroke={onRedoStroke}
-          onClearStrokes={vi.fn()}
-          onHistoryCommand={onHistoryCommand}
-        />,
-      ),
-    );
-  await renderToolbar(1, 0);
-
-  const undoStroke = new KeyboardEvent("keydown", {
-    key: "z",
-    ctrlKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => window.dispatchEvent(undoStroke));
-  expect(undoStroke.defaultPrevented).toBe(true);
-  expect(onUndoStroke).toHaveBeenCalledOnce();
-  expect(onHistoryCommand).not.toHaveBeenCalled();
-
-  await renderToolbar(0, 1);
-  const redoStroke = new KeyboardEvent("keydown", {
-    key: "z",
-    ctrlKey: true,
-    shiftKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => window.dispatchEvent(redoStroke));
-  expect(redoStroke.defaultPrevented).toBe(true);
-  expect(onRedoStroke).toHaveBeenCalledOnce();
-
-  await renderToolbar(0, 0);
-  const undoScene = new KeyboardEvent("keydown", {
-    key: "z",
-    ctrlKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => window.dispatchEvent(undoScene));
-  expect(onHistoryCommand).toHaveBeenCalledWith("undo");
-});
-
-it("groups selected text style controls in a separate settings panel", async () => {
-  const onAddFontDirectory = vi.fn(async () => {});
-  await act(async () =>
-    root.render(
-      <PreviewToolbar
-        tool="text"
-        disabled={false}
-        strokes={0}
-        picks={1}
-        textSelection={{
-          pick: {
-            nodeId: "start",
-            cssPath: "p",
-            tag: "p",
-            text: "Sample",
-            box: { x: 0, y: 0, width: 100, height: 30 },
-          },
-          fontFamily: "Arial",
-          fontSize: "24px",
-          inPlace: true,
-        }}
-        motionSignals={[]}
-        mediaState={{ currentTime: 0, duration: 30, paused: true }}
-        onMediaCommand={vi.fn()}
-        fonts={["Arial"]}
-        onAddFontDirectory={onAddFontDirectory}
-        onTextStyle={vi.fn()}
-        onInteractionTiming={vi.fn()}
-        onApplyMotion={vi.fn(async () => {})}
-        onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
-      />,
-    ),
-  );
-
-  const textSettings = container.querySelector(
-    '[aria-label="文字设置"].playable-preview-text-settings',
-  );
-  expect(textSettings?.querySelector('[aria-label="字体"]')).not.toBeNull();
-  expect(textSettings?.querySelector('[aria-label="字号"]')).not.toBeNull();
-  expect(
-    textSettings?.querySelectorAll(".playable-preview-text-control"),
-  ).toHaveLength(2);
-  const addFontFolder = textSettings?.querySelector<HTMLButtonElement>(
-    ".playable-font-folder-button",
-  );
-  expect(addFontFolder?.getAttribute("aria-label")).toBe(
-    t("playableWorkbench.addFontFolder"),
-  );
-  await act(async () => addFontFolder?.click());
-  expect(onAddFontDirectory).toHaveBeenCalledOnce();
 });
 
 it("places category tabs in the dedicated edge column beside the inline picker", async () => {
@@ -1182,7 +1055,6 @@ it("keeps a disappearance-time draft editable until the full value is committed"
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         interactionSelection={selection}
         motionSelection={motionSelection}
@@ -1190,13 +1062,9 @@ it("keeps a disappearance-time draft editable until the full value is committed"
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={onInteractionTiming}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -1286,20 +1154,15 @@ it("does not submit unchanged timing fields when they lose focus", async () => {
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         interactionSelection={selection}
         motionSelection={selection.pick}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={onInteractionTiming}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -1353,7 +1216,6 @@ it("offers motion presets and applies the chosen interaction mode", async () => 
       <PreviewToolbar
         tool="move"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         motionSignals={[
@@ -1363,13 +1225,9 @@ it("offers motion presets and applies the chosen interaction mode", async () => 
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -1457,7 +1315,7 @@ it("offers motion presets and applies the chosen interaction mode", async () => 
   expect(onApplyMotion).toHaveBeenLastCalledWith(
     expect.objectContaining({
       kind: "swipe-button",
-      buttonShape: "circle",
+      buttonShape: "rectangle",
       swipeStyle: "floating",
       disappearAfterSwipe: true,
       interaction: "swipe-left",
@@ -1467,40 +1325,21 @@ it("offers motion presets and applies the chosen interaction mode", async () => 
   );
 });
 
-it("keeps global font controls while removing node return and settings controls", async () => {
-  const onScanSystemFonts = vi.fn(async () => {});
-  const onAddFontDirectory = vi.fn(async () => {});
+it("removes global font controls while keeping shared exits and scene controls", async () => {
   const onNoInputModeChange = vi.fn();
   await act(async () =>
     root.render(
       <PreviewToolbar
         tool="move"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
-        buttonSettings={
-          <GameFunctionSettings
-            disabled={false}
-            uploading={false}
-            globalFontFamily="Arial"
-            fonts={["Arial", "Georgia"]}
-            fontDirectoryName="User fonts"
-            onChangeGlobalFontFamily={vi.fn()}
-            onScanSystemFonts={onScanSystemFonts}
-            onAddFontDirectory={onAddFontDirectory}
-          />
-        }
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
         media={
           <MediaMenu
             disabled={false}
@@ -1522,40 +1361,8 @@ it("keeps global font controls while removing node return and settings controls"
   expect(container.querySelector(".playable-preview-inspector > .playable-preview-panel-title")).toBeNull();
   expect(container.querySelector(".playable-preview-media")?.getAttribute("aria-label")).toBe("场景设置");
   expect(container.querySelector(".playable-preview-media")?.textContent).toContain("场景设置");
-  expect(
-    container.querySelector<HTMLSelectElement>(
-      '[aria-label="全局字体"]',
-    )?.value,
-  ).toBe("Arial");
-  const fontDescription = container.querySelector(
-    ".playable-global-font-description",
-  );
-  expect(fontDescription?.tagName).toBe("SMALL");
-  expect(fontDescription?.parentElement?.classList).toContain(
-    "playable-global-font-heading",
-  );
-  expect(fontDescription?.previousElementSibling?.textContent).toBe("全局字体");
-  const fontSelect = container.querySelector<HTMLSelectElement>(
-    '[aria-label="全局字体"]',
-  )!;
-  const fontRow = fontSelect.closest(".playable-global-font-row");
-  const scanFontsButton = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="扫描系统字体"]',
-  )!;
-  const addFontFolderButton = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="添加字体文件夹"]',
-  )!;
-  expect(fontRow?.contains(scanFontsButton)).toBe(true);
-  expect(fontRow?.contains(addFontFolderButton)).toBe(true);
-  expect(scanFontsButton.title).toBe("扫描系统字体");
-  expect(addFontFolderButton.title).toBe("添加字体文件夹");
-  expect(scanFontsButton.textContent).toBe("");
-  expect(addFontFolderButton.textContent).toBe("");
-  await act(async () => scanFontsButton.click());
-  expect(onScanSystemFonts).toHaveBeenCalledOnce();
-  await act(async () => addFontFolderButton.click());
-  expect(onAddFontDirectory).toHaveBeenCalledOnce();
-  expect(container.querySelector(".playable-global-font-folder")?.textContent).toContain("User fonts");
+  expect(container.querySelector('[aria-label="全局字体"]')).toBeNull();
+  expect(container.querySelector('[aria-label="扫描系统字体"]')).toBeNull();
   const sceneSettings = container.querySelector<HTMLDetailsElement>(
     ".playable-preview-media",
   );
@@ -1564,11 +1371,6 @@ it("keeps global font controls while removing node return and settings controls"
   expect(sceneSettings?.open).toBe(false);
   await act(async () => sceneSettings?.querySelector("summary")?.click());
   expect(sceneSettings?.open).toBe(true);
-  const gameFunctionSettings = container.querySelector(
-    ".playable-preview-game-function-settings",
-  );
-  expect(gameFunctionSettings?.textContent).not.toContain("游戏设置按钮");
-  expect(gameFunctionSettings?.textContent).not.toContain("返回按钮");
   expect(
     [...container.querySelectorAll(".playable-preview-secondary-text")].map(
       (item) => item.textContent,
@@ -1605,11 +1407,7 @@ it("keeps global font controls while removing node return and settings controls"
         )?.textContent,
     ),
   ).toEqual(["背景素材"]);
-  const buttonSettings = container.querySelector(
-    ".playable-preview-motion-library",
-  );
-  expect(buttonSettings?.contains(gameFunctionSettings)).toBe(true);
-  expect(buttonSettings?.children[1]).toBe(gameFunctionSettings);
+  expect(container.textContent).toContain("共用现有出口");
   const removeBackgroundButton = [
     ...container.querySelectorAll<HTMLButtonElement>(
       ".playable-preview-media button",
@@ -1673,22 +1471,17 @@ it("configures a source-backed ring countdown and offers the shared asset picker
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         motionSignals={[{ id: "success", label: "Success" }]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onChooseMotionRing={onChooseMotionRing}
         motionRingAssetId="ring-asset"
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -1753,7 +1546,6 @@ it("configures consecutive clicks and an exit for the bouncing click preset", as
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         motionSignals={[
@@ -1763,14 +1555,10 @@ it("configures consecutive clicks and an exit for the bouncing click preset", as
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onWriteButtonSignal={vi.fn(async () => true)}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -1828,20 +1616,15 @@ it("stages a button feedback preset until it is applied to the selection", async
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -1929,6 +1712,83 @@ it("stages a button feedback preset until it is applied to the selection", async
   );
 });
 
+it.each([
+  ["click", "builtin:button-feedback", "button-feedback"],
+  ["hold", "builtin:hold-charge", "hold-charge"],
+  ["swipe", "builtin:swipe-button", "swipe-button"],
+] as const)(
+  "combines the %s interaction preset with the selected button appearance",
+  async (_interaction, presetValue, expectedKind) => {
+    const onApplyMotion = vi.fn(async () => {});
+    const selection = {
+      nodeId: "start",
+      source: "nodes/start/index.html:1:1",
+      cssPath: "button.choice",
+      tag: "button",
+      text: "Continue",
+      motion: {
+        kind: "button-feedback" as const,
+        mode: "visual" as const,
+        duration: 0.1,
+        feedback: "hover-press" as const,
+      },
+      box: { x: 0, y: 0, width: 100, height: 40 },
+    };
+    await act(async () =>
+      root.render(
+        <PreviewToolbar
+          tool="select"
+          disabled={false}
+          picks={1}
+          motionSelection={selection}
+          motionSignals={[]}
+          mediaState={{ currentTime: 0, duration: 30, paused: true }}
+          onMediaCommand={vi.fn()}
+          onDeleteSelected={vi.fn()}
+          onInteractionTiming={vi.fn()}
+          onApplyMotion={onApplyMotion}
+          onTool={vi.fn()}
+        />,
+      ),
+    );
+
+    const choose = async (selector: string, value: string) => {
+      const control = container.querySelector<HTMLSelectElement>(selector)!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
+          .set!.call(control, value);
+        control.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    const theme = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="按钮风格"]',
+    )!;
+    expect(
+      [...theme.options].map((option) => option.textContent?.trim()),
+    ).toEqual(["系统", "古风", "现代"]);
+    await choose('select[aria-label="按钮风格"]', "ancient");
+    await choose('select[aria-label="按键预设"]', presetValue);
+    expect(
+      container.querySelector('select[aria-label="按键预设"]')?.textContent,
+    ).toContain("古风");
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          ".playable-preview-motion-apply-button",
+        )
+        ?.click(),
+    );
+
+    expect(onApplyMotion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: expectedKind,
+        buttonTheme: "ancient",
+      }),
+      true,
+    );
+  },
+);
+
 it("lets button base and progress bar images be selected independently", async () => {
   const onApplyMotion = vi.fn(async () => {});
   const onAddButtonPreset = vi.fn(async () => {});
@@ -1940,14 +1800,11 @@ it("lets button base and progress bar images be selected independently", async (
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "success", label: "Continue" }]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onAddButtonPreset={onAddButtonPreset}
@@ -1958,8 +1815,6 @@ it("lets button base and progress bar images be selected independently", async (
         motionPressedAssetId="pressed-image"
         motionBarAssetId="bar-image"
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2014,7 +1869,6 @@ it("passes the edited progress image placement to its replacement picker", async
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={{
           nodeId: "start",
@@ -2037,14 +1891,10 @@ it("passes the edited progress image placement to its replacement picker", async
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onChooseMotionBar={onChooseMotionBar}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2063,6 +1913,7 @@ it("passes the edited progress image placement to its replacement picker", async
 
 it("edits a selected button's label without overriding its preset shape", async () => {
   const onApplyMotion = vi.fn(async (..._args: unknown[]) => {});
+  const onApplyButtonAppearance = vi.fn(async () => true);
   const onAddFontDirectory = vi.fn(async () => {});
   const onEditButtonLabel = vi.fn(async () => true);
   const onWriteButtonSignal = vi.fn(async () => true);
@@ -2094,7 +1945,6 @@ it("edits a selected button's label without overriding its preset shape", async 
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         motionSignals={[]}
@@ -2104,16 +1954,12 @@ it("edits a selected button's label without overriding its preset shape", async 
         ]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={["Arial", "Microsoft YaHei"]}
-        onAddFontDirectory={onAddFontDirectory}
-        onTextStyle={vi.fn()}
         onEditButtonLabel={onEditButtonLabel}
         onWriteButtonSignal={onWriteButtonSignal}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
+        onApplyButtonAppearance={onApplyButtonAppearance}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2122,6 +1968,11 @@ it("edits a selected button's label without overriding its preset shape", async 
   expect(container.querySelector('[aria-label="点击特效库"]')).toBeNull();
   expect(container.querySelector('[aria-label="特效颜色"]')).toBeNull();
   expect(container.textContent).toContain("更换按键样式与动效");
+  const applyAppearance = [...container.querySelectorAll<HTMLButtonElement>("button")]
+    .find((button) => button.textContent?.includes("应用外观到相同类型按钮"));
+  expect(applyAppearance).toBeDefined();
+  await act(async () => applyAppearance?.click());
+  expect(onApplyButtonAppearance).toHaveBeenCalledExactlyOnceWith(selection);
   expect(container.textContent).not.toContain("移除动效");
   expect(container.textContent).not.toContain("删除按键");
   expect(
@@ -2247,22 +2098,17 @@ it("edits a button exit name without editing the button text", async () => {
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         motionSignals={[]}
         buttonSignals={[{ id: "next", label: "Continue" }]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onEditButtonLabel={onEditButtonLabel}
         onWriteButtonSignalLabel={onWriteButtonSignalLabel}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2295,7 +2141,6 @@ it("resizes or removes the selected progress image without removing its motion",
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={{
           nodeId: "start",
@@ -2316,13 +2161,9 @@ it("resizes or removes the selected progress image without removing its motion",
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2402,7 +2243,6 @@ it("moves normal and pressed button image replacement into button presets", asyn
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={{
           nodeId: "start",
@@ -2418,15 +2258,11 @@ it("moves normal and pressed button image replacement into button presets", asyn
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onChooseButtonNormal={onChooseButtonNormal}
         onChooseButtonPressed={onChooseButtonPressed}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2461,7 +2297,6 @@ it("maps a selected option button to a shared result exit", async () => {
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={selection}
         buttonSignals={[
@@ -2473,14 +2308,10 @@ it("maps a selected option button to a shared result exit", async () => {
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onWriteButtonSignal={onWriteButtonSignal}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2516,7 +2347,6 @@ it("creates shared outcomes and uses them for a new QTE preset when selected", a
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         buttonSignals={[
           { id: "answer-correct", label: "Correct" },
@@ -2529,16 +2359,12 @@ it("creates shared outcomes and uses them for a new QTE preset when selected", a
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onCreateSharedAnswerSignals={onCreateSharedAnswerSignals}
         onDeleteSharedAnswerSignals={onDeleteSharedAnswerSignals}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2616,20 +2442,15 @@ it("explains why a new button cannot be added until its shared exit is selected"
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         buttonSignals={[{ id: "next", label: "Continue" }]}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2668,20 +2489,15 @@ it("adds a start-game button preset with an automatic shape", async () => {
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "start", label: "Start" }]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2729,20 +2545,15 @@ it("adds one back-button preset that appears after the scene video ends", async 
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "choice-a", label: "Option A" }]}
         mediaState={{ currentTime: 0, duration: 20, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2802,7 +2613,6 @@ it("keeps button presets available with no selection and creates a full button",
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[
           { id: "success", label: "Continue" },
@@ -2811,14 +2621,10 @@ it("keeps button presets available with no selection and creates a full button",
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -2936,7 +2742,7 @@ it("keeps button presets available with no selection and creates a full button",
   expect(onAddButtonPreset).toHaveBeenLastCalledWith(
     expect.objectContaining({
       kind: "button-feedback",
-      buttonShape: "circle",
+      buttonShape: "rectangle",
       mode: "interactive",
       feedback: "bounce-hover-press",
       interaction: "multi-click",
@@ -2966,7 +2772,7 @@ it("keeps button presets available with no selection and creates a full button",
   expect(onAddButtonPreset).toHaveBeenLastCalledWith(
     expect.objectContaining({
       kind: "button-feedback",
-      buttonShape: "circle",
+      buttonShape: "rectangle",
       mode: "visual",
       feedback: "ripple-hint",
     }),
@@ -2981,27 +2787,22 @@ it("keeps button presets available with no selection and creates a full button",
   expect(onApplyMotion).not.toHaveBeenCalled();
 });
 
-it("adds a countdown button with its automatic shape", async () => {
+it("keeps built-in buttons rectangular without changing interaction presets", async () => {
   const onAddButtonPreset = vi.fn(async () => {});
   await act(async () =>
     root.render(
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "success", label: "Continue" }]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -3042,19 +2843,14 @@ it("sets the text on a new button preset without a per-button font control", asy
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "next", label: "Continue" }]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={["Arial", "Microsoft YaHei"]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -3101,19 +2897,14 @@ it("allows clearing and editing the default text before adding a button", async 
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "next", label: "Continue" }]}
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -3161,7 +2952,6 @@ it("configures all parts of the swipe button before adding it", async () => {
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[
           { id: "success", label: "Success" },
@@ -3170,14 +2960,10 @@ it("configures all parts of the swipe button before adding it", async () => {
         mediaState={{ currentTime: 0, duration: 0, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -3214,7 +3000,7 @@ it("configures all parts of the swipe button before adding it", async () => {
       mode: "interactive",
       interaction: "swipe-down",
       swipeBehavior: "one-way",
-      buttonShape: "circle",
+      buttonShape: "rectangle",
       swipeStyle: "floating",
       signal: "success",
       timeoutSignal: "failure",
@@ -3246,20 +3032,15 @@ it("removes button background-image sizing controls and keeps element scaling", 
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={pick}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -3293,23 +3074,17 @@ it("keeps the selected element's proportional scale visible and commits it", asy
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={1}
         motionSelection={pick}
         motionSignals={[]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
-        buttonSettings={<div className="test-button-settings" />}
         onPreviewElementScale={onPreviewElementScale}
         onCommitElementScale={onCommitElementScale}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );
@@ -3333,9 +3108,6 @@ it("keeps the selected element's proportional scale visible and commits it", asy
       ?.textContent,
   ).toBe("Continue");
   expect(functionSettings?.children[1]).toBe(scaleGroup);
-  expect(scaleGroup?.nextElementSibling).toBe(
-    container.querySelector(".test-button-settings"),
-  );
   await act(async () => {
     Object.defineProperty(slider, "value", {
       configurable: true,
@@ -3402,19 +3174,14 @@ it("adds a button without click effect preset controls", async () => {
       <PreviewToolbar
         tool="select"
         disabled={false}
-        strokes={0}
         picks={0}
         motionSignals={[{ id: "next", label: "Continue" }]}
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
-        fonts={[]}
-        onTextStyle={vi.fn()}
         onInteractionTiming={vi.fn()}
         onApplyMotion={vi.fn(async () => {})}
         onAddButtonPreset={onAddButtonPreset}
         onTool={vi.fn()}
-        onUndoStroke={vi.fn()}
-        onClearStrokes={vi.fn()}
       />,
     ),
   );

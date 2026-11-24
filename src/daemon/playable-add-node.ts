@@ -1822,6 +1822,7 @@ function storyTreeActionLabel(
 ): string {
   return beat.text
     .replace(/^(?:选项|选择|操作)\s*(?:[A-Z]\s*\d*|[一二三四五六七八九十\d]+)?\s*[:：、.．-]?\s*/u, "")
+    .replace(/[，,；;]\s*(?:前往|进入|跳转至|跳转到)\s*[^，,。；;]+[。.!！]?\s*$/u, "")
     .replace(/[，,；;]\s*(?:[\p{L}\p{N}·]{1,24}\s*)?好感(?:度)?\s*(?:增加|减少|提升|下降|上升|降低|[+\-])\s*\d+(?:\.\d+)?\s*$/u, "")
     .trim()
     .slice(0, MAX_TITLE_LENGTH) || beat.text.slice(0, MAX_TITLE_LENGTH);

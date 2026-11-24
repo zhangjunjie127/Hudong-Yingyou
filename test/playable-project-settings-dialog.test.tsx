@@ -92,7 +92,7 @@ describe("Playable project settings dialog", () => {
     ).not.toBeNull();
   });
 
-  it.each(["video-assets", "ui-assets", "all-assets"] as const)(
+  it.each(["video-assets", "ui-assets", "all-assets", "tomato-handoff"] as const)(
     "exports the selected %s format",
     async (format) => {
     const onExport = vi.fn(async () => {});
@@ -123,7 +123,7 @@ describe("Playable project settings dialog", () => {
     },
   );
 
-  it("offers only the four current export formats", async () => {
+  it("offers the asset, Tomato handoff and Douyin exports in order", async () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
@@ -138,7 +138,7 @@ describe("Playable project settings dialog", () => {
       ),
     );
     expect(Array.from(container.querySelectorAll<HTMLInputElement>('.playable-settings-export-scroll input[type="radio"]'), (input) => input.value)).toEqual([
-      "video-assets", "ui-assets", "all-assets", "douyin-mini-app",
+      "video-assets", "ui-assets", "all-assets", "tomato-handoff", "douyin-mini-app",
     ]);
   });
 

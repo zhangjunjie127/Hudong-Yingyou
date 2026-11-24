@@ -78,6 +78,7 @@ import {
   type PlayableMotionConfig,
 } from "../shared/playable-motion.js";
 import type { PlayablePickResult } from "../shared/playable-picker.js";
+import { applyPlayableButtonAppearance } from "../shared/playable-button-appearance.js";
 import {
   isPlayableStoryEnding,
   withPlayableStoryOption,
@@ -89,9 +90,7 @@ import type {
   PlayableElementCopy,
   PlayableInteractionTimingEdit,
   PlayableMove,
-  PlayableTextCreate,
   PlayableTextEdit,
-  PlayableTextStyleEdit,
   PlayableTransformEdit,
 } from "../shared/playable-player-protocol.js";
 
@@ -99,7 +98,6 @@ import {
   parsePlayableSourceLocation,
   playableSourceLocationByCssPath,
   insertPlayableElementCopies,
-  insertPlayableText,
   removePlayableElement,
   removePlayableElementByCssPath,
   removePlayableTextPart,
@@ -141,6 +139,7 @@ import {
 } from "./playable-node-workbench.js";
 import { PlayableEdge } from "./playable-edge.js";
 import { PlayableProjectSettingsDialog } from "./playable-project-settings-dialog.js";
+import { writeExportToFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { requestPlaytestStart } from "./playable-playtest.js";
 import type { PlayableChatState } from "./playable-chat.js";
 import {
@@ -299,12 +298,14 @@ export function PlayableEditorWorkspace({
     codeRevision: number;
     definition: NodePlayerDefinition;
   }>();
-  const builtDefinition =
+  // Keep the last validated buttons on the canvas while a local save is revalidated.
+  const previewDefinition =
     builtDefinitionState?.projectId === projectId &&
-    builtDefinitionState.workspaceRevision === workspaceRevision &&
-    builtDefinitionState.codeRevision === codeRevision
+    builtDefinitionState.workspaceRevision === workspaceRevision
       ? builtDefinitionState.definition
       : undefined;
+  const builtDefinition =
+    builtDefinitionState?.codeRevision === codeRevision ? previewDefinition : undefined;
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [building, setBuilding] = useState(false);
   const [playtesting, setPlaytesting] = useState(false);
@@ -322,6 +323,7 @@ export function PlayableEditorWorkspace({
   const saveChain = useRef(Promise.resolve());
   const undoHistory = useRef<HistoryEntry[]>([]);
   const redoHistory = useRef<HistoryEntry[]>([]);
+  const pendingSceneWrites = useRef(new Set<Promise<unknown>>());
   /** What the editor last wrote to each source file it changed, for undo to swap back. */
   const writtenSources = useRef<Record<string, string>>({});
   const historyObserved = useRef<NodeCodebase | undefined>(undefined);
@@ -795,7 +797,8 @@ export function PlayableEditorWorkspace({
   }
 
   function undoEditorChange(): Promise<void> | undefined {
-    if (!codebase) return undefined;
+    const current = latestCodebase.current ?? codebase;
+    if (!current) return undefined;
     historyNextLabel.current = undefined;
     window.clearTimeout(historyTimer.current);
     historyTimer.current = undefined;
@@ -807,19 +810,34 @@ export function PlayableEditorWorkspace({
     historyPendingBase.current = undefined;
     historyPendingLabel.current = undefined;
     historyNextLabel.current = undefined;
-    const restored = restoreHistory(next, codebase);
+    const restored = restoreHistory(next, current);
     redoHistory.current.push(restored.entry);
     return restored.saved;
   }
 
   function redoEditorChange(): Promise<void> | undefined {
-    if (!codebase || historyPendingBase.current) return undefined;
+    const current = latestCodebase.current ?? codebase;
+    if (!current || historyPendingBase.current) return undefined;
     historyNextLabel.current = undefined;
     const next = redoHistory.current.pop();
     if (!next) return undefined;
-    const restored = restoreHistory(next, codebase);
+    const restored = restoreHistory(next, current);
     undoHistory.current.push(restored.entry);
     return restored.saved;
+  }
+
+  function trackSceneWrite<T>(operation: Promise<T>): Promise<T> {
+    pendingSceneWrites.current.add(operation);
+    void operation.then(() => pendingSceneWrites.current.delete(operation), () => pendingSceneWrites.current.delete(operation));
+    return operation;
+  }
+
+  async function sceneHistoryCommand(command: "undo" | "redo"): Promise<boolean> {
+    await Promise.allSettled([...pendingSceneWrites.current]);
+    const operation = command === "undo" ? undoEditorChange() : redoEditorChange();
+    if (!operation) return false;
+    await operation;
+    return true;
   }
 
   function beginHistoryGesture(): void {
@@ -1222,20 +1240,6 @@ export function PlayableEditorWorkspace({
     await save({ graph, editorLayout: current.editorLayout });
   }
 
-  async function writeGlobalFontFamily(fontFamily: string): Promise<void> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current) return;
-    const family = fontFamily.trim();
-    if (family.length > 120 || current.graph.globalFontFamily === family) return;
-    const graph = structuredClone(current.graph);
-    if (family) graph.globalFontFamily = family;
-    else delete graph.globalFontFamily;
-    await writeGraph(
-      graph,
-      t("playableWorkbench.historySetGlobalFont"),
-    );
-  }
-
   /**
    * Adopts a graph and writes source files with it as one undoable step.
    * `before` holds what the files held, for undo to put back.
@@ -1313,28 +1317,6 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  /** Adds new text at the preview position as one undoable source edit. */
-  async function writeTextCreate(
-    edit: PlayableTextCreate,
-  ): Promise<string | undefined> {
-    const graph = codebase?.graph;
-    const node = graph?.nodes.find((candidate) => candidate.id === edit.nodeId);
-    if (!graph || !node) return undefined;
-    const path = node.source.html;
-    const file = await getWorkspaceFile(projectId, path);
-    if (file.content === undefined || file.truncated) return undefined;
-    const before = file.content;
-    const inserted = insertPlayableText(before, edit);
-    if (!inserted) return undefined;
-    await writeSources(
-      graph,
-      { [path]: inserted.html },
-      { [path]: before },
-      t("playableWorkbench.historyAddText"),
-    );
-    return `${path}:${inserted.line}:${inserted.column}`;
-  }
-
   async function writeElementCopies(
     copies: PlayableElementCopy[],
   ): Promise<Record<string, string> | undefined> {
@@ -1379,49 +1361,6 @@ export function PlayableEditorWorkspace({
       t("playableWorkbench.historyPasteAssets"),
     );
     return inserted.sources;
-  }
-
-  /** Writes a font choice made by the Text tool back to the selected element. */
-  async function writeTextStyle(edit: PlayableTextStyleEdit): Promise<boolean> {
-    const graph = codebase?.graph;
-    const location = edit.pick.source
-      ? parsePlayableSourceLocation(edit.pick.source)
-      : undefined;
-    const node = graph?.nodes.find(
-      (candidate) => candidate.id === edit.pick.nodeId,
-    );
-    if (
-      !graph ||
-      !location ||
-      !node ||
-      node.source.html !== location.file ||
-      !edit.inPlace
-    )
-      return false;
-    const file = await getWorkspaceFile(projectId, location.file);
-    const before = file.truncated ? undefined : file.content;
-    if (before === undefined) return false;
-    const property =
-      edit.property === "fontFamily" ? "font-family" : "font-size";
-    const value =
-      edit.property === "fontFamily"
-        ? edit.value.replace(/[;"']/g, "").trim()
-        : edit.value;
-    const html = setPlayableElementStyle(
-      before,
-      location,
-      edit.pick.tag,
-      property,
-      value,
-    );
-    if (html === undefined) return false;
-    await writeSources(
-      graph,
-      { [location.file]: html },
-      { [location.file]: before },
-      t("playableWorkbench.historyChangeTextStyle"),
-    );
-    return true;
   }
 
   /** Writes a non-video element's appearance delay back to its source element. */
@@ -1619,6 +1558,37 @@ export function PlayableEditorWorkspace({
           : config
             ? t("playableWorkbench.historySetAnimation")
             : t("playableWorkbench.historyRemoveAnimation"),
+    );
+    return true;
+  }
+
+  async function writeButtonAppearance(
+    pick: PlayablePickResult,
+  ): Promise<boolean> {
+    const current = latestCodebase.current ?? codebase;
+    const graph = current?.graph;
+    const node = graph?.nodes.find((candidate) => candidate.id === pick.nodeId);
+    if (!graph || !node || pick.tag !== "button" || !pick.source) return false;
+    const paths = [...new Set(graph.nodes.map((candidate) => candidate.source.html))];
+    const files = await Promise.all(paths.map((path) => getWorkspaceFile(projectId, path)));
+    if (files.some((file) => file.truncated || file.content === undefined)) return false;
+    const sourceMap = Object.fromEntries(
+      paths.map((path, index) => [path, files[index]!.content!]),
+    );
+    const result = applyPlayableButtonAppearance(
+      graph,
+      node.id,
+      node.source.html,
+      pick.source,
+      sourceMap,
+    );
+    if (!result || !result.updatedButtons) return false;
+    if (!Object.keys(result.sources).length && result.graph === graph) return true;
+    await writeSources(
+      result.graph,
+      result.sources,
+      result.before,
+      t("playableWorkbench.historyApplyButtonAppearance"),
     );
     return true;
   }
@@ -2579,14 +2549,22 @@ export function PlayableEditorWorkspace({
     }
   }
 
-  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions): Promise<void> {
+  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory): Promise<void> {
     if (!codebase || building) return;
     setBuilding(true);
     try {
       await save(codebase);
+      const downloadUrl = await prepareStoryDownload(projectId, format, miniApp);
+      const filename = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_");
+      if (folder) {
+        const response = await fetch(downloadUrl);
+        if (!response.ok || !response.body) throw new Error(t("storySettings.exportRequestFailed"));
+        await writeExportToFolder(folder, filename, response.body);
+        return;
+      }
       const link = document.createElement("a");
-      link.href = await prepareStoryDownload(projectId, format, miniApp);
-      link.download = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`;
+      link.href = downloadUrl;
+      link.download = filename;
       document.body.append(link);
       link.click();
       link.remove();
@@ -2623,19 +2601,19 @@ export function PlayableEditorWorkspace({
       string,
       ReturnType<typeof getPlayableNodeButtonPreviews>
     >();
-    if (!builtDefinition) return previews;
+    if (!previewDefinition) return previews;
     for (const [nodeId, compiledNode] of Object.entries(
-      builtDefinition.compiled.nodes,
+      previewDefinition.compiled.nodes,
     ))
       previews.set(
         nodeId,
         getPlayableNodeButtonPreviews(
           compiledNode.html,
-          builtDefinition.graph.assets,
+          previewDefinition.graph.assets,
         ),
       );
     return previews;
-  }, [builtDefinition]);
+  }, [previewDefinition]);
   const renderedNodes = useMemo(() => {
     const pendingRemovalNodeIds = new Set(
       storyTreeCanvasStatus?.pendingRemovalNodeIds ?? [],
@@ -3033,13 +3011,10 @@ export function PlayableEditorWorkspace({
           onRename={(title) => renameNode(openedNode.id, title)}
           {...(onAskAgent ? { onAskAgent } : {})}
           {...(onSendToAgent ? { onSendToAgent } : {})}
-          onWriteText={writeText}
-          onWriteTextCreate={writeTextCreate}
+          onWriteText={(edit) => trackSceneWrite(writeText(edit))}
           onWriteElementCopies={writeElementCopies}
-          onHistoryCommand={(command) => {
-            return command === "undo"
-              ? undoEditorChange()
-              : redoEditorChange();
+          onHistoryCommand={async (command) => {
+            await sceneHistoryCommand(command);
           }}
           elementClipboardCommand={elementClipboardCommand}
           onElementClipboardCommandApplied={(sequence) =>
@@ -3047,9 +3022,9 @@ export function PlayableEditorWorkspace({
               current?.sequence === sequence ? undefined : current,
             )
           }
-          onWriteTextStyle={writeTextStyle}
           onWriteInteractionTimings={writeInteractionTimings}
           onWriteMotion={writeMotion}
+          onApplyButtonAppearance={writeButtonAppearance}
           onReplaceButtonAsset={replaceButtonAsset}
           onSetButtonPressedAsset={setButtonPressedAsset}
           onAddButtonPreset={(
@@ -3083,9 +3058,9 @@ export function PlayableEditorWorkspace({
           onWriteButtonSignal={writeButtonSignal}
           onWriteButtonSignalLabel={writeButtonSignalLabel}
           onWriteButtonAssetScale={writeButtonAssetScale}
-          onWriteMove={writeMove}
-          onWriteTransform={writeTransform}
-          onWriteDelete={writeDelete}
+          onWriteMove={(move) => trackSceneWrite(writeMove(move))}
+          onWriteTransform={(edit) => trackSceneWrite(writeTransform(edit))}
+          onWriteDelete={(edit) => trackSceneWrite(writeDelete(edit))}
           onWriteAffection={(config) =>
             writeAffectionConfig(openedNode.id, config)
           }
@@ -3098,7 +3073,6 @@ export function PlayableEditorWorkspace({
             await writeGraph(graph);
             return assetId;
           }}
-          onWriteGlobalFontFamily={writeGlobalFontFamily}
           onSetBackdrop={(asset) => writeBackdrop(openedNode.id, asset)}
           onRemoveBackdrop={() => removeBackdrop(openedNode.id)}
           onWriteNoInputMode={(mode) =>

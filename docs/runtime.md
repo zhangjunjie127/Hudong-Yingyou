@@ -46,6 +46,12 @@ The renderer receives a small runtime event stream over SSE rather than Pi's
 internal event objects. Reconnects replay recent events, and conversations are
 restored from Pi's session files, so a reload does not lose or duplicate turns.
 
+The conversation history menu can delete an idle conversation after confirmation.
+This removes its session history and local composer draft while keeping the
+project and its workspace files. Other open views receive the deletion event.
+Images in conversation messages can be opened in a larger preview and closed
+with Escape.
+
 Preview failures stay with their project and do not stop the daemon. Restart the
 local development command if the daemon itself exits.
 See [preview configuration and lifecycle](preview-runtime.md) for startup modes,

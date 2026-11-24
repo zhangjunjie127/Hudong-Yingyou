@@ -10,6 +10,7 @@ import {
   PLAYABLE_BUTTON_ASSET_SCALE_MAX,
   PLAYABLE_BUTTON_ASSET_SCALE_MIN,
   PLAYABLE_BUTTON_FEEDBACKS,
+  PLAYABLE_BUTTON_THEMES,
   type PlayableButtonAction,
   type PlayableMotionConfig,
   type PlayableNoInputMode,
@@ -50,15 +51,12 @@ export type PlayablePreviewTool = "select" | "text" | "move";
 
 export type PlayablePreviewShortcut =
   | "select"
-  | "text"
   | "move"
-  | "draw"
   | "toggle-playback";
 
 export type PlayableMediaCommand =
   | { command: "play" }
   | { command: "pause" }
-  | { command: "vr-eye-preview"; nodeId: string; eye: "full" | "left" | "right" }
   | {
       command: "set-backdrop";
       nodeId: string;
@@ -229,6 +227,9 @@ export interface PlayableMotionCommand {
   buttonSignal?: string;
   /** Updates the selected button's visible label in the live preview. */
   buttonText?: string;
+  /** Updates only the label, leaving the running interaction unchanged. */
+  buttonTextOnly?: boolean;
+  applyButtonPreset?: boolean;
   assetId?: string;
   assetScaleX?: number;
   assetScaleY?: number;
@@ -811,6 +812,11 @@ export function isPlayableHostMessage(
       (command.buttonText !== undefined &&
         (typeof command.buttonText !== "string" ||
           command.buttonText.length > 120)) ||
+      (command.buttonTextOnly !== undefined &&
+        (typeof command.buttonTextOnly !== "boolean" ||
+          (command.buttonTextOnly && typeof command.buttonText !== "string"))) ||
+      (command.applyButtonPreset !== undefined &&
+        typeof command.applyButtonPreset !== "boolean") ||
       (command.assetId !== undefined && typeof command.assetId !== "string") ||
       (command.assetScaleX !== undefined &&
         (typeof command.assetScaleX !== "number" ||
@@ -853,11 +859,6 @@ export function isPlayableHostMessage(
       isRecord(value.command) &&
       (value.command.command === "play" ||
         value.command.command === "pause" ||
-        (value.command.command === "vr-eye-preview" &&
-          typeof value.command.nodeId === "string" &&
-          (value.command.eye === "full" ||
-            value.command.eye === "left" ||
-            value.command.eye === "right")) ||
         (value.command.command === "set-backdrop" &&
           typeof value.command.nodeId === "string" &&
           typeof value.command.sequence === "number" &&
@@ -1223,9 +1224,7 @@ export function isPlayableFrameMessage(
   if (value.kind === "putenggame:playable:keyboard-shortcut")
     return (
       value.shortcut === "select" ||
-      value.shortcut === "text" ||
       value.shortcut === "move" ||
-      value.shortcut === "draw" ||
       value.shortcut === "toggle-playback"
     );
   if (value.kind === "putenggame:playable:activity") return true;
@@ -1328,6 +1327,10 @@ function isValidPlayableMotionConfig(value: unknown): value is PlayableMotionCon
     (value.feedback === undefined ||
       PLAYABLE_BUTTON_FEEDBACKS.includes(
         value.feedback as (typeof PLAYABLE_BUTTON_FEEDBACKS)[number],
+      )) &&
+    (value.buttonTheme === undefined ||
+      PLAYABLE_BUTTON_THEMES.includes(
+        value.buttonTheme as (typeof PLAYABLE_BUTTON_THEMES)[number],
       )) &&
     (value.kind !== "button-feedback" ||
       (value.feedback !== undefined &&

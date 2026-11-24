@@ -4,16 +4,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
   ArrowRight,
   ArrowLeft,
   ArrowUp,
-  Brush,
   Film,
-  FolderOpen,
   Image,
   ImageOff,
   Music2,
@@ -25,12 +22,9 @@ import {
   Move,
   Pause,
   Play,
-  Redo2,
   RotateCcw,
   ArrowDownToLine,
   Trash2,
-  Type,
-  Undo2,
   X,
   type IconComponent,
 } from "./icons.js";
@@ -55,21 +49,14 @@ import type {
   PlayablePreviewShortcut,
   PlayableMove,
   PlayablePreviewOptions,
-  PlayableTextCreate,
   PlayableTextEdit,
-  PlayableTextSelection,
-  PlayableTextStyleCommand,
-  PlayableTextStyleEdit,
   PlayableTransformEdit,
 } from "../shared/playable-player-protocol.js";
 import type {
   PlayableButtonAction,
   PlayableNoInputMode,
 } from "../shared/playable-motion.js";
-import {
-  playableTextPickWithSource,
-  type PlayablePickResult,
-} from "../shared/playable-picker.js";
+import type { PlayablePickResult } from "../shared/playable-picker.js";
 import type { NodeRuntimeSnapshot } from "../shared/playable-runtime.js";
 import type {
   LibrarySourceFolderCategory,
@@ -107,16 +94,10 @@ import {
 import { createMemoryStorage, NodePlayer } from "./playable-player.js";
 import { loadPlayableAssets } from "./playable-assets.js";
 import {
-  chooseBrowserFontDirectory,
-  rememberedBrowserFontDirectory,
-  scanBrowserSystemFonts,
-} from "./browser-fonts.js";
-import {
   playablePickKey,
   usePlayableChatReport,
   type PlayableChatState,
   type PlayableMediaAttachment,
-  type PlayableStroke,
 } from "./playable-chat.js";
 import { isTextEntry, undoShortcut } from "./editor-canvas.js";
 import { PlayableAffectionDialog } from "./playable-affection-dialog.js";
@@ -150,17 +131,6 @@ const TOAST_MS = 3500;
 const TOAST_LONG_MS = 6000;
 const PICK_LIMIT = 8;
 const NODE_PREVIEW_PAUSE_MENU_ITEMS = ["continue", "story-map", "exit"] as const;
-const FALLBACK_SYSTEM_FONTS = [
-  "Microsoft YaHei",
-  "SimSun",
-  "Arial",
-  "Segoe UI",
-  "Georgia",
-  "Times New Roman",
-  "system-ui",
-  "sans-serif",
-];
-const TEXT_SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 
 interface OpenFilePickerHandle {
   getFile(): Promise<File>;
@@ -198,7 +168,7 @@ export interface PreviewRuntime {
  * What the pointer does in the preview: play the game, pick elements for the
  * chat, edit text in place, move elements, or draw over it for the chat.
  */
-export type PreviewTool = "play" | "select" | "text" | "move" | "draw";
+export type PreviewTool = "play" | "select" | "move";
 
 /**
  * A short message over the preview: where an Exit would go, since the preview
@@ -231,14 +201,13 @@ export function PlayableNodeWorkbench({
   onAskAgent,
   onSendToAgent,
   onWriteText,
-  onWriteTextCreate,
   onWriteElementCopies,
   onHistoryCommand,
   elementClipboardCommand,
   onElementClipboardCommandApplied,
-  onWriteTextStyle,
   onWriteInteractionTimings,
   onWriteMotion,
+  onApplyButtonAppearance,
   onReplaceButtonAsset,
   onSetButtonPressedAsset,
   onAddButtonPreset,
@@ -252,7 +221,6 @@ export function PlayableNodeWorkbench({
   onWriteDelete,
   onWriteAffection,
   onAddAsset,
-  onWriteGlobalFontFamily,
   onSetBackdrop,
   onRemoveBackdrop,
   onWriteNoInputMode,
@@ -275,7 +243,6 @@ export function PlayableNodeWorkbench({
   /** Writes a text edit back to surface HTML; resolves false when it cannot be made in place. */
   onWriteText: (edit: PlayableTextEdit) => Promise<boolean>;
   /** Adds a positioned text element and returns its source location. */
-  onWriteTextCreate: (text: PlayableTextCreate) => Promise<string | undefined>;
   /** Persists copied preview elements and returns each new source location. */
   onWriteElementCopies: (
     copies: PlayableElementCopy[],
@@ -286,7 +253,6 @@ export function PlayableNodeWorkbench({
   elementClipboardCommand?: PlayableElementClipboardCommand;
   onElementClipboardCommandApplied?: (sequence: number) => void;
   /** Writes a font property back to the selected text element. */
-  onWriteTextStyle: (edit: PlayableTextStyleEdit) => Promise<boolean>;
   /** Writes a non-video element's appearance delay back to its source element. */
   onWriteInteractionTimings: (
     edits: PlayableInteractionTimingEdit[],
@@ -297,6 +263,7 @@ export function PlayableNodeWorkbench({
     assetId?: string,
     applyButtonPreset?: boolean,
   ) => Promise<boolean>;
+  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<boolean>;
   onReplaceButtonAsset: (
     pick: PlayablePickResult,
     asset: PlayableAssetRequest,
@@ -348,7 +315,6 @@ export function PlayableNodeWorkbench({
   onWriteAffection: (config: PlayableAffectionConfig) => Promise<void>;
   /** Declares an asset on the Scene and resolves with its ID once saved. */
   onAddAsset: (asset: PlayableAssetRequest) => Promise<string>;
-  onWriteGlobalFontFamily: (fontFamily: string) => Promise<void>;
   /**
    * Shows the asset as the Scene's background, as a step the editor's Undo
    * takes back; resolves false when the background cannot be set in place.
@@ -458,51 +424,17 @@ export function PlayableNodeWorkbench({
   const [pendingButtonPressedAsset, setPendingButtonPressedAsset] =
     useState<PlayableAssetRequest>();
   const motionSequence = useRef(0);
-  const [textStyleCommand, setTextStyleCommand] =
-    useState<PlayableTextStyleCommand>();
-  const textStyleSequence = useRef(0);
   const [snapshot, setSnapshot] = useState<NodeRuntimeSnapshot>();
   const [diagnostics, setDiagnostics] = useState<
     { message: string; at: string }[]
   >([]);
   const [tool, setTool] = useState<PreviewTool>("play");
   const moveWriteQueue = useRef(Promise.resolve());
-  const [textSelection, setTextSelection] = useState<PlayableTextSelection>();
   const [interactionSelections, setInteractionSelections] = useState<
     PlayableInteractionSelection[]
   >([]);
   const interactionSelection = interactionSelections.at(-1);
   const [picks, setPicks] = useState<PlayablePickResult[]>([]);
-  const [strokeHistory, setStrokeHistory] = useState<{
-    strokes: PlayableStroke[];
-    redo: PlayableStroke[];
-  }>({ strokes: [], redo: [] });
-  const strokes = strokeHistory.strokes;
-  const redoStrokes = strokeHistory.redo;
-  const undoStroke = useCallback(() => {
-    setStrokeHistory((current) => {
-      const stroke = current.strokes.at(-1);
-      if (!stroke) return current;
-      return {
-        strokes: current.strokes.slice(0, -1),
-        redo: [...current.redo, stroke],
-      };
-    });
-  }, []);
-  const redoStroke = useCallback(() => {
-    setStrokeHistory((current) => {
-      const stroke = current.redo.at(-1);
-      if (!stroke) return current;
-      return {
-        strokes: [...current.strokes, stroke],
-        redo: current.redo.slice(0, -1),
-      };
-    });
-  }, []);
-  const clearStrokes = useCallback(
-    () => setStrokeHistory({ strokes: [], redo: [] }),
-    [],
-  );
   const [media, setMedia] = useState<PlayableMediaAttachment[]>([]);
   const [mediaState, setMediaState] = useState<PlayableMediaState>({
     currentTime: 0,
@@ -510,15 +442,8 @@ export function PlayableNodeWorkbench({
     paused: true,
   });
   const [mediaCommand, setMediaCommand] = useState<PlayableMediaCommand>();
-  const [vrEyeReference, setVrEyeReference] = useState<"full" | "left" | "right">("full");
   const backdropUpdateSequence = useRef(0);
   const [storage] = useState(createMemoryStorage);
-  const {
-    fonts,
-    fontDirectoryName,
-    addFontDirectory,
-    scanSystemFonts,
-  } = useSystemFonts();
   const { toasts, show: showToast, dismiss: dismissToast } = usePreviewToasts();
   const page = useRef<HTMLElement>(null);
   const seenReport = useRef("");
@@ -531,14 +456,11 @@ export function PlayableNodeWorkbench({
 
   useEffect(() => {
     setTool("play");
-    setTextSelection(undefined);
     setInteractionSelections([]);
     setPicks([]);
-    setStrokeHistory({ strokes: [], redo: [] });
     setMedia([]);
     setMediaState({ currentTime: 0, duration: 0, paused: true });
     setMediaCommand(undefined);
-    setVrEyeReference("full");
     setMotionCommand(undefined);
     setMotionRingAsset(undefined);
     setMotionBarAsset(undefined);
@@ -558,7 +480,6 @@ export function PlayableNodeWorkbench({
   }, [picks.at(-1)?.cssPath]);
 
   useEffect(() => {
-    if (tool !== "text") setTextSelection(undefined);
     if (tool !== "select") setInteractionSelections([]);
     if (tool !== "select") setPicks([]);
   }, [tool]);
@@ -603,14 +524,12 @@ export function PlayableNodeWorkbench({
     graph,
     nodeId: node.id,
     picks,
-    strokes,
     media,
     onRemovePick: removePick,
     onClearPicks: () => {
       setPicks([]);
       setInteractionSelections([]);
     },
-    onClearDrawing: clearStrokes,
     onRemoveMedia: (assetId) =>
       setMedia((current) => current.filter((item) => item.assetId !== assetId)),
     onClearMedia: () => setMedia([]),
@@ -665,19 +584,11 @@ export function PlayableNodeWorkbench({
         return;
       const command = undoShortcut(event);
       if (!command) return;
-      if (command === "undo" && strokes.length > 0) {
-        event.preventDefault();
-        undoStroke();
-      } else if (command === "redo" && redoStrokes.length > 0) {
-        event.preventDefault();
-        redoStroke();
-      } else {
-        onPreviewHistoryCommand(command);
-      }
+      onPreviewHistoryCommand(command);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onPreviewHistoryCommand, redoStroke, redoStrokes.length, strokes.length, undoStroke]);
+  }, [onPreviewHistoryCommand]);
 
   /** Asks the AI now, or puts the request in the chat prompt when it cannot be sent. */
   const askAgent = useCallback(
@@ -720,13 +631,6 @@ export function PlayableNodeWorkbench({
     [askAgent, onWriteText, reserveRuntimeRefreshSkip, showToast],
   );
 
-  const onTextSelect = useCallback(
-    (selection: PlayableTextSelection | undefined) => {
-      setTextSelection(selection);
-    },
-    [],
-  );
-
   const onPasteElements = useCallback(
     async (copies: PlayableElementCopy[]) => {
       const releaseRefreshSkip = reserveRuntimeRefreshSkip();
@@ -745,97 +649,6 @@ export function PlayableNodeWorkbench({
       return undefined;
     },
     [onWriteElementCopies, reserveRuntimeRefreshSkip, showToast],
-  );
-
-  const onTextCreate = useCallback(
-    async (text: PlayableTextCreate) => {
-      const releaseRefreshSkip = reserveRuntimeRefreshSkip();
-      try {
-        const source = await onWriteTextCreate(text);
-        if (source) {
-          const withSource = (pick: PlayablePickResult) =>
-            playableTextPickWithSource(pick, {
-              id: text.id,
-              nodeId: text.nodeId,
-              source,
-            });
-          setPicks((current) => current.map(withSource));
-          setTextSelection((current) => {
-            if (!current) return current;
-            const pick = withSource(current.pick);
-            return pick === current.pick
-              ? current
-              : { ...current, pick, inPlace: true };
-          });
-          setInteractionSelections((current) =>
-            current.map((selection) => {
-              const pick = withSource(selection.pick);
-              return pick === selection.pick
-                ? selection
-                : { ...selection, pick, inPlace: true };
-            }),
-          );
-          return source;
-        }
-        releaseRefreshSkip();
-        showToast({ tone: "error", text: t("playableWorkbench.errorSaveText") });
-      } catch (cause) {
-        releaseRefreshSkip();
-        showToast({
-          tone: "error",
-          text: `${t("playableWorkbench.errorSaveText")}: ${errorMessage(cause)}`,
-        });
-      }
-      return undefined;
-    },
-    [onWriteTextCreate, reserveRuntimeRefreshSkip, showToast],
-  );
-
-  const onTextStyle = useCallback(
-    (property: PlayableTextStyleEdit["property"], value: string) => {
-      const selection = textSelection;
-      if (!selection || !value) return;
-      void (async () => {
-        const releaseRefreshSkip = reserveRuntimeRefreshSkip();
-        try {
-          if (!selection.inPlace) {
-            releaseRefreshSkip();
-            showToast({ tone: "error", text: t("playableWorkbench.errorSaveTextFont") });
-            return;
-          }
-          if (
-            !(await onWriteTextStyle({
-              pick: selection.pick,
-              property,
-              value,
-              inPlace: selection.inPlace,
-            }))
-          ) {
-            releaseRefreshSkip();
-            showToast({ tone: "error", text: t("playableWorkbench.errorSaveTextFont") });
-            return;
-          }
-          setTextSelection((current) =>
-            current && current.pick.cssPath === selection.pick.cssPath
-              ? { ...current, [property]: value }
-              : current,
-          );
-          setTextStyleCommand({
-            sequence: ++textStyleSequence.current,
-            pick: selection.pick,
-            property,
-            value,
-          });
-        } catch (cause) {
-          releaseRefreshSkip();
-          showToast({
-            tone: "error",
-            text: `无法保存字体设置：${errorMessage(cause)}`,
-          });
-        }
-      })();
-    },
-    [onWriteTextStyle, reserveRuntimeRefreshSkip, showToast, textSelection],
   );
 
   const editButtonLabel = useCallback(
@@ -860,6 +673,26 @@ export function PlayableNodeWorkbench({
           });
           return false;
         }
+        setPicks((current) =>
+          current.map((item) =>
+            playablePickKey(item) === playablePickKey(pick)
+              ? { ...item, text: after, sourceText: after }
+              : item,
+          ),
+        );
+        setInteractionSelections((current) =>
+          current.map((item) =>
+            playablePickKey(item.pick) === playablePickKey(pick)
+              ? { ...item, pick: { ...item.pick, text: after, sourceText: after } }
+              : item,
+          ),
+        );
+        setMotionCommand({
+          sequence: ++motionSequence.current,
+          target: { kind: "element", pick },
+          buttonText: after,
+          buttonTextOnly: true,
+        });
         return true;
       } catch (cause) {
         releaseRefreshSkip();
@@ -1075,7 +908,12 @@ export function PlayableNodeWorkbench({
         setPicks((current) =>
           current.map((item) =>
             playablePickKey(item) === playablePickKey(appliedPick)
-              ? { ...appliedPick, motion: config }
+              ? {
+                  ...appliedPick,
+                  text: buttonText ?? item.text,
+                  sourceText: buttonText ?? item.sourceText,
+                  motion: config,
+                }
               : item,
           ),
         );
@@ -1084,7 +922,12 @@ export function PlayableNodeWorkbench({
             playablePickKey(item.pick) === playablePickKey(appliedPick)
               ? {
                   ...item,
-                  pick: { ...appliedPick, motion: config },
+                  pick: {
+                    ...appliedPick,
+                    text: buttonText ?? item.pick.text,
+                    sourceText: buttonText ?? item.pick.sourceText,
+                    motion: config,
+                  },
                 }
               : item,
           ),
@@ -1095,6 +938,7 @@ export function PlayableNodeWorkbench({
             sequence: ++motionSequence.current,
             target: { kind: "element", pick: appliedPick },
             config,
+            ...(applyButtonPreset ? { applyButtonPreset: true } : {}),
             ...(buttonText !== undefined ? { buttonText } : {}),
             ...(appliedPick.buttonAssetId
               ? {
@@ -2012,10 +1856,7 @@ export function PlayableNodeWorkbench({
           <PreviewToolbar
             tool={tool}
             disabled={!ready}
-            strokes={strokes.length}
-            redoStrokes={redoStrokes.length}
             picks={picks.length}
-            textSelection={textSelection}
             interactionSelection={interactionSelection}
             motionSelection={picks.at(-1)}
             onPreviewElementScale={previewElementScale}
@@ -2064,19 +1905,11 @@ export function PlayableNodeWorkbench({
               )
             }
             motionSignals={motionSignals}
-            fonts={fonts}
-            globalFontFamily={graph.globalFontFamily}
-            onAddFontDirectory={addFontDirectory}
-            onTextStyle={onTextStyle}
-            vrEyeReference={vrEyeReference}
-            onVrEyeReference={(eye) => {
-              setVrEyeReference(eye);
-              setMediaCommand({ command: "vr-eye-preview", nodeId: node.id, eye });
-            }}
             onEditButtonLabel={editButtonLabel}
             onDeleteSelected={deleteSelected}
             onInteractionTiming={onInteractionTiming}
             onApplyMotion={onApplyMotion}
+            onApplyButtonAppearance={onApplyButtonAppearance}
             onAddButtonPreset={addButtonPreset}
             onCreateSharedAnswerSignals={createSharedAnswerOutputs}
             onDeleteSharedAnswerSignals={deleteSharedAnswerOutputs}
@@ -2092,20 +1925,6 @@ export function PlayableNodeWorkbench({
             mediaState={mediaState}
             onMediaCommand={setMediaCommand}
             onHistoryCommand={onPreviewHistoryCommand}
-            buttonSettings={
-              <GameFunctionSettings
-                disabled={!ready}
-                uploading={chooser.uploading}
-                globalFontFamily={graph.globalFontFamily ?? ""}
-                fonts={fonts}
-                fontDirectoryName={fontDirectoryName}
-                onChangeGlobalFontFamily={(family) =>
-                  void onWriteGlobalFontFamily(family)
-                }
-                onScanSystemFonts={scanSystemFonts}
-                onAddFontDirectory={addFontDirectory}
-              />
-            }
             onPreviewShortcut={(shortcut) =>
               applyPreviewShortcut(shortcut, {
                 onTool: setTool,
@@ -2113,9 +1932,6 @@ export function PlayableNodeWorkbench({
                 paused: mediaState.paused,
               })
             }
-            onUndoStroke={undoStroke}
-            onRedoStroke={redoStroke}
-            onClearStrokes={clearStrokes}
             media={
               <MediaMenu
                 disabled={!ready}
@@ -2167,19 +1983,16 @@ export function PlayableNodeWorkbench({
           deleteCommand={deleteCommand}
           appearanceTimingCommand={appearanceTimingCommand}
           motionCommand={motionCommand}
-          textStyleCommand={textStyleCommand}
           onAppearanceTimingCommandApplied={(sequence) =>
             setAppearanceTimingCommand((current) =>
               current?.sequence === sequence ? undefined : current,
             )
           }
-          {...(tool === "select" || tool === "text" || tool === "move"
+          {...(tool === "select" || tool === "move"
             ? { tool }
             : {})}
           onPick={onPick}
           onTextEdit={onTextEdit}
-          onTextCreate={onTextCreate}
-          onTextSelect={onTextSelect}
           onInteractionSelect={onInteractionSelect}
           onMove={onMove}
           onTransform={onTransform}
@@ -2210,19 +2023,6 @@ export function PlayableNodeWorkbench({
           {runtime.error ?? t("sceneWorkbench.loadingPreview")}
         </div>
       )}
-      {tool === "draw" || strokes.length ? (
-        <DrawingLayer
-          viewport={graph.viewport}
-          strokes={strokes}
-          drawing={tool === "draw"}
-          onStroke={(stroke) =>
-            setStrokeHistory((current) => ({
-              strokes: [...current.strokes, stroke],
-              redo: [],
-            }))
-          }
-        />
-      ) : null}
     </WorkbenchPreview>
   );
 
@@ -2267,8 +2067,8 @@ export function PlayableNodeWorkbench({
 
 const TOOLS: {
   tool: Exclude<PreviewTool, "play">;
-  label: "playableWorkbench.selectTool" | "playableWorkbench.textTool" | "playableWorkbench.moveTool" | "playableWorkbench.drawTool";
-  title: "playableWorkbench.selectToolHint" | "playableWorkbench.textToolHint" | "playableWorkbench.moveToolHint" | "playableWorkbench.drawToolHint";
+  label: "playableWorkbench.selectTool" | "playableWorkbench.moveTool";
+  title: "playableWorkbench.selectToolHint" | "playableWorkbench.moveToolHint";
   icon: IconComponent;
 }[] = [
   {
@@ -2278,22 +2078,10 @@ const TOOLS: {
     icon: MousePointer2,
   },
   {
-    tool: "text",
-    label: "playableWorkbench.textTool",
-    title: "playableWorkbench.textToolHint",
-    icon: Type,
-  },
-  {
     tool: "move",
     label: "playableWorkbench.moveTool",
     title: "playableWorkbench.moveToolHint",
     icon: Move,
-  },
-  {
-    tool: "draw",
-    label: "playableWorkbench.drawTool",
-    title: "playableWorkbench.drawToolHint",
-    icon: Brush,
   },
 ];
 
@@ -2343,12 +2131,8 @@ function previewShortcutForKey(
   switch (key.toLowerCase()) {
     case "s":
       return "select";
-    case "t":
-      return "text";
     case "m":
       return "move";
-    case "d":
-      return "draw";
     case " ":
     case "spacebar":
       return "toggle-playback";
@@ -2361,9 +2145,7 @@ function previewShortcutForKey(
 export function PreviewToolbar({
   tool,
   disabled,
-  strokes,
   picks,
-  textSelection,
   interactionSelection,
   motionSelection,
   motionRingAssetId,
@@ -2383,14 +2165,9 @@ export function PreviewToolbar({
   mediaState,
   onMediaCommand,
   onPreviewShortcut,
-  vrEyeReference = "full",
-  onVrEyeReference,
-  fonts,
-  globalFontFamily,
-  onAddFontDirectory,
-  onTextStyle,
   onInteractionTiming,
   onApplyMotion,
+  onApplyButtonAppearance,
   onAddButtonPreset,
   onCreateSharedAnswerSignals,
   onDeleteSharedAnswerSignals,
@@ -2403,12 +2180,7 @@ export function PreviewToolbar({
   onPreviewMotionBarScale,
   onCommitButtonAssetScale,
   onTool,
-  onUndoStroke,
-  onRedoStroke = () => {},
-  onClearStrokes,
-  redoStrokes = 0,
   onHistoryCommand,
-  buttonSettings,
   media,
   pickerInputs,
   picker,
@@ -2416,9 +2188,7 @@ export function PreviewToolbar({
 }: {
   tool: PreviewTool;
   disabled: boolean;
-  strokes: number;
   picks: number;
-  textSelection?: PlayableTextSelection;
   interactionSelection?: PlayableInteractionSelection;
   motionSelection?: PlayablePickResult;
   motionRingAssetId?: string;
@@ -2444,16 +2214,7 @@ export function PreviewToolbar({
   mediaState: PlayableMediaState;
   onMediaCommand: (command: PlayableMediaCommand) => void;
   onPreviewShortcut?: (shortcut: PlayablePreviewShortcut) => void;
-  vrEyeReference?: "full" | "left" | "right";
-  onVrEyeReference?: (eye: "full" | "left" | "right") => void;
   onDeleteSelected?: () => void;
-  fonts: readonly string[];
-  globalFontFamily?: string;
-  onAddFontDirectory?: () => Promise<void>;
-  onTextStyle: (
-    property: PlayableTextStyleEdit["property"],
-    value: string,
-  ) => void;
   onInteractionTiming: (
     property: "appear" | "disappear" | "both",
     seconds: number | undefined,
@@ -2466,6 +2227,7 @@ export function PreviewToolbar({
     buttonAssetScaleX?: number,
     buttonAssetScaleY?: number,
   ) => Promise<void>;
+  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<boolean>;
   onAddButtonPreset?: (
     config: PlayableMotionConfig,
     assetId?: string,
@@ -2500,7 +2262,6 @@ export function PreviewToolbar({
     pick: PlayablePickResult,
     scale: number,
   ) => Promise<boolean>;
-  redoStrokes?: number;
   onPreviewMotionBarScale?: (
     scale: number,
     offsetX: number,
@@ -2512,11 +2273,7 @@ export function PreviewToolbar({
     scaleY: number,
   ) => Promise<boolean>;
   onTool: (tool: PreviewTool) => void;
-  onUndoStroke: () => void;
-  onRedoStroke?: () => void;
-  onClearStrokes: () => void;
   onHistoryCommand?: (command: PlayableHistoryCommand) => void;
-  buttonSettings?: ReactNode;
   /** An action after the tools, such as the Media menu. */
   media?: ReactNode;
   /** Hidden native file inputs, mounted even while the Library picker is closed. */
@@ -2535,18 +2292,6 @@ export function PreviewToolbar({
       ) {
         const command = undoShortcut(event);
         if (command) {
-          if (command === "undo" && strokes > 0) {
-            event.preventDefault();
-            event.stopPropagation();
-            onUndoStroke();
-            return;
-          }
-          if (command === "redo" && redoStrokes > 0) {
-            event.preventDefault();
-            event.stopPropagation();
-            onRedoStroke();
-            return;
-          }
           if (onHistoryCommand) {
             event.preventDefault();
             event.stopPropagation();
@@ -2586,11 +2331,7 @@ export function PreviewToolbar({
     onMediaCommand,
     onPreviewShortcut,
     onHistoryCommand,
-    onRedoStroke,
-    onUndoStroke,
     onTool,
-    redoStrokes,
-    strokes,
   ]);
   const selectedButtonAsset = motionSelection?.buttonAssetId
     ? motionSelection
@@ -2691,19 +2432,6 @@ export function PreviewToolbar({
     setAssetScaleXDraft(savedAssetScaleX);
     setAssetScaleYDraft(savedAssetScaleY);
   }, [assetSelectionKey, savedAssetScaleX, savedAssetScaleY]);
-  const fontFamilies =
-    textSelection?.fontFamily && !fonts.includes(textSelection.fontFamily)
-      ? [textSelection.fontFamily, ...fonts]
-      : fonts;
-  const currentSize = textSelection
-    ? Number.parseFloat(textSelection.fontSize)
-    : undefined;
-  const sizes =
-    currentSize &&
-    Number.isFinite(currentSize) &&
-    !TEXT_SIZES.includes(currentSize)
-      ? [currentSize, ...TEXT_SIZES]
-      : TEXT_SIZES;
   const delayMinutes = interactionSelection
     ? Math.floor(interactionSelection.delaySeconds / 60)
     : 0;
@@ -2952,28 +2680,6 @@ export function PreviewToolbar({
       <aside className="playable-preview-inspector">
         <div className="playable-preview-inspector-content">
           <div className="playable-preview-toolbar" role="toolbar" aria-label={translateText("Scene adjustments")}>
-        {mediaState.backdropAssetId && onVrEyeReference ? (
-          <>
-            <span className="playable-preview-toolbar-divider" aria-hidden="true" />
-            <div className="playable-vr-eye-reference" role="group" aria-label={t("playableWorkbench.vrEyeReference")}>
-              {([
-                ["full", "playableWorkbench.fullFrame"],
-                ["left", "playableWorkbench.leftEye"],
-                ["right", "playableWorkbench.rightEye"],
-              ] as const).map(([eye, label]) => (
-                <button
-                  key={eye}
-                  type="button"
-                  aria-pressed={vrEyeReference === eye}
-                  className={vrEyeReference === eye ? "is-active" : undefined}
-                  onClick={() => onVrEyeReference(eye)}
-                >
-                  {t(label)}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : null}
         {media ? (
           <>
             <span
@@ -2981,113 +2687,6 @@ export function PreviewToolbar({
               aria-hidden="true"
             />
             {media}
-          </>
-        ) : null}
-        {tool === "text" && textSelection ? (
-          <section
-            className="playable-preview-text-settings"
-            aria-label={t("playableWorkbench.textSettings")}
-          >
-            <strong>{t("playableWorkbench.textSettings")}</strong>
-            {globalFontFamily ? (
-              <small>{t("playableWorkbench.globalFontOverridesLocal")}</small>
-            ) : null}
-            <label className="playable-preview-text-control">
-              <span>{t("playableWorkbench.font")}</span>
-              <span className="playable-font-select-row">
-                <select
-                  value={textSelection.fontFamily}
-                  disabled={Boolean(globalFontFamily)}
-                  title={
-                    globalFontFamily
-                      ? t("playableWorkbench.globalFontOverridesLocal")
-                      : undefined
-                  }
-                  onChange={(event) =>
-                    onTextStyle("fontFamily", event.target.value)
-                  }
-                  aria-label={t("playableWorkbench.font")}
-                >
-                  <option value="" disabled>
-                    {t("playableWorkbench.selectFont")}
-                  </option>
-                  {fontFamilies.map((font) => (
-                    <option key={font} value={font}>
-                      {font}
-                    </option>
-                  ))}
-                </select>
-                {onAddFontDirectory ? (
-                  <button
-                    className="playable-font-folder-button"
-                    type="button"
-                    aria-label={t("playableWorkbench.addFontFolder")}
-                    title={t("playableWorkbench.addFontFolder")}
-                    onClick={() => void onAddFontDirectory()}
-                  >
-                    <FolderOpen size={13} />
-                  </button>
-                ) : null}
-              </span>
-            </label>
-            <label className="playable-preview-text-control">
-              <span>{t("playableWorkbench.fontSize")}</span>
-              <select
-                value={
-                  currentSize && Number.isFinite(currentSize)
-                    ? String(currentSize)
-                    : ""
-                }
-                onChange={(event) =>
-                  onTextStyle("fontSize", `${event.target.value}px`)
-                }
-                aria-label={t("playableWorkbench.fontSize")}
-              >
-                <option value="" disabled>
-                  {t("playableWorkbench.selectFontSize")}
-                </option>
-                {sizes.map((size) => (
-                  <option key={size} value={size}>
-                    {size}px
-                  </option>
-                ))}
-              </select>
-            </label>
-          </section>
-        ) : null}
-        {strokes || redoStrokes ? (
-          <>
-            <span
-              className="playable-preview-toolbar-divider"
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              title={t("playableWorkbench.undoStroke")}
-              aria-label={t("playableWorkbench.undoStroke")}
-              disabled={!strokes}
-              onClick={onUndoStroke}
-            >
-              <Undo2 size={14} />
-            </button>
-            <button
-              type="button"
-              title={t("playableWorkbench.redoStroke")}
-              aria-label={t("playableWorkbench.redoStroke")}
-              disabled={!redoStrokes}
-              onClick={onRedoStroke}
-            >
-              <Redo2 size={14} />
-            </button>
-            <button
-              type="button"
-              title={t("playableWorkbench.clearDrawing")}
-              aria-label={t("playableWorkbench.clearDrawing")}
-              disabled={!strokes}
-              onClick={onClearStrokes}
-            >
-              <Trash2 size={14} />
-            </button>
           </>
         ) : null}
           </div>
@@ -3109,6 +2708,7 @@ export function PreviewToolbar({
         onChooseButtonNormal={() => onChooseButtonNormal?.()}
         onChooseButtonPressed={() => onChooseButtonPressed?.()}
         signals={motionSignals}
+        onApplyButtonAppearance={onApplyButtonAppearance}
         onApply={async (config, applyButtonPreset, buttonText) => {
           if (
             selectedButtonAsset &&
@@ -3169,7 +2769,6 @@ export function PreviewToolbar({
         onPreviewBarScale={onPreviewMotionBarScale}
         buttonSignals={buttonSignals}
         timingControls={timingControls}
-        buttonSettings={buttonSettings}
       />
       </aside>
     </div>
@@ -3251,15 +2850,27 @@ function buttonShapeForMotion(
   config: PlayableMotionConfig,
   fallback: "rectangle" | "circle" = "rectangle",
 ): "rectangle" | "circle" {
-  if (config.buttonShape) return config.buttonShape;
-  if (config.kind === "swipe-button" && config.swipeStyle)
-    return config.swipeStyle === "floating" ? "circle" : "rectangle";
-  return config.kind === "progress-ring" ||
-    config.kind === "swipe-button" ||
-    config.feedback === "bounce-hover-press" ||
-    config.feedback === "ripple-hint"
-    ? "circle"
-    : fallback;
+  return config.buttonShape ?? fallback;
+}
+
+function buttonThemeName(
+  theme: NonNullable<PlayableMotionConfig["buttonTheme"]>,
+): string {
+  switch (theme) {
+    case "ancient":
+      return t("playableWorkbench.buttonThemeAncient");
+    case "modern":
+      return t("playableWorkbench.buttonThemeModern");
+    default:
+      return t("playableWorkbench.buttonThemeSystem");
+  }
+}
+
+function themedPresetLabel(
+  label: string,
+  theme: NonNullable<PlayableMotionConfig["buttonTheme"]>,
+): string {
+  return theme === "system" ? label : `${buttonThemeName(theme)} · ${label}`;
 }
 
 function defaultButtonText(kind: PlayableMotionKind): string {
@@ -3301,9 +2912,9 @@ function MotionLibraryPopover({
   onWriteButtonSignal,
   onWriteButtonSignalLabel,
   onEditButtonLabel,
+  onApplyButtonAppearance,
   onPreviewBarScale,
   timingControls,
-  buttonSettings,
   elementScaleControl,
 }: {
   selection?: PlayablePickResult;
@@ -3358,6 +2969,7 @@ function MotionLibraryPopover({
     pick: PlayablePickResult,
     text: string,
   ) => Promise<boolean>;
+  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<boolean>;
   onPreviewBarScale?: (
     scale: number,
     offsetX: number,
@@ -3366,10 +2978,11 @@ function MotionLibraryPopover({
     barLayer: "bottom" | "top",
   ) => void;
   timingControls?: ReactNode;
-  buttonSettings?: ReactNode;
   elementScaleControl?: ReactNode;
 }) {
   const [kind, setKind] = useState<PlayableMotionKind>("progress-bar");
+  const [buttonTheme, setButtonTheme] =
+    useState<NonNullable<PlayableMotionConfig["buttonTheme"]>>("system");
   const [buttonShape, setButtonShape] = useState<"rectangle" | "circle">("rectangle");
   const [swipeStyle, setSwipeStyle] =
     useState<NonNullable<PlayableMotionConfig["swipeStyle"]>>("base");
@@ -3444,6 +3057,7 @@ function MotionLibraryPopover({
     const connected = (id: string | undefined) =>
       id && signals.some((item) => item.id === id) ? id : "";
     if (config) {
+      setButtonTheme(config.buttonTheme ?? "system");
       const shape = buttonShapeForMotion(config);
       setButtonShape(shape);
       setSwipeStyle(
@@ -3505,6 +3119,7 @@ function MotionLibraryPopover({
           "",
       );
     } else if (selection) {
+      setButtonTheme("system");
       setButtonShape("rectangle");
       setSwipeStyle("base");
       const nextKind =
@@ -3528,6 +3143,7 @@ function MotionLibraryPopover({
           "",
       );
     } else {
+      setButtonTheme("system");
       setButtonShape("rectangle");
       setSwipeStyle("base");
       setKind("progress-bar");
@@ -3550,6 +3166,7 @@ function MotionLibraryPopover({
     kind === "button-feedback" && feedback === "bounce-hover-press";
   const config: PlayableMotionConfig = {
     kind,
+    buttonTheme,
     ...(buttonAction === "back" ? {} : { buttonShape }),
     mode:
       kind === "button-feedback"
@@ -3712,6 +3329,7 @@ function MotionLibraryPopover({
               : defaultButtonText(kind);
 
   const setConfigFields = (presetConfig: PlayableMotionConfig) => {
+    setButtonTheme(presetConfig.buttonTheme ?? "system");
     setButtonShape(
       buttonShapeForMotion(presetConfig, buttonShape),
     );
@@ -3779,11 +3397,12 @@ function MotionLibraryPopover({
   ) => {
     setButtonAction(undefined);
     const imageAdaptedBackButton = value === "builtin:button-back";
-    const shape = buttonShapeForMotion(presetConfig, buttonShape);
+    const shape = "rectangle" as const;
     const selectedConfig =
       !selection && reuseExistingSignals && presetConfig.kind !== "button-feedback"
         ? {
             ...presetConfig,
+            buttonTheme,
             buttonShape: shape,
             signal: buttonSignal,
             ...(presetConfig.timeoutSignal === buttonSignal
@@ -3796,6 +3415,7 @@ function MotionLibraryPopover({
           }
         : {
             ...presetConfig,
+            buttonTheme,
             ...(!imageAdaptedBackButton ? { buttonShape: shape } : {}),
           };
     const normalizedPreset =
@@ -3972,7 +3592,6 @@ function MotionLibraryPopover({
         <strong>{t("playableWorkbench.gameFunctionSettings")}</strong>
       </summary>
       {elementScaleControl}
-      {buttonSettings}
       {onCreateSharedAnswerSignals ? (
         <div className="playable-preview-motion-shared-exits">
           <strong>
@@ -4136,6 +3755,26 @@ function MotionLibraryPopover({
           ) : null}
         </>
       ) : null}
+      {(selection?.tag === "button" || !selection) ? (
+        <label>
+          <span>{t("playableWorkbench.buttonTheme")}</span>
+          <select
+            aria-label={t("playableWorkbench.buttonTheme")}
+            value={buttonTheme}
+            onChange={(event) =>
+              setButtonTheme(
+                event.target.value as NonNullable<
+                  PlayableMotionConfig["buttonTheme"]
+                >,
+              )
+            }
+          >
+            <option value="system">{t("playableWorkbench.buttonThemeSystem")}</option>
+            <option value="ancient">{t("playableWorkbench.buttonThemeAncient")}</option>
+            <option value="modern">{t("playableWorkbench.buttonThemeModern")}</option>
+          </select>
+        </label>
+      ) : null}
       <label>
         <span>
           {translateText(
@@ -4152,21 +3791,35 @@ function MotionLibraryPopover({
             {translateText("Choose a button preset")}
           </option>
           <optgroup label={t("playableWorkbench.progressAndHoldPresets")}>
-            <option value="builtin:countdown">{t("playableWorkbench.countdownPreset")}</option>
-            <option value="builtin:hold-charge">{t("playableWorkbench.holdChargePreset")}</option>
+            <option value="builtin:countdown">
+              {themedPresetLabel(t("playableWorkbench.countdownPreset"), buttonTheme)}
+            </option>
+            <option value="builtin:hold-charge">
+              {themedPresetLabel(t("playableWorkbench.holdChargePreset"), buttonTheme)}
+            </option>
             {selection ? (
               <>
-                <option value="builtin:progress-ring">{t("playableWorkbench.progressRingPreset")}</option>
-                <option value="builtin:progress-bar">{t("playableWorkbench.progressBarPreset")}</option>
+                <option value="builtin:progress-ring">
+                  {themedPresetLabel(t("playableWorkbench.progressRingPreset"), buttonTheme)}
+                </option>
+                <option value="builtin:progress-bar">
+                  {themedPresetLabel(t("playableWorkbench.progressBarPreset"), buttonTheme)}
+                </option>
               </>
             ) : null}
           </optgroup>
           <optgroup label={t("playableWorkbench.swipePresets")}>
-            <option value="builtin:swipe-button">{t("playableWorkbench.swipePreset")}</option>
+            <option value="builtin:swipe-button">
+              {themedPresetLabel(t("playableWorkbench.swipePreset"), buttonTheme)}
+            </option>
           </optgroup>
           <optgroup label={t("playableWorkbench.clickPresets")}>
-            <option value="builtin:button-feedback">{t("playableWorkbench.clickPreset")}</option>
-            <option value="builtin:button-feedback-ripple">{translateText("Expanding hint button", readLanguage())}</option>
+            <option value="builtin:button-feedback">
+              {themedPresetLabel(t("playableWorkbench.clickPreset"), buttonTheme)}
+            </option>
+            <option value="builtin:button-feedback-ripple">
+              {themedPresetLabel(translateText("Expanding hint button", readLanguage()), buttonTheme)}
+            </option>
           </optgroup>
           {!selection ? (
             <optgroup label={t("playableWorkbench.navigationPresets")}>
@@ -4256,7 +3909,7 @@ function MotionLibraryPopover({
                   onChange={(event) => {
                     const next = event.target.value as "base" | "floating";
                     setSwipeStyle(next);
-                    setButtonShape(next === "floating" ? "circle" : "rectangle");
+                    setButtonShape("rectangle");
                   }}
                 >
                   <option value="base">
@@ -4811,6 +4464,21 @@ function MotionLibraryPopover({
             {translateText("Apply to current selection", readLanguage())}
           </button>
         ) : null}
+        {selectedButton && onApplyButtonAppearance ? (
+          <button
+            type="button"
+            onClick={async () => {
+              const applied = await onApplyButtonAppearance(selectedButton);
+              setSharedExitNotice(
+                applied
+                  ? "Button appearance applied to matching buttons."
+                  : "No matching buttons were updated.",
+              );
+            }}
+          >
+            {t("playableWorkbench.applyAppearanceToSameButtonType")}
+          </button>
+        ) : null}
         {!selection && onAddButtonPreset ? (
           <span
             className="playable-preview-disabled-button-tooltip"
@@ -4888,136 +4556,6 @@ function renderParenthetical(text: string) {
       {match[1]}
       <small className="playable-preview-secondary-text">{match[2]}</small>
     </>
-  );
-}
-
-function useSystemFonts(): {
-  fonts: readonly string[];
-  fontDirectoryName?: string;
-  addFontDirectory: () => Promise<void>;
-  scanSystemFonts: () => Promise<void>;
-} {
-  const [fonts, setFonts] = useState<readonly string[]>(FALLBACK_SYSTEM_FONTS);
-  const [fontDirectoryName, setFontDirectoryName] = useState<string>();
-  const mergeFonts = useCallback((next: readonly string[]) => {
-    if (!next.length) return;
-    setFonts((current) =>
-      [...new Set([...current, ...next])].sort((left, right) =>
-        left.localeCompare(right, undefined, { sensitivity: "base" }),
-      ),
-    );
-  }, []);
-  useEffect(() => {
-    let active = true;
-    void scanBrowserSystemFonts()
-      .then((next) => {
-        if (active) mergeFonts(next);
-      })
-      .catch(() => undefined);
-    void rememberedBrowserFontDirectory()
-      .then((directory) => {
-        if (!active || !directory) return;
-        setFontDirectoryName(directory.name);
-        mergeFonts(directory.families);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [mergeFonts]);
-  const addFontDirectory = useCallback(async () => {
-    const directory = await chooseBrowserFontDirectory();
-    if (!directory) return;
-    setFontDirectoryName(directory.name);
-    mergeFonts(directory.families);
-  }, [mergeFonts]);
-  const scanSystemFonts = useCallback(async () => {
-    mergeFonts(await scanBrowserSystemFonts());
-  }, [mergeFonts]);
-  return {
-    fonts,
-    ...(fontDirectoryName ? { fontDirectoryName } : {}),
-    addFontDirectory,
-    scanSystemFonts,
-  };
-}
-
-/**
- * Freehand strokes over the preview, in project viewport pixels. Strokes stay
- * visible after drawing ends, until the chat message that carries them.
- */
-export function DrawingLayer({
-  viewport,
-  strokes,
-  drawing,
-  onStroke,
-}: {
-  viewport: { width: number; height: number };
-  strokes: readonly PlayableStroke[];
-  drawing: boolean;
-  onStroke: (stroke: PlayableStroke) => void;
-}) {
-  const [current, setCurrent] = useState<{
-    pointerId: number;
-    points: { x: number; y: number }[];
-  }>();
-  const point = (event: ReactPointerEvent<SVGSVGElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.round(
-        ((event.clientX - bounds.left) / bounds.width) * viewport.width,
-      ),
-      y: Math.round(
-        ((event.clientY - bounds.top) / bounds.height) * viewport.height,
-      ),
-    };
-  };
-  const finish = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (current?.pointerId !== event.pointerId) return;
-    onStroke(current.points);
-    setCurrent(undefined);
-  };
-  const width = Math.max(3, Math.round(viewport.width / 240));
-  return (
-    <svg
-      className={`playable-drawing-layer${drawing ? " is-drawing" : ""}`}
-      viewBox={`0 0 ${viewport.width} ${viewport.height}`}
-      preserveAspectRatio="none"
-      aria-label={drawing ? t("sceneWorkbench.drawing") : undefined}
-      aria-hidden={drawing ? undefined : true}
-      onPointerDown={(event) => {
-        if (!drawing || event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        setCurrent({ pointerId: event.pointerId, points: [point(event)] });
-      }}
-      onPointerMove={(event) => {
-        if (current?.pointerId !== event.pointerId) return;
-        const next = point(event);
-        const last = current.points.at(-1)!;
-        if (Math.abs(next.x - last.x) + Math.abs(next.y - last.y) < 2) return;
-        setCurrent({ ...current, points: [...current.points, next] });
-      }}
-      onPointerUp={finish}
-      onPointerCancel={finish}
-    >
-      {[...strokes, ...(current ? [current.points] : [])].map(
-        (stroke, index) =>
-          stroke.length === 1 ? (
-            <circle
-              key={index}
-              cx={stroke[0]!.x}
-              cy={stroke[0]!.y}
-              r={width / 2}
-            />
-          ) : (
-            <polyline
-              key={index}
-              points={stroke.map(({ x, y }) => `${x},${y}`).join(" ")}
-              strokeWidth={width}
-            />
-          ),
-      )}
-    </svg>
   );
 }
 
@@ -5547,127 +5085,6 @@ export function MediaMenu({
         </div>
       </div>
     </details>
-  );
-}
-
-export function GameFunctionSettings({
-  disabled,
-  uploading,
-  globalFontFamily,
-  fonts,
-  fontDirectoryName,
-  onChangeGlobalFontFamily,
-  onScanSystemFonts,
-  onAddFontDirectory,
-}: {
-  disabled: boolean;
-  uploading: boolean;
-  globalFontFamily: string;
-  fonts: readonly string[];
-  fontDirectoryName?: string;
-  onChangeGlobalFontFamily: (fontFamily: string) => void;
-  onScanSystemFonts: () => Promise<void>;
-  onAddFontDirectory: () => Promise<void>;
-}) {
-  const unavailable = disabled || uploading;
-  const [fontAction, setFontAction] = useState<"scan" | "folder">();
-  const [fontError, setFontError] = useState("");
-  const runFontAction = async (
-    action: "scan" | "folder",
-    run: () => Promise<void>,
-  ) => {
-    setFontAction(action);
-    setFontError("");
-    try {
-      await run();
-    } catch {
-      setFontError(t("playableWorkbench.fontAccessError"));
-    } finally {
-      setFontAction(undefined);
-    }
-  };
-  return (
-    <section
-      className="playable-preview-media-group playable-preview-game-function-settings"
-      aria-label={t("playableWorkbench.gameFunctionSettings")}
-    >
-      <div className="playable-preview-media-heading playable-global-font-heading">
-        <span>{t("playableWorkbench.globalFont")}</span>
-        <small className="playable-global-font-description">
-          {t("playableWorkbench.globalFontDescription")}
-        </small>
-      </div>
-      <div className="playable-global-font-row">
-        <label className="playable-global-font-control">
-          <select
-            aria-label={t("playableWorkbench.globalFont")}
-            value={globalFontFamily}
-            disabled={unavailable}
-            onChange={(event) => onChangeGlobalFontFamily(event.target.value)}
-          >
-            <option value="">
-              {t("playableWorkbench.useElementFonts")}
-            </option>
-            {[
-              ...new Set([
-                ...(globalFontFamily ? [globalFontFamily] : []),
-                ...fonts,
-              ]),
-            ].map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="playable-global-font-actions">
-          <button
-            type="button"
-            disabled={unavailable || fontAction !== undefined}
-            aria-label={t("playableWorkbench.scanSystemFonts")}
-            title={t("playableWorkbench.scanSystemFonts")}
-            aria-busy={fontAction === "scan"}
-            onClick={() =>
-              void runFontAction("scan", onScanSystemFonts)
-            }
-          >
-            {fontAction === "scan" ? (
-              <LoaderCircle className="spin" size={14} />
-            ) : (
-              <Type size={14} />
-            )}
-          </button>
-          <button
-            type="button"
-            disabled={unavailable || fontAction !== undefined}
-            aria-label={t("playableWorkbench.addFontFolder")}
-            title={t("playableWorkbench.addFontFolder")}
-            aria-busy={fontAction === "folder"}
-            onClick={() =>
-              void runFontAction("folder", onAddFontDirectory)
-            }
-          >
-            {fontAction === "folder" ? (
-              <LoaderCircle className="spin" size={14} />
-            ) : (
-              <FolderOpen size={14} />
-            )}
-          </button>
-        </div>
-      </div>
-      {fontDirectoryName ? (
-        <small className="playable-global-font-folder">
-          {t("playableWorkbench.fontFolderSelected", {
-            name: fontDirectoryName,
-          })}
-        </small>
-      ) : null}
-      {fontError ? (
-        <small className="playable-global-font-error" role="alert">
-          {fontError}
-        </small>
-      ) : null}
-    </section>
   );
 }
 

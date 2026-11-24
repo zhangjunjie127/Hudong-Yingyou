@@ -433,12 +433,20 @@ describe("screenplay overview", () => {
           { id: "affection", kind: "state", text: "林夏好感度增加 1" },
           { id: "input", kind: "operation", text: "输入密码" },
           { id: "tap", kind: "operation", text: "点击窗户" },
+          { id: "swipe", kind: "operation", text: "向左滑动" },
+          { id: "hold", kind: "operation", text: "长按开关" },
         ],
       }] }],
     }] };
     expect(screenplayInteractionExperience(tree)).toEqual([
-      "choice", "timed-operation", "affection", "text-input", "operation",
+      "choice", "click", "swipe", "hold", "timed-operation", "affection", "text-input",
     ]);
+  });
+
+  it("recognizes lettered choices under an option heading in existing screenplay text", () => {
+    const tree = parseTreeForIdentity("scene");
+    tree.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "【选项】\nA. 寻找护士\nB. 接听电话";
+    expect(screenplayInteractionExperience(tree)).toContain("choice");
   });
 });
 

@@ -3451,6 +3451,23 @@ export function createApp(options: AppOptions = {}) {
     },
   );
 
+  app.delete<{ Params: { projectId: string; conversationId: string } }>(
+    "/projects/:projectId/conversations/:conversationId",
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      const conversation = await conversations.get(project, request.params.conversationId);
+      if (!conversation) return reply.code(404).send({ error: "Conversation not found" });
+      try {
+        await agents.deleteConversation(project.id, conversation.summary.id, () => conversations.delete(project, conversation));
+      } catch (cause) {
+        return reply.code(409).send({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
+      events.publish(project.id, "conversation.deleted", { conversationId: conversation.summary.id });
+      return reply.code(204).send();
+    },
+  );
+
   app.patch<{ Params: { projectId: string; conversationId: string }; Body: RenameConversationRequest }>(
     "/projects/:projectId/conversations/:conversationId",
     { schema: renameConversationSchema },

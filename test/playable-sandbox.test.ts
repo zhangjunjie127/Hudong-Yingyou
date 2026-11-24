@@ -543,6 +543,27 @@ describe("Playable sandbox", () => {
     expect(
       isPlayableHostMessage({
         ...message,
+        command: {
+          ...message.command,
+          config: undefined,
+          buttonText: "新文字",
+          buttonTextOnly: true,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isPlayableHostMessage({
+        ...message,
+        command: {
+          ...message.command,
+          config: undefined,
+          buttonTextOnly: true,
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isPlayableHostMessage({
+        ...message,
         command: { ...message.command, buttonText: "a".repeat(121) },
       }),
     ).toBe(false);

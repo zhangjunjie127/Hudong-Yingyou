@@ -23,6 +23,22 @@ const html = [
   "</main>",
 ].join("\n");
 
+it("resolves a moved button before saving successive label changes", () => {
+  let source = '<main><button id="first">First</button><button id="selected">旧文字</button></main>';
+  const oldLocation = playableSourceLocationByCssPath(source, "button#selected", "button")!;
+  source = source.replace("First", "An earlier button has changed");
+  const currentLocation = playableSourceLocationByCssPath(source, "button#selected", "button")!;
+  expect(currentLocation.column).not.toBe(oldLocation.column);
+  source = replacePlayableElementText(source, currentLocation, "旧文字", "新文字")!;
+  source = replacePlayableElementText(
+    source,
+    playableSourceLocationByCssPath(source, "button#selected", "button")!,
+    "新文字",
+    "再次修改",
+  )!;
+  expect(source).toContain('<button id="selected">再次修改</button>');
+});
+
 describe("parsePlayableSourceLocation", () => {
   it("reads file, line, and column", () => {
     expect(parsePlayableSourceLocation("nodes/menu/index.html:12:3")).toEqual({

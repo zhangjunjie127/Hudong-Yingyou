@@ -767,7 +767,7 @@ export function NodePlayer({
         },
         "*",
       );
-      return;
+      if (mediaCommand?.command !== "insert-button-preset") return;
     }
     if (mediaCommand) {
       const bytes =

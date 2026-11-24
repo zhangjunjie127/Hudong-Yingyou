@@ -1,0 +1,227 @@
+import type { NodeGraph } from "./playable-nodes.js";
+import { playableHtmlStartTags } from "./playable-source-locations.js";
+import { setPlayableElementStyles } from "./playable-move.js";
+import {
+  PLAYABLE_MOTION_ATTRIBUTES,
+  setPlayableElementAttributes,
+} from "./playable-motion.js";
+import {
+  offsetOf,
+  parsePlayableSourceLocation,
+} from "./playable-text-edit.js";
+
+const BUTTON_STYLE_PROPERTIES = [
+  "background",
+  "border",
+  "border-radius",
+  "box-shadow",
+  "text-shadow",
+  "color",
+  "font",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "font-variant",
+  "line-height",
+  "letter-spacing",
+  "text-decoration",
+  "text-transform",
+  "width",
+  "height",
+  "min-width",
+  "min-height",
+  "padding",
+  "aspect-ratio",
+  "opacity",
+] as const;
+
+const BUTTON_APPEARANCE_ATTRIBUTES = [
+  PLAYABLE_MOTION_ATTRIBUTES.buttonShape,
+  PLAYABLE_MOTION_ATTRIBUTES.buttonTheme,
+  PLAYABLE_MOTION_ATTRIBUTES.asset,
+  PLAYABLE_MOTION_ATTRIBUTES.pressedAsset,
+  PLAYABLE_MOTION_ATTRIBUTES.assetScale,
+  PLAYABLE_MOTION_ATTRIBUTES.assetScaleX,
+  PLAYABLE_MOTION_ATTRIBUTES.assetScaleY,
+] as const;
+
+export interface AppliedButtonAppearance {
+  graph: NodeGraph;
+  sources: Record<string, string>;
+  before: Record<string, string>;
+  updatedButtons: number;
+}
+
+/**
+ * Copies only presentation from the selected button to buttons of the same
+ * type in other scenes. A connected signal makes a button an option; all
+ * other buttons are treated as click buttons.
+ */
+export function applyPlayableButtonAppearance(
+  graph: NodeGraph,
+  sourceNodeId: string,
+  source: string,
+  sourceLocationValue: string,
+  sourceHtmlByPath: Readonly<Record<string, string>>,
+): AppliedButtonAppearance | undefined {
+  const sourceNode = graph.nodes.find((node) => node.id === sourceNodeId);
+  const sourceLocation = parsePlayableSourceLocation(sourceLocationValue);
+  if (
+    !sourceNode ||
+    !sourceLocation ||
+    sourceLocation.file !== source ||
+    sourceNode.source.html !== source ||
+    sourceHtmlByPath[source] === undefined
+  )
+    return undefined;
+
+  const sourceHtml = sourceHtmlByPath[source]!;
+  const selectedOffset = offsetOf(
+    sourceHtml,
+    sourceLocation.line,
+    sourceLocation.column,
+  );
+  const selectedTag = selectedOffset === undefined
+    ? undefined
+    : [...playableHtmlStartTags(sourceHtml)].find(
+        (entry) => entry.open === selectedOffset,
+      );
+  if (
+    !selectedTag ||
+    !/^button(?:\s|\/?>)/i.test(selectedTag.tag.slice(1))
+  )
+    return undefined;
+
+  const selectedAttributes = readAttributes(selectedTag.tag);
+  const selectedSignal = selectedAttributes["data-signal"];
+  const optionType = Boolean(
+    selectedSignal &&
+      sourceNode.signals.some((signal) => signal.id === selectedSignal),
+  );
+  const selectedStyle = readStyle(selectedAttributes.style ?? "");
+  const attributeValues = Object.fromEntries(
+    BUTTON_APPEARANCE_ATTRIBUTES.map((attribute) => [
+      attribute,
+      selectedAttributes[attribute],
+    ]),
+  );
+  const assetIds = [
+    selectedAttributes[PLAYABLE_MOTION_ATTRIBUTES.asset],
+    selectedAttributes[PLAYABLE_MOTION_ATTRIBUTES.pressedAsset],
+  ].filter((id): id is string => Boolean(id && graph.assets[id]));
+
+  const sources: Record<string, string> = {};
+  const before: Record<string, string> = {};
+  let nextGraph = graph;
+  let updatedButtons = 0;
+
+  for (const node of graph.nodes) {
+    const original = sourceHtmlByPath[node.source.html];
+    if (original === undefined) continue;
+    const targets = [...playableHtmlStartTags(original)]
+      .filter(({ tag }) => /^button(?:\s|\/?>)/i.test(tag.slice(1)))
+      .filter(({ open }) => node.id !== sourceNodeId || open !== selectedOffset)
+      .filter(({ tag }) => {
+        const signal = readAttributes(tag)["data-signal"];
+        const isOption = Boolean(
+          signal && node.signals.some((candidate) => candidate.id === signal),
+        );
+        return isOption === optionType;
+      })
+      .map(({ open }) => ({
+        line: original.slice(0, open).split("\n").length,
+        column: open - original.lastIndexOf("\n", open - 1),
+      }))
+      .sort((first, second) =>
+        second.line - first.line || second.column - first.column,
+      );
+    if (!targets.length) continue;
+
+    let html = original;
+    for (const location of targets) {
+      let updated = setPlayableElementAttributes(
+        html,
+        location,
+        "button",
+        attributeValues,
+      );
+      if (updated === undefined) return undefined;
+      html = updated;
+      updated = setPlayableElementStyles(
+        html,
+        location,
+        "button",
+        selectedStyle,
+      );
+      if (updated === undefined) return undefined;
+      html = updated;
+      updatedButtons += 1;
+    }
+    if (html !== original) {
+      sources[node.source.html] = html;
+      before[node.source.html] = original;
+    }
+    const missingAssetIds = assetIds.filter(
+      (assetId) => !node.assets.includes(assetId),
+    );
+    if (missingAssetIds.length) {
+      nextGraph = {
+        ...nextGraph,
+        nodes: nextGraph.nodes.map((candidate) =>
+          candidate.id === node.id
+            ? {
+                ...candidate,
+                  assets: [...candidate.assets, ...missingAssetIds],
+              }
+            : candidate,
+        ),
+      };
+    }
+  }
+
+  return {
+    graph: nextGraph,
+    sources,
+    before,
+    updatedButtons,
+  };
+}
+
+function readAttributes(tag: string): Record<string, string> {
+  const attributes: Record<string, string> = {};
+  const expression =
+    /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let match: RegExpExecArray | null;
+  while ((match = expression.exec(tag.slice(1)))) {
+    const name = match[1]!.toLowerCase();
+    if (name === "button" || name.endsWith("/")) continue;
+    attributes[name] = decodeAttribute(match[2] ?? match[3] ?? match[4] ?? "");
+  }
+  return attributes;
+}
+
+function readStyle(value: string): Record<string, string | undefined> {
+  const declarations = new Map<string, string>();
+  for (const declaration of value.split(";")) {
+    const colon = declaration.indexOf(":");
+    if (colon < 1) continue;
+    declarations.set(
+      declaration.slice(0, colon).trim().toLowerCase(),
+      declaration.slice(colon + 1).trim(),
+    );
+  }
+  return Object.fromEntries(
+    BUTTON_STYLE_PROPERTIES.map((property) => [property, declarations.get(property)]),
+  );
+}
+
+function decodeAttribute(value: string): string {
+  return value
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&apos;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}

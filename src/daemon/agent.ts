@@ -492,6 +492,7 @@ export class AgentManager {
   readonly #steeringPrompts = new Map<string, QueuedPrompt[]>();
   readonly #queueMutations = new Map<string, Promise<void>>();
   readonly #revisions = new Set<string>();
+  readonly #deletedConversations = new Set<string>();
   /** The projects whose files a restore, an undo or a put-back is changing. No turn starts in them meanwhile. */
   readonly #puttingBack = new Set<string>();
   readonly #turnEndsRecorded = new Map<string, number>();
@@ -622,6 +623,28 @@ export class AgentManager {
     persist();
   }
 
+  async deleteConversation(projectId: string, conversationId: string, remove: () => void): Promise<void> {
+    const key = conversationKey(projectId, conversationId);
+    if (this.#activeTurns.has(key) || this.#revisions.has(key) || this.#sessionLoads.has(key) || this.#deletedConversations.has(key)) throw new Error("Wait for the agent to finish before deleting the conversation");
+    this.#deletedConversations.add(key);
+    try {
+      const managed = this.#sessions.get(key);
+      if (managed) {
+        managed.unsubscribe();
+        this.#sessions.delete(key);
+        await this.#disposeSession(managed.session);
+      }
+      remove();
+      this.#agentStates.delete(key);
+      this.#planStates.delete(key);
+      this.#pendingPrompts.delete(key);
+      this.#steeringPrompts.delete(key);
+    } catch (cause) {
+      this.#deletedConversations.delete(key);
+      throw cause;
+    }
+  }
+
   async setReasoningLevel(
     projectId: string,
     conversationId: string,
@@ -736,6 +759,7 @@ export class AgentManager {
     if (!prompt.trim() && images.length === 0 && !attachmentContext.trim()) throw new Error("Prompt must not be empty");
     if (this.#closing) throw new Error("Agent manager is closing");
     const key = conversationKey(project.id, conversation.summary.id);
+    if (this.#deletedConversations.has(key)) throw new Error("Conversation was deleted");
     const active = this.#activeTurns.get(key);
     if (active?.ended) {
       // The conversation reads as idle, so this is a message for a new run and not one to queue in the run
@@ -1715,6 +1739,7 @@ export class AgentManager {
 
   async #getSession(project: ProjectState, conversation: StoredConversation): Promise<ManagedSession> {
     const key = conversationKey(project.id, conversation.summary.id);
+    if (this.#deletedConversations.has(key)) throw new Error("Conversation was deleted");
     const existing = this.#sessions.get(key);
     if (existing) return existing;
     const loading = this.#sessionLoads.get(key);

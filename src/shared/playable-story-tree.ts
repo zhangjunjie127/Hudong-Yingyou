@@ -1,4 +1,4 @@
-import { playableStoryTreeExitLabel } from "./playable-story-tree-routes.js";
+import { playableStoryTreeExitLabel, resolveExplicitScreenplayRoutes } from "./playable-story-tree-routes.js";
 import { affectionCharacterId } from "./playable-affection.js";
 
 export type PlayableStoryTreeBeatKind =
@@ -1060,6 +1060,57 @@ export function screenplayChapterNumber(heading?: string): number | undefined {
 }
 
 /** Adds independently imported episodes without treating missing old scenes as deletions. */
+export function replaceEmptyPlayableStoryTree(
+  previous: PlayableStoryTree,
+  incoming: PlayableStoryTree,
+): PlayableStoryTree {
+  const tree = structuredClone(incoming);
+  const detached = previous.chapters.flatMap((chapter) => {
+    const episodes = chapter.episodes.flatMap((episode) => {
+      const sections = episode.sections.filter((section) => section.sourceRemoved);
+      return sections.length ? [{ ...episode, sections: structuredClone(sections) }] : [];
+    });
+    return episodes.length ? [{ ...chapter, episodes }] : [];
+  });
+  if (!detached.length) return tree;
+  const chapterIds = new Set(detached.map((chapter) => chapter.id));
+  const episodeIds = new Set(detached.flatMap((chapter) => chapter.episodes.map((episode) => episode.id)));
+  const sectionIds = new Set(detached.flatMap((chapter) => chapter.episodes.flatMap((episode) => episode.sections.map((section) => section.id))));
+  const sectionMap = new Map<string, string>();
+  const allocate = (base: string, ids: Set<string>) => {
+    let id = base;
+    for (let suffix = 2; ids.has(id); suffix += 1) id = `${base.slice(0, 100)}-new-${suffix}`;
+    ids.add(id);
+    return id;
+  };
+  for (const chapter of tree.chapters) {
+    chapter.id = allocate(chapter.id, chapterIds);
+    for (const episode of chapter.episodes) {
+      episode.id = allocate(episode.id, episodeIds);
+      for (const section of episode.sections) {
+        const oldId = section.id;
+        section.id = allocate(oldId, sectionIds);
+        sectionMap.set(oldId, section.id);
+        const remap = (beat: PlayableStoryTreeBeat) => ({
+          ...beat, id: beat.id.startsWith(`${oldId}-beat-`) ? `${section.id}${beat.id.slice(oldId.length)}` : beat.id,
+        });
+        section.beats = section.beats.map(remap);
+        section.sourceSnapshot.beats = section.sourceSnapshot.beats.map(remap);
+      }
+    }
+  }
+  tree.links = tree.links.map((link) => {
+    const fromSectionId = sectionMap.get(link.fromSectionId)!;
+    const toSectionId = sectionMap.get(link.toSectionId)!;
+    return { ...link, fromSectionId, toSectionId,
+      ...(link.sourceSnapshot ? { sourceSnapshot: { ...link.sourceSnapshot, fromSectionId, toSectionId } } : {}) };
+  });
+  tree.chapters.push(...detached);
+  if (!isPlayableStoryTree(tree)) throw new Error("The imported screenplay and detached scenes exceed the story tree limits.");
+  return tree;
+}
+
+/** Adds independently imported episodes without treating missing old scenes as deletions. */
 export function appendPlayableStoryTree(
   previous: PlayableStoryTree,
   incoming: PlayableStoryTree,
@@ -1797,15 +1848,21 @@ export function parseScreenplayText(
     chapters,
     links,
   };
-  return { tree, warnings };
+  return { tree: resolveExplicitScreenplayRoutes(tree), warnings };
 }
 
 function classifyStoryTreeBeats(
   sectionId: string,
   lines: readonly string[],
 ): PlayableStoryTreeBeat[] {
+  let inChoiceList = false;
   return lines.filter((line) => line.trim().length > 0).map((text, index) => {
-    const kind: PlayableStoryTreeBeatKind = /选项\s*[一二三四五六七八九十\d]|选择\s*[A-Z]?\d+/u.test(text)
+    const trimmed = text.trim();
+    const choiceHeading = /^(?:【\s*选项\s*】|\[\s*选项\s*\]|选项\s*[:：])$/u.test(trimmed);
+    const choiceListItem = inChoiceList && /^[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：]\s*\S/iu.test(trimmed);
+    if (choiceHeading) inChoiceList = true;
+    else if (inChoiceList && !choiceListItem) inChoiceList = false;
+    const kind: PlayableStoryTreeBeatKind = choiceListItem || /选项\s*[A-ZＡ-Ｚ一二三四五六七八九十\d]|选择\s*[A-Z]?\d+/iu.test(text)
       ? "choice"
       : /按钮\s*[:：]|【操作|操作\s*[A-Z]?\d+\s*[:：]|点击|点按|长按|按住|按下|滑动|拖动|触摸|输入|敲击|完成(?:限时)?(?:操作|挑战|QTE)|进行(?:操作|互动)/u.test(text)
         ? "operation"
@@ -1866,7 +1923,7 @@ export function findNewPlayableScreenplayDuplicates(
       if (beat.kind !== "choice" && beat.kind !== "operation") continue;
       const wording = beat.kind === "choice"
         ? beat.text.replace(
-            /^\s*(?:选项\s*[一二三四五六七八九十百零\d]+|选择\s*[A-Z]?\d+)\s*[:：]\s*/iu,
+            /^\s*(?:(?:选项\s*[A-ZＡ-Ｚ一二三四五六七八九十百零\d]+|选择\s*[A-Z]?\d+)\s*[:：]|[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：])\s*/iu,
             "",
           ).trim()
         : beat.text.replace(
@@ -1963,7 +2020,7 @@ function cleanSceneTitle(value: string): string {
   return value
     .replace(/\s*人物\s*[:：].*$/u, "")
     .replace(/(?:—|－|-|·)?\s*(?:延展剧情|剧情分支).*/u, "")
-    .replace(/\s*选项[一二三四五六七八九十\d]+[:：]?.*$/u, "")
+    .replace(/\s*选项[一二三四五六七八九十\d]+[:：].*$/u, "")
     .replace(/\s*【分支[:：].*$/u, "")
     .replace(/\s*【(?:结局|汇合)】\s*$/u, "")
     .replace(/\s*(?:日|夜|晨|早|晚|午|黄昏|清晨)\s*(?:内|外)?$/u, "")
@@ -1971,7 +2028,7 @@ function cleanSceneTitle(value: string): string {
 }
 
 function extractBranchLabel(title: string, suffix: string | undefined): string {
-  const explicit = title.match(/(?:选项[一二三四五六七八九十\d]+[:：]?\s*|【分支[:：])【?([^】\]]+)[】\]]?/u)?.[1]?.trim();
+  const explicit = title.match(/(?:选项[一二三四五六七八九十\d]+[:：]\s*|【分支[:：])【?([^】\]]+)[】\]]?/u)?.[1]?.trim();
   if (explicit) return explicit;
   const numberedBranch = title.match(/剧情分支\s*([\d.]+)/u)?.[1];
   if (numberedBranch) return `剧情分支${numberedBranch}`;

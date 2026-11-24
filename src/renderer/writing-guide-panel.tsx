@@ -23,7 +23,7 @@ const QUESTIONS: readonly Question[] = [
   { key: "premise", kind: "text" },
   { key: "protagonist", kind: "text" },
   { key: "tone", kind: "choice", options: ["tense", "light", "warm", "uplifting", "grounded"], custom: true },
-  { key: "scope", kind: "choice", options: ["short", "medium", "recommend"], custom: true },
+  { key: "scope", kind: "choice", options: ["episodes-3", "episodes-6", "complete"] },
   { key: "branching", kind: "choice", options: ["key-branches", "multiple-endings", "ai-design"] },
 ];
 

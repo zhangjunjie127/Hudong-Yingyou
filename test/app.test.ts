@@ -20,6 +20,28 @@ async function saveProjectAsset(app: Awaited<ReturnType<typeof createApp>>, proj
 }
 
 describe("daemon", () => {
+  it("deletes an idle conversation, preserves project files and rejects deletion while running", async () => {
+    let finish!: () => void;
+    const completion = new Promise<void>((resolve) => { finish = resolve; });
+    const prompt = vi.fn(async () => completion);
+    const app = createApp({ dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-delete-chat-")), createSession: async () => ({ messages: [], prompt, abort: async () => {}, dispose: () => {}, subscribe: () => () => {} }) });
+    apps.push(app);
+    const project = (await app.inject({ method: "POST", url: "/projects", payload: {} })).json();
+    await writeFile(path.join(project.workspacePath, "keep.txt"), "safe");
+    const first = (await app.inject({ method: "POST", url: `/projects/${project.id}/conversations` })).json();
+    const second = (await app.inject({ method: "POST", url: `/projects/${project.id}/conversations` })).json();
+    const url = `/projects/${project.id}/conversations/${first.id}`;
+    try {
+      expect((await app.inject({ method: "POST", url: `${url}/turns`, payload: { prompt: "Hello" } })).statusCode).toBe(202);
+      await vi.waitFor(() => expect(prompt).toHaveBeenCalled());
+      expect((await app.inject({ method: "DELETE", url })).statusCode).toBe(409);
+    } finally { finish(); }
+    await vi.waitFor(async () => expect((await app.inject({ method: "GET", url })).json().agent.status).not.toBe("running"));
+    await vi.waitFor(async () => expect((await app.inject({ method: "DELETE", url })).statusCode).toBe(204));
+    expect((await app.inject({ method: "GET", url })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/projects/${project.id}/conversations/${second.id}` })).statusCode).toBe(200);
+    expect(await readFile(path.join(project.workspacePath, "keep.txt"), "utf8")).toBe("safe");
+  });
   it("exposes project activity without requiring a conversation event subscription", async () => {
     let finish!: () => void;
     const completion = new Promise<void>((resolve) => { finish = resolve; });

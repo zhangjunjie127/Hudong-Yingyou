@@ -29,6 +29,7 @@ import type { DouyinMiniAppOptions, StoryDownloadFormat } from "../shared/story-
 import { writeDouyinMiniApp } from "./publish/douyin-mini-app.js";
 import { copyExportResource, writeProjectResources } from "./publish/story-resources.js";
 import { buildPicoStoryApk } from "./publish/pico-apk.js";
+import { writeTomatoInteractiveDramaHandoff } from "./publish/tomato-interactive-drama.js";
 
 export class ArtifactBuildError extends Error {
   constructor(message: string, readonly statusCode = 409, readonly code?: string) {
@@ -108,6 +109,8 @@ export class ArtifactBuilder {
     try {
       if (format === "editable") {
         await writeEditableInteractiveStoryProject(directory, project, this.library);
+      } else if (format === "tomato-handoff") {
+        await writeTomatoInteractiveDramaHandoff(directory, project, this.library);
       } else if (format === "douyin-mini-app") {
         await writeDouyinMiniApp(directory, project.name, miniApp);
         const player = await prepareInteractiveStory(project, this.library, this.playerDirectory, "scene", miniApp.previewUnconnected);

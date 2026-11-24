@@ -35,6 +35,20 @@ function AgentTimeline({ items, activeTurnId, failedTurnId, cancelledTurnId, ...
 }
 
 describe("AgentTimeline", () => {
+  it("shows guided screenplay progress and completion without exposing its body", () => {
+    const request = { ...user(), text: "Write the screenplay for the episode range in the confirmed brief below" };
+    const saved: ThreadItem = { id: "script", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "script", tool: "playable_save_screenplay", status: "completed", arguments: { screenplay: "SECRET_SCENE" }, output: "Screenplay saved" };
+    const response = assistant("response", "SECRET_SCENE", "final_answer");
+    const running = renderToStaticMarkup(<AgentTimeline items={[request, saved, response]} activeTurnId="turn-1" />);
+    expect(running).toContain("Writing screenplay");
+    expect(running).not.toContain("SECRET_SCENE");
+    const done = renderToStaticMarkup(<AgentTimeline items={[request, saved, response]} />);
+    expect(done).toContain("Screenplay completed");
+    expect(done).not.toContain("SECRET_SCENE");
+    const failed = renderToStaticMarkup(<AgentTimeline items={[request, { ...saved, status: "failed", output: "Save failed" }]} />);
+    expect(failed).not.toContain("Screenplay completed");
+    expect(failed).toContain("Save failed");
+  });
   it("keeps screenplay tool input out of chat while showing its result", () => {
     const saved: ThreadItem = { id: "script", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "script", tool: "playable_save_screenplay", status: "completed", arguments: { screenplay: "SCREENPLAY_BODY_PRIVATE_TO_PANEL" }, output: "Screenplay saved" };
     const html = renderToStaticMarkup(<AgentTimeline items={[user(), saved]} activeTurnId="turn-1" />);

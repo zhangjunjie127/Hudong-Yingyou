@@ -1,4 +1,4 @@
-import { fingerprint, formatPlayableScreenplayText, type PlayableStoryTree } from "../shared/playable-story-tree.js";
+import { fingerprint, formatPlayableScreenplayText, parsePlayableStoryTreeBeats, type PlayableStoryTree } from "../shared/playable-story-tree.js";
 import type { AgentModelRef } from "../shared/contracts.js";
 
 export const SCREENPLAY_WHOLE_STORY_SUMMARY_VERSION = 1;
@@ -565,25 +565,36 @@ function combineNarrativeProfile(
   };
 }
 
+export function screenplaySectionInteractions(section: PlayableStoryTree["chapters"][number]["episodes"][number]["sections"][number]): string[] {
+  const types = new Set<string>();
+  if (section.sourceRemoved) return [];
+  if (section.affectionChanges?.length) types.add("affection");
+  const parsed = section.scriptText ? parsePlayableStoryTreeBeats(section.id, section.scriptText, section.beats) : [];
+  for (const beat of [...section.beats, ...parsed]) {
+    const text = beat.text.toLowerCase();
+    if (beat.affection || /好感度|好感\s*[+\-＋－]/u.test(beat.text)) types.add("affection");
+    if (beat.kind === "choice") types.add("choice");
+    if (beat.kind !== "operation") continue;
+    if (/qte|限时|倒计时/u.test(text)) types.add("timed-operation");
+    if (/输入|填空|密码/u.test(text)) types.add("text-input");
+    if (/点击|点按|单击|轻触|tap|click/iu.test(text)) types.add("click");
+    if (/滑动|滑屏|划动|swipe/iu.test(text)) types.add("swipe");
+    if (/长按|按住|long.press|hold/iu.test(text)) types.add("hold");
+    if (!/qte|限时|倒计时|输入|填空|密码|点击|点按|单击|轻触|tap|click|滑动|滑屏|划动|swipe|长按|按住|long.press|hold/iu.test(text)) types.add("operation");
+  }
+  return ["choice", "click", "swipe", "hold", "timed-operation", "affection", "text-input", "operation"].filter((type) => types.has(type));
+}
+
 export function screenplayInteractionExperience(tree: PlayableStoryTree): string[] {
   const types = new Set<string>();
   for (const chapter of tree.chapters) {
     for (const episode of chapter.episodes) {
       for (const section of episode.sections) {
-        if (section.sourceRemoved) continue;
-        if (section.affectionChanges?.length) types.add("affection");
-        for (const beat of section.beats) {
-          const text = beat.text.toLowerCase();
-          if (beat.affection || /好感度|好感\s*[+\-＋－]/u.test(beat.text)) types.add("affection");
-          if (beat.kind === "choice") types.add("choice");
-          else if (/qte|限时|倒计时/u.test(text)) types.add("timed-operation");
-          else if (/输入|填空|密码/u.test(beat.text)) types.add("text-input");
-          else if (beat.kind === "operation") types.add("operation");
-        }
+        for (const type of screenplaySectionInteractions(section)) types.add(type);
       }
     }
   }
-  return ["choice", "timed-operation", "affection", "text-input", "operation"].filter((type) => types.has(type));
+  return ["choice", "click", "swipe", "hold", "timed-operation", "affection", "text-input", "operation"].filter((type) => types.has(type));
 }
 
 export function parseScreenplayEvidence(text: string, chunk: ScreenplayOverviewChunk): NonNullable<NonNullable<PlayableStoryTree["overview"]>["evidence"]> {

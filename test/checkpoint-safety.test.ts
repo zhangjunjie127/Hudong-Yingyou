@@ -93,23 +93,16 @@ it("publishes one copy when a snapshot has identical files on Windows", async ()
   const project = await game();
   await writeFile(path.join(project.workspacePath, "src/b.ts"), "one");
   const target = objectFile(project, blobId(Buffer.from("one")));
-  let releaseLooks!: () => void;
-  const bothLooked = new Promise<void>((resolve) => {
-    releaseLooks = resolve;
+  let releaseReads!: () => void;
+  const bothReading = new Promise<void>((resolve) => {
+    releaseReads = resolve;
   });
-  let targetLooks = 0;
+  const sources = new Set(["a.ts", "b.ts"].map((name) => path.join(project.workspacePath, "src", name)));
   let publications = 0;
-  hooks.beforeStat = async (lookedAt) => {
-    if (lookedAt !== target) return;
-    targetLooks += 1;
-    if (targetLooks <= 2) {
-      if (targetLooks === 2) releaseLooks();
-      await bothLooked;
-      return;
-    }
-    throw Object.assign(new Error("object is briefly unavailable"), {
-      code: "EPERM",
-    });
+  hooks.beforeRead = async (file) => {
+    if (!sources.delete(file)) return;
+    if (sources.size === 0) releaseReads();
+    await bothReading;
   };
   hooks.beforeRename = async (renamedTo) => {
     if (renamedTo !== target) return;
@@ -122,6 +115,36 @@ it("publishes one copy when a snapshot has identical files on Windows", async ()
 
   await expect(new CheckpointStore().snapshot(project)).resolves.toBeTruthy();
   expect(publications).toBe(1);
+});
+
+it("shares an in-flight object write before checking whether the object exists", async () => {
+  const project = await game();
+  const gitdir = checkpointDirectory(project);
+  const content = Buffer.from("same contents");
+  const oid = blobId(content);
+  const target = objectFile(project, oid);
+  let completed!: () => void;
+  const firstWrite = new Promise<void>((resolve) => { completed = resolve; });
+  let lookups = 0;
+  let publications = 0;
+  hooks.beforeStat = async (file) => {
+    if (file !== target || ++lookups === 1) return;
+    if (lookups === 2) {
+      // An overlapping lookup saw a missing file, but its result arrives after publication.
+      await firstWrite;
+      throw Object.assign(new Error("not found at lookup time"), { code: "ENOENT" });
+    }
+    throw Object.assign(new Error("object is briefly unavailable"), { code: "EPERM" });
+  };
+  hooks.beforeRename = async (file) => {
+    if (file === target && ++publications > 1)
+      throw Object.assign(new Error("destination already exists"), { code: "EPERM" });
+  };
+  const first = writeObject(gitdir, "blob", content).finally(completed);
+  const second = writeObject(gitdir, "blob", content);
+  await expect(Promise.all([first, second])).resolves.toEqual([oid, oid]);
+  expect(publications).toBe(1);
+  await verifyBlob(gitdir, oid);
 });
 
 it("rolls files back when persisting the associated conversation rewind fails", async () => {

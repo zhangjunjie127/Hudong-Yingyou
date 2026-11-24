@@ -81,7 +81,6 @@ import type {
   PlayableScreenplayTranslationRequest,
   PlayableScreenplayTranslationResult,
 } from "../shared/playable-screenplay-translation.js";
-import type { PlayableExportTargetId } from "../shared/playable-export-platforms.js";
 import type { PlayableStoryCreationMaterialsReview } from "../shared/playable-story-generation.js";
 import type { PlayableAddedNode, PlayablePresetSummary, PlayableProjectValidationResult as PlayableProjectValidation, PlayableThumbnailManifest } from "../shared/playable-editor.js";
 import type { InstallPluginRequest, PluginCatalog, PluginDetail, PluginInstallInspection, PluginSettings, PluginSkillContent } from "../shared/plugins.js";
@@ -459,33 +458,10 @@ export async function retryToolJob(jobId: string): Promise<ToolJob> {
   return request(`/tool-jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST" });
 }
 
-export type InteractiveStoryExportFormat = "playable" | StoryDownloadFormat | "pico-web" | "pico-apk" | "android-apk" | "platform";
-export type AndroidStoryExportFormat = "apk" | "aab" | "update";
-
 export async function prepareStoryDownload(projectId: string, format: StoryDownloadFormat, options?: DouyinMiniAppOptions): Promise<string> {
   const base = `/projects/${encodeURIComponent(projectId)}/interactive-story`;
   const { downloadId } = await request<{ downloadId: string }>(`${base}/build?format=${format}&delivery=download`, { method: "POST", ...(options ? { body: JSON.stringify(options) } : {}) });
   return apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`);
-}
-
-export async function buildInteractiveStory(
-  projectId: string,
-  format: InteractiveStoryExportFormat = "playable",
-  version?: string,
-  target?: PlayableExportTargetId,
-  androidFormat?: AndroidStoryExportFormat,
-): Promise<Blob> {
-  const query = new URLSearchParams({
-    format,
-    ...(target ? { target } : {}),
-    ...(androidFormat ? { androidFormat } : {}),
-  });
-  const response = await fetch(apiUrl(`/projects/${projectId}/interactive-story/build?${query}`), {
-    method: "POST",
-    headers: projectRuntimeHeaders(projectId, version),
-  });
-  if (!response.ok) throw await responseError(response);
-  return response.blob();
 }
 
 export async function waitForRuntime(timeoutMs = 10_000): Promise<void> {

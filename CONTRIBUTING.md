@@ -73,8 +73,8 @@ Click **Sign in** to use it.
 
 New installations show a two-step welcome and model connection flow. Click
 **Start creating** on the provider screen after connecting a language model,
-or **Skip and start** to enter without setup. Connect a language model there or in
-**Settings → Providers & Models** when testing real agent conversations. Image
+or **Skip and start** to enter without setup. Connect a language model there or via
+**Manage models** in **Settings → Agents** when testing real agent conversations. Image
 and video generation need their corresponding providers, which can be
 connected in Settings when needed. Public tests use fixtures and simulated
 providers.

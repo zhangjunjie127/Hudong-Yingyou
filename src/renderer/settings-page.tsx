@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, Bot, Check, ExternalLink, Globe2, InfoCircle, Package, Palette, Plug, Server, UserRound, Wifi } from "./icons.js";
+import { ArrowLeft, Bot, Check, ExternalLink, Globe2, InfoCircle, Package, Palette, Plug, UserRound, Wifi } from "./icons.js";
 import { useAuth } from "./auth.js";
 import { readSidebarWidth } from "./app-sidebar.js";
 import { ModelsSettings, type ModelsView } from "./models-settings.js";
@@ -29,7 +29,6 @@ const LANGUAGE_OPTIONS: readonly { value: LanguagePreference; label: string }[] 
 ];
 
 const SETTINGS_SECTIONS: Array<{ section: SettingsSection; label: string; icon: typeof UserRound }> = [
-  { section: "providers", label: t("settings.nav.providers"), icon: Server },
   { section: "agents", label: t("settings.nav.agents"), icon: Bot },
   { section: "account", label: t("settings.nav.account"), icon: UserRound },
   { section: "appearance", label: t("settings.nav.appearance"), icon: Palette },

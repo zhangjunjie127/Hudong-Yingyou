@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/renderer/api.js";
 import { PlayableProjectSettingsDialog } from "../src/renderer/playable-project-settings-dialog.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 
@@ -91,7 +92,7 @@ describe("Playable project settings dialog", () => {
     ).not.toBeNull();
   });
 
-  it.each(["editable", "pico-web", "video-assets", "ui-assets", "all-assets"] as const)(
+  it.each(["video-assets", "ui-assets", "all-assets"] as const)(
     "exports the selected %s format",
     async (format) => {
     const onExport = vi.fn(async () => {});
@@ -122,8 +123,28 @@ describe("Playable project settings dialog", () => {
     },
   );
 
-  it("keeps the legacy PICO APK option visible but blocks export", async () => {
+  it("offers only the four current export formats", async () => {
+    await act(async () =>
+      root.render(
+        <PlayableProjectSettingsDialog
+          project={{ name: "Test project" } as never}
+          graph={createNodeGraphFixture()}
+          exporting={false}
+          canExport
+          onSave={vi.fn(async () => {})}
+          onExport={vi.fn(async () => {})}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    expect(Array.from(container.querySelectorAll<HTMLInputElement>('.playable-settings-export-scroll input[type="radio"]'), (input) => input.value)).toEqual([
+      "video-assets", "ui-assets", "all-assets", "douyin-mini-app",
+    ]);
+  });
+
+  it("keeps Douyin preview opt-in and uses the same download flow", async () => {
     const onExport = vi.fn(async () => {});
+    onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
@@ -137,222 +158,21 @@ describe("Playable project settings dialog", () => {
         />,
       ),
     );
-
-    const option = container.querySelector<HTMLInputElement>(
-      'input[type="radio"][value="pico-apk"]',
-    )!;
-    await act(async () => option.click());
-
-    expect(container.textContent).toContain("暂不支持");
-    expect(container.querySelector<HTMLButtonElement>(".project-settings-browser")?.disabled)
-      .toBe(true);
     await act(async () => {
-      container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click();
+      container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click();
     });
-    expect(onExport).not.toHaveBeenCalled();
+    const download = container.querySelector<HTMLButtonElement>(".project-settings-browser")!;
+    expect(container.textContent).toContain("抖音小程序 AppID");
+    expect(container.querySelectorAll(".project-settings-browser")).toHaveLength(1);
+
+    await act(async () => download.click());
+    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {});
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("没有下一场景");
+
+    const preview = Array.from(container.querySelectorAll<HTMLButtonElement>(".project-settings-browser"))[1]!;
+    expect(preview.textContent).toContain("导出预览工程");
+    await act(async () => preview.click());
+    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", { previewUnconnected: true });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("浏览器的下载列表");
   });
-
-  it("shows the general Android APK separately and blocks export while unsupported", async () => {
-    const onExport = vi.fn(async () => {});
-    await act(async () =>
-      root.render(
-        <PlayableProjectSettingsDialog
-          project={{ name: "Test project" } as never}
-          graph={createNodeGraphFixture()}
-          exporting={false}
-          canExport
-          onSave={vi.fn(async () => {})}
-          onExport={onExport}
-          onClose={vi.fn()}
-        />,
-      ),
-    );
-
-    const option = container.querySelector<HTMLInputElement>(
-      'input[type="radio"][value="android-apk"]',
-    )!;
-    await act(async () => option.click());
-
-    expect(container.textContent).toContain("安卓通用安装包（APK）");
-    expect(container.textContent).toContain("不依赖 PICO 浏览器");
-    expect(container.textContent).toContain("暂不支持");
-    expect(container.querySelector<HTMLButtonElement>(".project-settings-browser")?.disabled)
-      .toBe(true);
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click();
-    });
-    expect(onExport).not.toHaveBeenCalled();
-  });
-
-  it("exports a platform with a completed local builder", async () => {
-    const onExport = vi.fn(async () => {});
-    await act(async () =>
-      root.render(
-        <PlayableProjectSettingsDialog
-          project={{ name: "Test project" } as never}
-          graph={createNodeGraphFixture()}
-          exporting={false}
-          canExport
-          onSave={vi.fn(async () => {})}
-          onExport={onExport}
-          onClose={vi.fn()}
-        />,
-      ),
-    );
-
-    const platformMode = container.querySelector<HTMLInputElement>(
-      'input[name="playable-export-mode"][value="platform"]',
-    );
-    expect(platformMode).not.toBeNull();
-
-    await act(async () => {
-      platformMode!.click();
-    });
-    const platformSelect = container.querySelector<HTMLSelectElement>(
-      ".project-settings-export-target select",
-    );
-    expect(platformSelect?.options.length).toBe(17);
-
-    await act(async () => {
-      platformSelect!.value = "itch";
-      platformSelect!.dispatchEvent(new Event("change", { bubbles: true }));
-      container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click();
-    });
-
-    expect(onExport).toHaveBeenCalledWith("platform", "itch");
-  });
-
-  it("keeps WeChat visible but blocks export until its adapter is implemented", async () => {
-    const onExport = vi.fn(async () => {});
-    await act(async () =>
-      root.render(
-        <PlayableProjectSettingsDialog
-          project={{ name: "Test project" } as never}
-          graph={createNodeGraphFixture()}
-          exporting={false}
-          canExport
-          onSave={vi.fn(async () => {})}
-          onExport={onExport}
-          onClose={vi.fn()}
-        />,
-      ),
-    );
-
-    await act(async () => {
-      container.querySelector<HTMLInputElement>(
-        'input[name="playable-export-mode"][value="platform"]',
-      )!.click();
-    });
-    const platformSelect = container.querySelector<HTMLSelectElement>(
-      ".project-settings-export-target select",
-    )!;
-    const wechatOption = platformSelect.querySelector<HTMLOptionElement>(
-      'option[value="wechat-mini-game"]',
-    )!;
-    expect(wechatOption.disabled).toBe(false);
-    expect(wechatOption.textContent).toContain("暂不支持");
-
-    await act(async () => {
-      platformSelect.value = "wechat-mini-game";
-      platformSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    expect(container.querySelector(".project-settings-export-target-info")?.textContent)
-      .toContain("暂不支持");
-    expect(container.querySelector<HTMLButtonElement>(".project-settings-browser")?.disabled)
-      .toBe(true);
-    expect(onExport).not.toHaveBeenCalled();
-  });
-
-  it("keeps Douyin visible but blocks submission export with its current requirements", async () => {
-    const onExport = vi.fn(async () => {});
-    await act(async () =>
-      root.render(
-        <PlayableProjectSettingsDialog
-          project={{ name: "Test project" } as never}
-          graph={createNodeGraphFixture()}
-          exporting={false}
-          canExport
-          onSave={vi.fn(async () => {})}
-          onExport={onExport}
-          onClose={vi.fn()}
-        />,
-      ),
-    );
-
-    await act(async () => {
-      container.querySelector<HTMLInputElement>(
-        'input[name="playable-export-mode"][value="platform"]',
-      )!.click();
-    });
-    const platformSelect = container.querySelector<HTMLSelectElement>(
-      ".project-settings-export-target select",
-    )!;
-    const douyinOption = platformSelect.querySelector<HTMLOptionElement>(
-      'option[value="douyin-mini-game"]',
-    )!;
-    expect(douyinOption.disabled).toBe(false);
-    expect(douyinOption.textContent).toContain("暂不支持");
-
-    await act(async () => {
-      platformSelect.value = "douyin-mini-game";
-      platformSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-
-    const details = container.querySelector(
-      ".project-settings-export-target-info",
-    )?.textContent ?? "";
-    expect(details).toContain("HTML/CSS/DOM");
-    expect(details).toContain("HTTPS");
-    expect(details).toContain("红果");
-    expect(container.querySelector<HTMLButtonElement>(".project-settings-browser")?.disabled)
-      .toBe(true);
-    expect(onExport).not.toHaveBeenCalled();
-  });
-
-  it.each(["google-play", "china-android-stores"] as const)(
-    "keeps %s visible but blocks Android export until automatic setup is implemented",
-    async (target) => {
-      const onExport = vi.fn(async () => {});
-      await act(async () =>
-        root.render(
-          <PlayableProjectSettingsDialog
-            project={{ name: "Test project" } as never}
-            graph={createNodeGraphFixture()}
-            exporting={false}
-            canExport
-            onSave={vi.fn(async () => {})}
-            onExport={onExport}
-            onClose={vi.fn()}
-          />,
-        ),
-      );
-      await act(async () => {
-        container.querySelector<HTMLInputElement>(
-          'input[name="playable-export-mode"][value="platform"]',
-        )!.click();
-      });
-      const platformSelect = container.querySelector<HTMLSelectElement>(
-        ".project-settings-export-target select",
-      )!;
-      await act(async () => {
-        platformSelect.value = target;
-        platformSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-
-      expect(platformSelect.value).toBe(target);
-      expect(
-        platformSelect.querySelector<HTMLOptionElement>(`option[value="${target}"]`)?.textContent,
-      ).toContain("暂不支持");
-      expect(container.querySelector(".project-settings-export-target-info")?.textContent)
-        .toContain("暂不支持");
-      expect(container.querySelector('input[name="android-story-export-format"]')).toBeNull();
-      expect(container.querySelector<HTMLButtonElement>(".project-settings-browser")?.disabled)
-        .toBe(true);
-      await act(async () => {
-        container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click();
-      });
-      expect(onExport).not.toHaveBeenCalled();
-    },
-  );
 });

@@ -5,11 +5,13 @@ export const RESOURCE_EXPORT_FORMATS = [
 ] as const;
 export type ResourceExportFormat = (typeof RESOURCE_EXPORT_FORMATS)[number];
 
-export const STORY_DOWNLOAD_FORMATS = [
-  "editable",
+export const STORY_EXPORT_FORMATS = [
   ...RESOURCE_EXPORT_FORMATS,
   "douyin-mini-app",
 ] as const;
+export type StoryExportFormat = (typeof STORY_EXPORT_FORMATS)[number];
+
+export const STORY_DOWNLOAD_FORMATS = ["editable", ...STORY_EXPORT_FORMATS] as const;
 export type StoryDownloadFormat = (typeof STORY_DOWNLOAD_FORMATS)[number];
 
 export function isStoryDownloadFormat(

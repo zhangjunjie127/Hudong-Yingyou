@@ -2,7 +2,7 @@ import { observeWorkspaceVersion, workspaceVersion } from "../src/renderer/works
 import { request } from "../src/renderer/api.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { approvePlan, cancelPlan, compactConversation, createConversation, createLibraryImage, createProject, deleteWorkspaceEntry, deleteLibraryAsset, deleteProject, duplicateProject, forceDeleteLibraryAsset, getConversation, getConversationCapabilities, getConversationContextUsage, getHomeComposerCapabilities, getLibraryAsset, getOpenAIEndpointSettings, getNodeCodebase, getProjectCover, getWorkspaceAsset, getWorkspaceFile, inspectPluginSource, installPlugin, listLibraryAssetReferences, listLibraryAssets, listModels, listPlugins, listProjects, listWorkspaceFiles, readPlugin, readPluginSkill, refinePlan, removePendingPrompt, renameWorkspaceEntry, renameConversation, renameLibraryAsset, renameProject, reviseLastPrompt, sendPrompt, setConversationModel, setConversationReasoning, setProjectCover, steerPendingPrompt, subscribeToProject, uninstallPlugin, updateAgentDefaults, updateOpenAIEndpointSettings, updateNodeCodebase, updatePluginSettings, updateProjectRunSettings, updateProjectStartupDirectory, uploadLibraryAsset, getCheckpointChanges, getCheckpointFile, getUnfinishedChanges, getUnfinishedRestore, restoreCheckpoint, restoreUnfinished, undoCheckpoint, reapplyCheckpoint } from "../src/renderer/api.js";
-import { readPluginIconImage, updatePluginDraftIcon, cancelToolJob, getProjectCoverState, listToolJobs, setProjectCoverMode, retryToolJob, startToolJob, buildInteractiveStory } from "../src/renderer/api.js";
+import { readPluginIconImage, updatePluginDraftIcon, cancelToolJob, getProjectCoverState, listToolJobs, setProjectCoverMode, retryToolJob, startToolJob, prepareStoryDownload } from "../src/renderer/api.js";
 import { translatePlayableScreenplay, writePlayableScreenplaySection } from "../src/renderer/api.js";
 import type { RuntimeEvent } from "../src/shared/contracts.js";
 
@@ -113,22 +113,17 @@ describe("renderer event stream", () => {
     );
   });
 
-  it("requests an Android AAB build for the selected platform", async () => {
+  it("prepares a Douyin preview and returns its native download URL", async () => {
     installWindow();
-    const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
+    const fetchMock = vi.fn(async () => Response.json({ downloadId: "archive-id" }));
     vi.stubGlobal("fetch", fetchMock);
+    const options = { appId: "tt12345678", previewUnconnected: true } as const;
 
-    await buildInteractiveStory(
-      "project-1",
-      "platform",
-      undefined,
-      "google-play",
-      "aab",
-    );
-
+    await expect(prepareStoryDownload("project-1", "douyin-mini-app", options))
+      .resolves.toBe("/api/projects/project-1/interactive-story/downloads/archive-id");
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/projects/project-1/interactive-story/build?format=platform&target=google-play&androidFormat=aab",
-      expect.objectContaining({ method: "POST" }),
+      "/api/projects/project-1/interactive-story/build?format=douyin-mini-app&delivery=download",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(options) }),
     );
   });
 

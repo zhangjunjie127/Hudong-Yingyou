@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import yauzl from "yauzl";
 import { AssetLibrary } from "../src/daemon/asset-library.js";
 import { ArtifactBuilder, StoryDownloads, validatePlayableExportDirectory } from "../src/daemon/artifact-builder.js";
+import { readPlayableStoryTree, writePlayableStoryTree } from "../src/daemon/playable-story-tree-store.js";
 import { isPublishedNodeManifest } from "../src/shared/playable-publish.js";
+import { parseScreenplayText, playableStoryTreeSections } from "../src/shared/playable-story-tree.js";
 import {
   createNodeGraphFixture,
   writePlayableFixtureWorkspace,
@@ -267,6 +269,42 @@ describe("Interactive Story export", () => {
       expect(report.checks.some((check: { level: string; text: string }) =>
         check.text.includes("不是官方平台上传包"),
       )).toBe(true);
+    } finally {
+      await archive.dispose();
+    }
+  });
+
+  it("indexes active screenplay interactions and reports detached canvas nodes in the Tomato ZIP", async () => {
+    const workspace = await temporary("story-tomato-index-");
+    const library = new AssetLibrary(await temporary("story-tomato-library-"));
+    await library.load();
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    graph.nodes.find((node) => node.id === "lobby")!.assets = [];
+    await writePlayableFixtureWorkspace(workspace, graph);
+    const { tree } = parseScreenplayText([
+      "第1集：初见", "1-1 木屋", "选项一：推门",
+      "1-2 旧路", "选项一：返回", "【操作：长按】门把手",
+    ], "screenplay.txt");
+    const [active, removed] = playableStoryTreeSections(tree);
+    active!.canvasNodeId = "menu";
+    removed!.canvasNodeId = "lobby";
+    removed!.sourceRemoved = true;
+    await writePlayableStoryTree(workspace, tree, (await readPlayableStoryTree(workspace)).revision);
+
+    const archive = await new ArtifactBuilder(library).prepareStoryDownload(project(workspace), "tomato-handoff");
+    try {
+      const files = await unzip(await buffer(archive.open().stream));
+      const index = JSON.parse(files.get("delivery-index.json")!.toString());
+      const report = JSON.parse(files.get("preflight-report.json")!.toString());
+      expect(report.interactions).toEqual({ choices: 1, operations: 0 });
+      expect(index.episodes[0].scenes).toEqual([expect.objectContaining({
+        canvasNodeId: "menu", interactionTypes: ["choice"],
+        exits: expect.arrayContaining([{ label: "Start", targets: ["lobby"] }]),
+      })]);
+      expect(index.scenesWithoutStoryTree.map((node: { id: string }) => node.id)).toEqual(["lobby", "archive"]);
+      expect(files.get("screenplay.txt")!.toString()).toContain("推门");
+      expect(files.get("screenplay.txt")!.toString()).not.toContain("旧路");
     } finally {
       await archive.dispose();
     }

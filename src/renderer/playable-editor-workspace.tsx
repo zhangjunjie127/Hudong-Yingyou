@@ -298,12 +298,14 @@ export function PlayableEditorWorkspace({
     codeRevision: number;
     definition: NodePlayerDefinition;
   }>();
-  const builtDefinition =
+  // Keep the last validated buttons on the canvas while a local save is revalidated.
+  const previewDefinition =
     builtDefinitionState?.projectId === projectId &&
-    builtDefinitionState.workspaceRevision === workspaceRevision &&
-    builtDefinitionState.codeRevision === codeRevision
+    builtDefinitionState.workspaceRevision === workspaceRevision
       ? builtDefinitionState.definition
       : undefined;
+  const builtDefinition =
+    builtDefinitionState?.codeRevision === codeRevision ? previewDefinition : undefined;
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [building, setBuilding] = useState(false);
   const [playtesting, setPlaytesting] = useState(false);
@@ -2599,19 +2601,19 @@ export function PlayableEditorWorkspace({
       string,
       ReturnType<typeof getPlayableNodeButtonPreviews>
     >();
-    if (!builtDefinition) return previews;
+    if (!previewDefinition) return previews;
     for (const [nodeId, compiledNode] of Object.entries(
-      builtDefinition.compiled.nodes,
+      previewDefinition.compiled.nodes,
     ))
       previews.set(
         nodeId,
         getPlayableNodeButtonPreviews(
           compiledNode.html,
-          builtDefinition.graph.assets,
+          previewDefinition.graph.assets,
         ),
       );
     return previews;
-  }, [builtDefinition]);
+  }, [previewDefinition]);
   const renderedNodes = useMemo(() => {
     const pendingRemovalNodeIds = new Set(
       storyTreeCanvasStatus?.pendingRemovalNodeIds ?? [],

@@ -71,6 +71,45 @@ const command: PlayableAppearanceTimingCommand = {
   ],
 };
 
+it("delivers a new button while restoring media after preview reinitialization", async () => {
+  const props = { definition, assets: {}, saveKey: "preview", frameUrl: "about:blank", storage, preview };
+  await act(async () => root.render(<NodePlayer {...props} />));
+  const iframe = container.querySelector("iframe")!;
+  const messages: any[] = [];
+  Object.defineProperty(iframe.contentWindow!, "postMessage", {
+    configurable: true,
+    value: (message: unknown) => messages.push(message),
+  });
+  await act(async () => {
+    iframe.dispatchEvent(new Event("load"));
+    await Promise.resolve();
+  });
+  const firstId = messages.find((m) => m.kind === "putenggame:playable:init").instanceId;
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    data: { kind: "putenggame:playable:snapshot", instanceId: firstId, snapshot: {} },
+  })));
+  const updated = structuredClone(definition);
+  updated.compiled.nodes.start!.html = "<main>Updated</main>";
+  const button: PlayableMediaCommand = {
+    command: "insert-button-preset", nodeId: "start", id: "putenggame-button-new",
+    source: "nodes/start/index.html:1:1", label: "New", signal: "button-1",
+  };
+  await act(async () => {
+    root.render(<NodePlayer {...props} definition={updated}
+      preserveMediaState={{ currentTime: 5, duration: 20, paused: true }}
+      mediaCommand={button} />);
+    await Promise.resolve();
+  });
+  const init = messages.filter((m) => m.kind === "putenggame:playable:init").at(-1);
+  const afterInit = messages.length;
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    data: { kind: "putenggame:playable:snapshot", instanceId: init.instanceId, snapshot: {} },
+  })));
+  expect(messages.slice(afterInit)).toContainEqual({
+    kind: "putenggame:playable:media-command", instanceId: init.instanceId, command: button,
+  });
+});
+
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 

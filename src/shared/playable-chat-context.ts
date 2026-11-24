@@ -51,15 +51,6 @@ export function playableElementContext(pick: PlayablePickResult): PromptContext 
   };
 }
 
-/** A drawing the user made over a preview; the attached screenshot shows it. */
-export function playableDrawingContext(nodeId: string, strokes: number): PromptContext {
-  return {
-    kind: "playable-drawing",
-    label: strokes === 1 ? "Drawing" : `Drawing (${strokes} strokes)`,
-    text: `The user drew on the preview of Node "${nodeId}". The attached screenshot shows the drawing in orange, over the preview; it marks what the message is about.`,
-  };
-}
-
 /**
  * An image or video the user added from a preview. The editor has declared
  * it on the Node; the user's message says where it goes.

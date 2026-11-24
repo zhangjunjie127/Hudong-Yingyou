@@ -3,6 +3,8 @@ import type { PlayableAssetDefinition } from "../shared/playable-nodes.js";
 import {
   PLAYABLE_BUTTON_PRESET_STYLE,
   PLAYABLE_MOTION_ATTRIBUTES,
+  playableButtonThemeStyle,
+  playableSystemButtonArt,
 } from "../shared/playable-motion.js";
 import { useWorkspaceAssetUrl } from "./use-workspace-asset-url.js";
 
@@ -39,12 +41,31 @@ export function getPlayableNodeButtonPreviews(
     const asset = assetId ? assets[assetId] : undefined;
     const previewAsset = asset?.type === "image" ? asset : undefined;
     const style = buttonStyle(button);
+    if (
+      button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "modern" &&
+      !assetId &&
+      !/url\s*\(/i.test(button.style.backgroundImage)
+    ) {
+      Object.assign(style, playableButtonThemeStyle("modern"));
+    }
 
     if (previewAsset) {
       style.background = "transparent";
       style.border ||= PLAYABLE_BUTTON_PRESET_STYLE.border;
       style.color ||= PLAYABLE_BUTTON_PRESET_STYLE.color;
       style.borderRadius ||= PLAYABLE_BUTTON_PRESET_STYLE.borderRadius;
+    } else {
+      const systemArt = playableSystemButtonArt(button);
+      if (systemArt) {
+        style.background = "transparent";
+        style.backgroundImage = `url("${systemArt.default}")`;
+        style.backgroundSize = "100% 100%";
+        style.backgroundRepeat = "no-repeat";
+        style.border = "0";
+        style.color = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient"
+          ? "#4b3828"
+          : style.color || PLAYABLE_BUTTON_PRESET_STYLE.color;
+      }
     }
 
     return [

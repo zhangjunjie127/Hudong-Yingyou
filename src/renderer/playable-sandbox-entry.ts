@@ -737,12 +737,8 @@ function previewShortcutForKey(key: string): PlayablePreviewShortcut | undefined
   switch (key.toLowerCase()) {
     case "s":
       return "select";
-    case "t":
-      return "text";
     case "m":
       return "move";
-    case "d":
-      return "draw";
     case " ":
     case "spacebar":
       return "toggle-playback";

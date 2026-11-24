@@ -26,6 +26,7 @@ const exportCopy = {
   "video-assets": ["storySettings.exportVideos", "storySettings.exportVideosHint"],
   "ui-assets": ["storySettings.exportUi", "storySettings.exportUiHint"],
   "all-assets": ["storySettings.exportResources", "storySettings.exportResourcesHint"],
+  "tomato-handoff": ["storySettings.exportTomato", "storySettings.exportTomatoHint"],
   "douyin-mini-app": ["storySettings.exportDouyin", "storySettings.exportDouyinHint"],
 } as const satisfies Record<StoryExportFormat, readonly [string, string]>;
 

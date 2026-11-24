@@ -10,6 +10,8 @@ import {
 } from "./playable-source-locations.js";
 import type { PlayableSourceLocation } from "./playable-text-edit.js";
 import type { PlayableNodeContext } from "./playable-nodes.js";
+import { SYSTEM_BUTTON_ART, SYSTEM_BUTTON_PROGRESS } from "./system-button-art.generated.js";
+import { ANCIENT_BUTTON_ART } from "./ancient-button-art.generated.js";
 
 export type PlayableMotionKind =
   | "countdown"
@@ -27,6 +29,13 @@ export type PlayableButtonAction =
 export type PlayableMotionMode = "interactive" | "visual";
 export type PlayableNoInputMode = "continue" | "wait";
 export type PlayableSwipeBehavior = "one-way" | "two-way";
+export const PLAYABLE_BUTTON_THEMES = [
+  "system",
+  "ancient",
+  "modern",
+] as const;
+export type PlayableButtonTheme = (typeof PLAYABLE_BUTTON_THEMES)[number];
+const LEGACY_BUTTON_THEMES = new Set(["scifi", "cartoon", "realistic"]);
 export type PlayableMotionInteraction =
   | "click"
   | "quick-click"
@@ -75,6 +84,7 @@ export interface PlayableMotionConfig {
   kind: PlayableMotionKind;
   mode: PlayableMotionMode;
   duration: number;
+  buttonTheme?: PlayableButtonTheme;
   buttonShape?: "rectangle" | "circle";
   interaction?: PlayableMotionInteraction;
   requiredCount?: number;
@@ -121,6 +131,7 @@ export const PLAYABLE_MOTION_ATTRIBUTES = {
   ringRotation: "data-putenggame-motion-ring-rotation",
   feedback: "data-putenggame-motion-feedback",
   buttonShape: "data-putenggame-button-shape",
+  buttonTheme: "data-putenggame-button-theme",
   continueWithoutInput: "data-putenggame-continue-without-input",
   noInputMode: "data-putenggame-no-input-mode",
   asset: "data-putenggame-button-asset",
@@ -271,6 +282,35 @@ const MOTION_INTERACTIONS = new Set<PlayableMotionInteraction>([
   "swipe-any",
   "hold",
 ]);
+const BUTTON_THEMES = new Set<PlayableButtonTheme>(PLAYABLE_BUTTON_THEMES);
+
+const PLAYABLE_BUTTON_THEME_STYLES: Record<
+  Exclude<PlayableButtonTheme, "system">,
+  Pick<CSSStyleDeclaration, "border" | "borderRadius" | "background" | "color" | "fontFamily">
+> = {
+  ancient: {
+    border: "1px solid rgba(194, 151, 73, 1)",
+    borderRadius: "3px",
+    background: "#f0eeeb",
+    color: "#4b3828",
+    fontFamily: "serif",
+  },
+  modern: {
+    border: "1px solid rgba(226, 237, 235, 0.62)",
+    borderRadius: "8px",
+    background: "linear-gradient(135deg, rgba(83, 104, 102, 0.22), rgba(28, 43, 44, 0.28))",
+    color: "#f7faf9",
+    fontFamily: "inherit",
+  },
+};
+
+export function playableButtonThemeStyle(
+  theme: PlayableButtonTheme | undefined,
+): (typeof PLAYABLE_BUTTON_THEME_STYLES)[Exclude<PlayableButtonTheme, "system">] | undefined {
+  return theme && theme !== "system"
+    ? PLAYABLE_BUTTON_THEME_STYLES[theme]
+    : undefined;
+}
 
 export function parsePlayableMotionConfig(
   element: Pick<HTMLElement, "getAttribute">,
@@ -314,6 +354,9 @@ export function parsePlayableMotionConfig(
   );
   const buttonShape = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.buttonShape,
+  );
+  const buttonTheme = element.getAttribute(
+    PLAYABLE_MOTION_ATTRIBUTES.buttonTheme,
   );
   const ringAssetId = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.ringAsset,
@@ -370,6 +413,9 @@ export function parsePlayableMotionConfig(
     (buttonShape !== null &&
       buttonShape !== "rectangle" &&
       buttonShape !== "circle") ||
+    (buttonTheme !== null &&
+      !BUTTON_THEMES.has(buttonTheme as PlayableButtonTheme) &&
+      !LEGACY_BUTTON_THEMES.has(buttonTheme)) ||
     (kind === "button-feedback" &&
       !PLAYABLE_BUTTON_FEEDBACKS.includes(
         feedback as PlayableButtonFeedback,
@@ -446,6 +492,9 @@ export function parsePlayableMotionConfig(
       : {}),
     ...(buttonShape
       ? { buttonShape: buttonShape as "rectangle" | "circle" }
+      : {}),
+    ...(buttonTheme
+      ? { buttonTheme: LEGACY_BUTTON_THEMES.has(buttonTheme) ? "system" as const : buttonTheme as PlayableButtonTheme }
       : {}),
   };
 }
@@ -682,6 +731,7 @@ export function insertPlayableButtonPreset(
   position?: { x: number; y: number },
 ): { html: string; source: string } | undefined {
   const isRippleHint = config?.feedback === "ripple-hint";
+  const useSystemArt = config?.buttonTheme === "system";
   if (
     !/^putenggame-button-[\w-]+$/.test(id) ||
     new RegExp(`\\sid\\s*=\\s*(["'])${escapeRegExp(id)}\\1`, "i").test(html) ||
@@ -708,19 +758,16 @@ export function insertPlayableButtonPreset(
   let lastClosing: RegExpExecArray | null = null;
   while ((closing = closingPattern.exec(html))) lastClosing = closing;
   if (!lastClosing) return undefined;
-  const buttonShape =
-    config?.buttonShape ??
-    (config?.kind === "progress-ring" ||
-    config?.kind === "swipe-button" ||
-    config?.feedback === "bounce-hover-press"
-      ? "circle"
-      : "rectangle");
+  const presetConfig = config
+    ? {
+        ...config,
+        buttonShape: buttonAction === "back" ? undefined : "rectangle" as const,
+      }
+    : undefined;
   const shape =
-    isRippleHint
-      ? "width:2.2cqw;height:2.2cqw;min-width:0;min-height:0;padding:0;border-radius:50%;aspect-ratio:1;"
-      : buttonShape === "circle"
-      ? "width:5em;height:5em;min-width:0;min-height:0;padding:0;border-radius:50%;aspect-ratio:1;"
-      : `min-width:14cqw;padding:1cqh 2cqw;border-radius:${PLAYABLE_BUTTON_PRESET_STYLE.borderRadius};`;
+    isRippleHint && !useSystemArt
+      ? "width:2.2cqw;height:1.4cqh;min-width:0;min-height:0;padding:0;border-radius:3px;aspect-ratio:auto;"
+      : `width:14cqw;height:5cqh;min-width:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;padding:1cqh 2cqw;border-radius:${PLAYABLE_BUTTON_PRESET_STYLE.borderRadius};`;
   const presetStyle = isRippleHint
     ? "border:0.14cqw solid rgba(226,242,255,.9);background:rgba(255,255,255,.14);color:rgba(255,255,255,.9);"
     : `border:${PLAYABLE_BUTTON_PRESET_STYLE.border};background:${PLAYABLE_BUTTON_PRESET_STYLE.background};color:${PLAYABLE_BUTTON_PRESET_STYLE.color};`;
@@ -732,13 +779,13 @@ export function insertPlayableButtonPreset(
     buttonAction === "back"
       ? ` ${PLAYABLE_MOTION_ATTRIBUTES.showAfterVideoEnd}`
       : "";
-  const returnShape = buttonAction === "back"
+  const returnShape = buttonAction === "back" && (!useSystemArt || assetId)
     ? "width:14cqw;height:auto;min-width:0;min-height:0;padding:0;border-radius:0;aspect-ratio:auto;"
     : shape;
   const positionStyle = position
     ? `left:${roundButtonPosition(position.x)}cqw;top:${roundButtonPosition(position.y)}cqh;`
     : "left:50cqw;top:50cqh;";
-  const element = `<button id="${id}" type="button" aria-label="${escapeAttribute(buttonText.trim() || label)}"${signal ? ` data-signal="${signal}"` : ""} data-putenggame-button-preset${actionAttribute}${returnVisibilityAttribute}${assetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.asset}="${escapeAttribute(assetId)}"` : ""}${pressedAssetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}="${escapeAttribute(pressedAssetId)}"` : ""}${config ? ` ${motionAttributes(config)}` : ""} style="position:absolute;z-index:${PLAYABLE_BUTTON_PRESET_Z_INDEX};${positionStyle}transform:translate(-50%,-50%);${returnShape}${presetStyle}font:inherit;${safeFontFamily ? `font-family:${escapeAttribute(safeFontFamily)};` : ""}cursor:pointer">${escapeAttribute(buttonText)}</button>`;
+  const element = `<button id="${id}" type="button" aria-label="${escapeAttribute(buttonText.trim() || label)}"${signal ? ` data-signal="${signal}"` : ""} data-putenggame-button-preset${useSystemArt ? " data-putenggame-system-art" : ""}${actionAttribute}${returnVisibilityAttribute}${assetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.asset}="${escapeAttribute(assetId)}"` : ""}${pressedAssetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}="${escapeAttribute(pressedAssetId)}"` : ""}${presetConfig ? ` ${motionAttributes(presetConfig)}` : ""} style="position:absolute;z-index:${PLAYABLE_BUTTON_PRESET_Z_INDEX};${positionStyle}transform:translate(-50%,-50%);${returnShape}${presetStyle}font:inherit;${safeFontFamily ? `font-family:${escapeAttribute(safeFontFamily)};` : ""}cursor:pointer">${escapeAttribute(buttonText)}</button>`;
   const offset = lastClosing.index;
   const updated = `${html.slice(0, offset)}${element}${html.slice(offset)}`;
   const annotated = annotatePlayableSourceLocations(updated, file);
@@ -795,6 +842,32 @@ export function mountPlayableMotionElement(
   const cleanups: (() => void)[] = [];
   clearRemovedButtonEffectAttributes(element);
   const config = parsePlayableMotionConfig(element);
+  const previousThemeStyle = {
+    border: element.style.border,
+    borderRadius: element.style.borderRadius,
+    background: element.style.background,
+    color: element.style.color,
+    fontFamily: element.style.fontFamily,
+    backdropFilter: element.style.backdropFilter,
+  };
+  const themeStyle = playableButtonThemeStyle(config?.buttonTheme);
+  if (themeStyle) {
+    const hasCustomBackground =
+      /url\s*\(/i.test(element.style.backgroundImage) ||
+      Boolean(element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset));
+    Object.assign(
+      element.style,
+      hasCustomBackground
+        ? {
+            border: themeStyle.border,
+            borderRadius: themeStyle.borderRadius,
+            color: themeStyle.color,
+            fontFamily: themeStyle.fontFamily,
+          }
+        : themeStyle,
+    );
+    cleanups.push(() => Object.assign(element.style, previousThemeStyle));
+  }
   if (config?.buttonShape && config.feedback !== "ripple-hint") {
     Object.assign(
       element.style,
@@ -809,9 +882,12 @@ export function mountPlayableMotionElement(
             aspectRatio: "1",
           }
         : {
-            width: "",
-            height: "",
-            minWidth: "14cqw",
+            width: element.hasAttribute("data-putenggame-button-preset")
+              ? element.style.width || "14cqw" : "",
+            height: element.hasAttribute("data-putenggame-button-preset")
+              ? element.style.height || "5cqh" : "",
+            minWidth: element.hasAttribute("data-putenggame-button-preset")
+              ? "0" : "14cqw",
             minHeight: "",
             padding: "1cqh 2cqw",
             borderRadius: PLAYABLE_BUTTON_PRESET_STYLE.borderRadius,
@@ -819,10 +895,28 @@ export function mountPlayableMotionElement(
           },
     );
   }
+  if (
+    element.hasAttribute("data-putenggame-button-preset") &&
+    config?.feedback !== "ripple-hint" &&
+    element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) !== "back"
+  ) {
+    if (!element.style.width || element.style.width === "auto")
+      element.style.width = "14cqw";
+    if (!element.style.height || element.style.height === "auto")
+      element.style.height = "5cqh";
+    if (!element.style.minWidth || element.style.minWidth === "14cqw")
+      element.style.minWidth = "0";
+    element.style.boxSizing = "border-box";
+    element.style.overflow = "hidden";
+    element.style.overflowWrap = "anywhere";
+  }
   const assetId = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset);
   const pressedAssetId = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.pressedAsset,
   );
+  if (playableSystemButtonArt(element)) {
+    cleanups.push(mountSystemButtonArt(element));
+  }
   const holdChargePrompt = config?.kind === "hold-charge";
   const idleClickPrompt =
     config?.kind === "button-feedback" &&
@@ -911,6 +1005,104 @@ export function mountPlayableMotionElement(
       );
   }
   return () => cleanups.reverse().forEach((cleanup) => cleanup());
+}
+
+export function playableSystemButtonArt(element: HTMLElement): { default: string; focus: string; pressed: string } | undefined {
+  const theme = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme);
+  const legacyTheme = theme !== null && LEGACY_BUTTON_THEMES.has(theme);
+  if (
+    element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) ||
+    element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset)
+  ) return undefined;
+  if (legacyTheme && /url\s*\(/i.test(element.style.backgroundImage))
+    return undefined;
+  if (theme === "ancient")
+    return /url\s*\(/i.test(element.style.backgroundImage)
+      ? undefined
+      : ANCIENT_BUTTON_ART;
+  if (theme && theme !== "system" && !legacyTheme) return undefined;
+  const defaultStyle = element.ownerDocument.createElement("button").style;
+  defaultStyle.background = PLAYABLE_BUTTON_PRESET_STYLE.background;
+  const isLegacyDefault =
+    element.tagName.toLowerCase() === "button" &&
+    element.hasAttribute("data-signal") &&
+    Boolean(element.style.background) &&
+    element.style.background === defaultStyle.background;
+  if (!legacyTheme && !element.hasAttribute("data-putenggame-system-art") && !isLegacyDefault)
+    return undefined;
+  const action = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
+  const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
+  const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
+  const name = action === "new-game" || action === "continue" ||
+    action === "story-map" || action === "back"
+    ? action
+    : feedback === "ripple-hint"
+      ? "ripple"
+      : kind === "countdown" || kind === "hold-charge"
+        ? kind
+        : kind === "swipe-button" ? "swipe" : "click";
+  return SYSTEM_BUTTON_ART[name];
+}
+
+function mountSystemButtonArt(element: HTMLElement): () => void {
+  const art = playableSystemButtonArt(element)!;
+  const ancient = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient";
+  const previous = {
+    background: element.style.background,
+    border: element.style.border,
+    aspectRatio: element.style.aspectRatio,
+    color: element.style.color,
+  };
+  let hovered = false;
+  let pressed = false;
+  let focused = false;
+  const update = () => {
+    const state = pressed ? "pressed" : hovered || focused ? "focus" : "default";
+    element.style.backgroundImage = `url("${art[state]}")`;
+  };
+  Object.assign(element.style, {
+    border: "0",
+    backgroundColor: "transparent",
+    backgroundSize: "100% 100%",
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "center",
+    aspectRatio: ancient ? "512 / 88" : "512 / 136",
+    color: ancient ? "#4b3828" : "#fff",
+  });
+  const onEnter = () => { hovered = true; update(); };
+  const onLeave = () => { hovered = false; pressed = false; update(); };
+  const onDown = () => { pressed = true; update(); };
+  const onUp = () => { pressed = false; update(); };
+  const onFocus = () => { focused = true; update(); };
+  const onBlur = () => { focused = false; pressed = false; update(); };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === " " || event.key === "Enter") onDown();
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (event.key === " " || event.key === "Enter") onUp();
+  };
+  element.addEventListener("pointerenter", onEnter);
+  element.addEventListener("pointerleave", onLeave);
+  element.addEventListener("pointerdown", onDown);
+  element.addEventListener("pointerup", onUp);
+  element.addEventListener("pointercancel", onUp);
+  element.addEventListener("focus", onFocus);
+  element.addEventListener("blur", onBlur);
+  element.addEventListener("keydown", onKeyDown);
+  element.addEventListener("keyup", onKeyUp);
+  update();
+  return () => {
+    element.removeEventListener("pointerenter", onEnter);
+    element.removeEventListener("pointerleave", onLeave);
+    element.removeEventListener("pointerdown", onDown);
+    element.removeEventListener("pointerup", onUp);
+    element.removeEventListener("pointercancel", onUp);
+    element.removeEventListener("focus", onFocus);
+    element.removeEventListener("blur", onBlur);
+    element.removeEventListener("keydown", onKeyDown);
+    element.removeEventListener("keyup", onKeyUp);
+    Object.assign(element.style, previous);
+  };
 }
 
 function mountPlayableRippleHint(element: HTMLElement): () => void {
@@ -2215,6 +2407,12 @@ function mountMotion(
     rail.append(thumb);
     track.append(rail);
   } else {
+    const systemProgress =
+      (element.hasAttribute("data-putenggame-system-art") ||
+        LEGACY_BUTTON_THEMES.has(element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) ?? "")) &&
+      (!config.buttonTheme || config.buttonTheme === "system") &&
+      !resolvedBarAssetUrl &&
+      (config.kind === "countdown" || config.kind === "hold-charge");
     const rail = element.ownerDocument.createElement("span");
     Object.assign(rail.style, {
       position: "absolute",
@@ -2223,7 +2421,9 @@ function mountMotion(
       bottom: "0.2em",
       height: config.kind === "countdown" ? "8%" : "0.18em",
       borderRadius: "999px",
-      background: resolvedBarAssetUrl
+      background: systemProgress
+        ? `center / 100% 100% no-repeat url("${SYSTEM_BUTTON_PROGRESS.track}")`
+        : resolvedBarAssetUrl
         ? "transparent"
         : "color-mix(in srgb, currentColor 28%, transparent)",
       overflow: "hidden",
@@ -2234,7 +2434,9 @@ function mountMotion(
       display: "block",
       width: "100%",
       height: "100%",
-      background: resolvedBarAssetUrl ? "transparent" : "currentColor",
+      background: systemProgress
+        ? `center / 100% 100% no-repeat url("${SYSTEM_BUTTON_PROGRESS.fill}")`
+        : resolvedBarAssetUrl ? "transparent" : "currentColor",
       transformOrigin: fillsFromLeft ? "left center" : "right center",
       transform: `scaleX(${fillsFromLeft ? 0 : 1})`,
     });
@@ -2961,6 +3163,9 @@ export function motionAttributes(config: PlayableMotionConfig): string {
       : []),
     ...(config.buttonShape
       ? [`${PLAYABLE_MOTION_ATTRIBUTES.buttonShape}="${config.buttonShape}"`]
+      : []),
+    ...(config.buttonTheme
+      ? [`${PLAYABLE_MOTION_ATTRIBUTES.buttonTheme}="${config.buttonTheme}"`]
       : []),
   ].join(" ");
 }

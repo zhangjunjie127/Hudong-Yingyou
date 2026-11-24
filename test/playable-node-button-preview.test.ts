@@ -21,6 +21,70 @@ vi.doMock(path.resolve("src/renderer/use-workspace-asset-url.ts"), () => ({
 
 const { getPlayableNodeButtonPreviews, PlayableNodeButtonPreviews } =
   await import("../src/renderer/playable-node-button-preview.js");
+const { insertPlayableButtonPreset, PLAYABLE_BUTTON_PRESET_STYLE } =
+  await import("../src/shared/playable-motion.js");
+const { SYSTEM_BUTTON_ART } =
+  await import("../src/shared/system-button-art.generated.js");
+const { ANCIENT_BUTTON_ART } =
+  await import("../src/shared/ancient-button-art.generated.js");
+
+it.each(["scifi", "cartoon", "realistic"])(
+  "shows system artwork for retired %s choices under nodes",
+  (theme) => {
+    const previews = getPlayableNodeButtonPreviews(
+      `<button data-signal="choice" data-putenggame-button-theme="${theme}">Choose</button>`,
+      {},
+    );
+    expect(previews[0]?.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+  },
+);
+
+it("shows the translucent modern theme under the node", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    '<button data-signal="choice" data-putenggame-button-theme="modern">Choose</button>',
+    {},
+  );
+  expect(previews[0]?.style.background).toContain("rgba");
+  expect(previews[0]?.style.background).toContain("0.22");
+  expect(previews[0]?.style.backdropFilter).toBeUndefined();
+});
+
+it("shows ancient artwork with readable dark text under the node", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    '<button data-signal="choice" data-putenggame-button-theme="ancient" style="color:white">Choose</button>',
+    {},
+  );
+  expect(previews[0]?.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.default);
+  expect(previews[0]?.style.color).toBe("#4b3828");
+});
+
+it("shows the new system image beneath a newly inserted choice", () => {
+  const result = insertPlayableButtonPreset(
+    "<main></main>", "scene.html", "putenggame-button-choice", "choice",
+    "Choice", {
+      kind: "button-feedback", mode: "visual", duration: 0.1,
+      buttonTheme: "system", feedback: "hover-press",
+    },
+  );
+  const previews = getPlayableNodeButtonPreviews(result!.html, {});
+  expect(previews[0]?.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+});
+
+it("updates old default choice previews without changing custom choices", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    `<main>
+      <button data-signal="old" style="background:${PLAYABLE_BUTTON_PRESET_STYLE.background}">Old</button>
+      <button data-signal="custom" style="background: rgb(12, 34, 56)">Custom</button>
+      <button data-signal="image" data-putenggame-button-asset="custom"
+        style="background:${PLAYABLE_BUTTON_PRESET_STYLE.background}">Image</button>
+    </main>`,
+    { custom: { type: "image", source: { kind: "workspace", path: "button.png" } } },
+  );
+  expect(previews[0]?.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+  expect(previews[1]?.style.backgroundImage).toBeUndefined();
+  expect(previews[2]?.style.backgroundImage).toBeUndefined();
+  expect(previews[2]?.asset).toBeDefined();
+});
 
 it("extracts connected choice labels, default styling, and normal-state assets", () => {
   const previews = getPlayableNodeButtonPreviews(

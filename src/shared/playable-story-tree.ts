@@ -1855,8 +1855,14 @@ function classifyStoryTreeBeats(
   sectionId: string,
   lines: readonly string[],
 ): PlayableStoryTreeBeat[] {
+  let inChoiceList = false;
   return lines.filter((line) => line.trim().length > 0).map((text, index) => {
-    const kind: PlayableStoryTreeBeatKind = /选项\s*[一二三四五六七八九十\d]|选择\s*[A-Z]?\d+/u.test(text)
+    const trimmed = text.trim();
+    const choiceHeading = /^(?:【\s*选项\s*】|\[\s*选项\s*\]|选项\s*[:：])$/u.test(trimmed);
+    const choiceListItem = inChoiceList && /^[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：]\s*\S/iu.test(trimmed);
+    if (choiceHeading) inChoiceList = true;
+    else if (inChoiceList && !choiceListItem) inChoiceList = false;
+    const kind: PlayableStoryTreeBeatKind = choiceListItem || /选项\s*[A-ZＡ-Ｚ一二三四五六七八九十\d]|选择\s*[A-Z]?\d+/iu.test(text)
       ? "choice"
       : /按钮\s*[:：]|【操作|操作\s*[A-Z]?\d+\s*[:：]|点击|点按|长按|按住|按下|滑动|拖动|触摸|输入|敲击|完成(?:限时)?(?:操作|挑战|QTE)|进行(?:操作|互动)/u.test(text)
         ? "operation"
@@ -1917,7 +1923,7 @@ export function findNewPlayableScreenplayDuplicates(
       if (beat.kind !== "choice" && beat.kind !== "operation") continue;
       const wording = beat.kind === "choice"
         ? beat.text.replace(
-            /^\s*(?:选项\s*[一二三四五六七八九十百零\d]+|选择\s*[A-Z]?\d+)\s*[:：]\s*/iu,
+            /^\s*(?:(?:选项\s*[A-ZＡ-Ｚ一二三四五六七八九十百零\d]+|选择\s*[A-Z]?\d+)\s*[:：]|[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：])\s*/iu,
             "",
           ).trim()
         : beat.text.replace(

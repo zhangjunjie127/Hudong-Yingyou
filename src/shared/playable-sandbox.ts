@@ -37,6 +37,7 @@ import type {
   PlayableVrButton,
 } from "./playable-player-protocol.js";
 import { playableOriginalText } from "./playable-text-source.js";
+import { parsePlayableSourceLocation } from "./playable-text-edit.js";
 import {
   PLAYABLE_BUTTON_PRESET_STYLE,
   PLAYABLE_BUTTON_PRESET_Z_INDEX,
@@ -86,14 +87,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   #vrButtonIds = new WeakMap<HTMLButtonElement, string>();
   #nextVrButtonId = 0;
   #mediaBindings = new WeakSet<HTMLVideoElement>();
-  #vrBackdropStyles = new WeakMap<HTMLVideoElement, {
-    width: string;
-    height: string;
-    objectFit: string;
-    transform: string;
-    transformOrigin: string;
-  }>();
-  #vrBackdropOverflow = new WeakMap<HTMLElement, string>();
   #mediaObservers: MutationObserver[] = [];
   #motionCleanups = new WeakMap<HTMLElement, () => void>();
   #motionContexts = new WeakMap<HTMLElement, PlayableNodeContext>();
@@ -262,44 +255,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   }
 
   controlMedia(command: PlayableMediaCommand): void {
-    if (command.command === "vr-eye-preview") {
-      const surface = [...this.#nodeLayer.querySelectorAll<HTMLElement>(
-        "[data-playable-surface]",
-      )].find((candidate) => candidate.dataset.playableSurface === command.nodeId);
-      const backdrop = surface?.shadowRoot?.querySelector<HTMLElement>(
-        '[data-media="backdrop"]',
-      );
-      const video = backdrop?.querySelector<HTMLVideoElement>("video");
-      if (!backdrop || !video) return;
-      const original = this.#vrBackdropStyles.get(video);
-      if (command.eye === "full") {
-        if (original) Object.assign(video.style, original);
-        this.#vrBackdropStyles.delete(video);
-        const overflow = this.#vrBackdropOverflow.get(backdrop);
-        if (overflow !== undefined) backdrop.style.overflow = overflow;
-        this.#vrBackdropOverflow.delete(backdrop);
-        return;
-      }
-      if (!original) {
-        this.#vrBackdropOverflow.set(backdrop, backdrop.style.overflow);
-        this.#vrBackdropStyles.set(video, {
-          width: video.style.width,
-          height: video.style.height,
-          objectFit: video.style.objectFit,
-          transform: video.style.transform,
-          transformOrigin: video.style.transformOrigin,
-        });
-      }
-      backdrop.style.overflow = "hidden";
-      Object.assign(video.style, {
-        width: "200%",
-        height: "100%",
-        objectFit: "fill",
-        transform: command.eye === "left" ? "translateX(0)" : "translateX(-50%)",
-        transformOrigin: "left center",
-      });
-      return;
-    }
     if (command.command === "set-backdrop") {
       const surface = [
         ...this.#nodeLayer.querySelectorAll<HTMLElement>(
@@ -380,6 +335,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       const root = surface?.shadowRoot;
       const context = this.#motionContextsBySurface.get(command.nodeId);
       if (!root || !context) return;
+      if (root.getElementById(command.id)) return;
       const element = this.#document.createElement("button");
       element.id = command.id;
       element.type = "button";
@@ -387,6 +343,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       element.setAttribute(PLAYABLE_SOURCE_ATTRIBUTE, command.source);
       if (command.signal) element.setAttribute("data-signal", command.signal);
       element.setAttribute("data-putenggame-button-preset", "");
+      if (command.motion?.buttonTheme === "system")
+        element.setAttribute("data-putenggame-system-art", "");
       if (command.buttonAction)
         element.setAttribute(
           PLAYABLE_MOTION_ATTRIBUTES.buttonAction,
@@ -403,7 +361,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         left: "50cqw",
         top: "50cqh",
         transform: "translate(-50%, -50%)",
-        ...(command.buttonAction === "back"
+        ...(command.buttonAction === "back" &&
+        (command.motion?.buttonTheme !== "system" || command.assetId)
           ? {
               width: "14cqw",
               height: "auto",
@@ -413,7 +372,15 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
               borderRadius: "0",
               aspectRatio: "auto",
             }
-          : { minWidth: "14cqw", padding: "1cqh 2cqw" }),
+          : {
+              width: "14cqw",
+              height: "5cqh",
+              minWidth: "0",
+              boxSizing: "border-box",
+              overflow: "hidden",
+              overflowWrap: "anywhere",
+              padding: "1cqh 2cqw",
+            }),
         ...PLAYABLE_BUTTON_PRESET_STYLE,
       });
       if (command.fontFamily) element.style.fontFamily = command.fontFamily;
@@ -431,11 +398,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           String(command.motion.duration),
         );
       }
-      (
-        root.querySelector<HTMLElement>(".stage") ??
-        root.firstElementChild ??
-        root
-      ).append(element);
+      (this.#stage(root) ?? root).append(element);
       this.#buttonPresetCleanups.set(
         element,
         this.#bindButtonPreset(element, context),
@@ -2282,10 +2245,20 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     if (target.kind === "element") {
       try {
         const candidate = root.querySelector<HTMLElement>(target.pick.cssPath);
+        const candidateSource = candidate?.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE);
+        const expectedSource = target.pick.source;
+        const expectedFile = expectedSource
+          ? parsePlayableSourceLocation(expectedSource)?.file
+          : undefined;
+        const sameIdentifiedButton =
+          candidate?.tagName.toLowerCase() === "button" &&
+          /^button#[a-z][\w-]*$/i.test(target.pick.cssPath) &&
+          root.querySelectorAll(target.pick.cssPath).length === 1 &&
+          Boolean(expectedFile && candidateSource) &&
+          expectedFile === parsePlayableSourceLocation(candidateSource!)?.file;
         if (
           candidate?.tagName.toLowerCase() === target.pick.tag &&
-          candidate.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE) ===
-            target.pick.source
+          (candidateSource === expectedSource || sameIdentifiedButton)
         )
           element = candidate;
       } catch {
@@ -2315,6 +2288,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     }
     if (!element) return;
 
+    if (command.buttonTextOnly && command.buttonText !== undefined) {
+      updatePlayableButtonText(element, command.buttonText);
+      return;
+    }
     if (command.buttonSignal !== undefined)
       element.setAttribute("data-signal", command.buttonSignal);
     const progressPreview = element.querySelector<HTMLElement>(
@@ -2334,19 +2311,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     }
     progressPreview?.remove();
     this.#motionCleanups.get(element)?.();
+    if (command.applyButtonPreset && element.tagName.toLowerCase() === "button") {
+      if (command.config?.buttonTheme === "system")
+        element.setAttribute("data-putenggame-system-art", "");
+      else
+        element.removeAttribute("data-putenggame-system-art");
+    }
     if (command.buttonText !== undefined) {
-      const textNodes: Text[] = [];
-      const visit = (node: Node) => {
-        for (const child of Array.from(node.childNodes)) {
-          if (child.nodeType === 3 && child.textContent?.trim())
-            textNodes.push(child as Text);
-          else if (child.nodeType === 1) visit(child);
-        }
-      };
-      visit(element);
-      if (textNodes[0]) textNodes[0].textContent = command.buttonText;
-      else if (command.buttonText) element.append(command.buttonText);
-      for (const textNode of textNodes.slice(1)) textNode.remove();
+      updatePlayableButtonText(element, command.buttonText);
     }
     clearRemovedButtonEffectAttributes(element);
     for (const [name, value] of Object.entries({
@@ -2396,6 +2368,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: command.config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]:
         command.config?.buttonShape,
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]:
+        command.config?.buttonTheme,
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: command.assetId,
       [PLAYABLE_MOTION_ATTRIBUTES.pressedAsset]: command.pressedAssetId,
       [PLAYABLE_MOTION_ATTRIBUTES.assetScaleX]:
@@ -2696,7 +2670,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           this.#bindButtonPreset(element, nodeContext),
         );
       for (const element of root.querySelectorAll<HTMLElement>(
-        `[${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
+        `button[data-signal], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
       )) {
         this.#motionContexts.set(element, nodeContext);
         const cleanup = mountPlayableMotionElement(element, nodeContext);
@@ -2726,7 +2700,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           settingsVideo?.removeEventListener("seeked", updatePlayerSettings);
           subtitle.remove();
           for (const element of root.querySelectorAll<HTMLElement>(
-            `[${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
+            `button[data-signal], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
           )) {
             this.#motionCleanups.get(element)?.();
             this.#motionContexts.delete(element);
@@ -3592,8 +3566,49 @@ function elementForPick(
   }
 }
 
+function updatePlayableButtonText(element: HTMLElement, text: string): void {
+  const textNodes: Text[] = [];
+  const visit = (node: Node) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3 && child.textContent?.trim())
+        textNodes.push(child as Text);
+      else if (child.nodeType === 1) {
+        const childElement = child as HTMLElement;
+        if (childElement.matches(
+          '[aria-hidden="true"], [hidden], [data-putenggame-motion-ui], [data-putenggame-ripple-hint], svg, script, style',
+        )) continue;
+        visit(child);
+      }
+    }
+  };
+  visit(element);
+  if (textNodes[0]) textNodes[0].textContent = text;
+  else if (text) element.append(text);
+  for (const textNode of textNodes.slice(1)) textNode.remove();
+}
+
 function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
   const pick = describePlayablePick(elementPath(element));
+  let buttonText: string | undefined;
+  let buttonSourceText: string | undefined;
+  if (element.tagName.toLowerCase() === "button") {
+    const visible: string[] = [];
+    const original: string[] = [];
+    const walk = (node: Node) => {
+      for (const child of Array.from(node.childNodes)) {
+        if (child.nodeType === 3) {
+          visible.push(child.textContent ?? "");
+          original.push(playableOriginalText(child as Text));
+        } else if (child.nodeType === 1 &&
+          !(child as Element).matches(
+            '[aria-hidden="true"], [hidden], [data-putenggame-motion-ui], [data-putenggame-ripple-hint], svg, script, style',
+          )) walk(child);
+      }
+    };
+    walk(element);
+    buttonText = visible.join("").replace(/\s+/g, " ").trim();
+    buttonSourceText = original.join("").replace(/\s+/g, " ").trim();
+  }
   const computed = element.ownerDocument.defaultView?.getComputedStyle(element);
   const fontFamily = computed?.fontFamily
     .split(",")[0]
@@ -3620,6 +3635,9 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
   return pick
     ? {
         ...pick,
+        ...(buttonText !== undefined
+          ? { text: buttonText, sourceText: buttonSourceText }
+          : {}),
         box: selectedBox(element),
         transformScale,
         transformRotation: parsePlayableRotation(

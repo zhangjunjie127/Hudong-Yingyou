@@ -238,6 +238,40 @@ describe("Interactive Story export", () => {
     }
   });
 
+  it("exports a Tomato handoff package with source graph, project media and an honest preflight report", async () => {
+    const workspace = await temporary("putenggame-tomato-handoff-workspace-");
+    const data = await temporary("putenggame-tomato-handoff-data-");
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
+    await writePlayableFixtureWorkspace(workspace, graph);
+    const library = new AssetLibrary(data);
+    await library.load();
+
+    const archive = await new ArtifactBuilder(library).prepareStoryDownload(
+      project(workspace),
+      "tomato-handoff",
+    );
+    try {
+      const files = await unzip(await buffer(archive.open().stream));
+      const report = JSON.parse(files.get("preflight-report.json")!.toString("utf8"));
+
+      expect(files.has("graph.json")).toBe(true);
+      expect(files.has("delivery-index.json")).toBe(true);
+      expect(files.has("media/resources.json")).toBe(true);
+      expect([...files.keys()].some((file) => file.startsWith("media/images/"))).toBe(true);
+      expect(report.packageKind).toBe("handoff-preparation-only");
+      expect(report.checks.some((check: { level: string; text: string }) =>
+        check.level === "blocked" && check.text.includes("尚无已保存的剧情树"),
+      )).toBe(true);
+      expect(report.checks.some((check: { level: string; text: string }) =>
+        check.text.includes("不是官方平台上传包"),
+      )).toBe(true);
+    } finally {
+      await archive.dispose();
+    }
+  });
+
   it("builds an importable Douyin mini program alongside the actual player, without copying media into the code package", async () => {
     const workspace = await temporary("story-miniapp-");
     const library = new AssetLibrary(await temporary("story-library-"));

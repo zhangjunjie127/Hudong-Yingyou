@@ -18304,24 +18304,6 @@ button {
   color: var(--text);
   font-weight: 600;
 }
-.playable-vr-eye-reference {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-}
-.playable-preview-toolbar .playable-vr-eye-reference button {
-  height: 25px;
-  padding: 0 7px;
-  font-size: 11px;
-}
-.playable-preview-toolbar .playable-vr-eye-reference button.is-active {
-  background: var(--surface-hover);
-  color: var(--text);
-}
 .playable-preview-toolbar button:disabled {
   cursor: default;
   opacity: 0.4;
@@ -18603,74 +18585,6 @@ button {
 }
 .playable-preview-media-group button {
   margin: 0;
-}
-.playable-global-font-control {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  align-items: stretch;
-}
-.playable-global-font-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
-  row-gap: 2px;
-}
-.playable-global-font-description {
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 400;
-  line-height: 1.3;
-}
-.playable-global-font-row {
-  display: flex;
-  min-width: 0;
-  align-items: stretch;
-  gap: 4px;
-}
-.playable-global-font-control select {
-  width: 100%;
-  min-width: 0;
-  flex: 1 1 auto;
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--control-surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-}
-.playable-global-font-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: stretch;
-  gap: 4px;
-}
-.playable-preview-motion-library
-  .playable-preview-game-function-settings
-  .playable-global-font-actions
-  button {
-  display: grid;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-  flex: 0 0 32px;
-  place-items: center;
-  justify-content: center;
-  padding: 0;
-}
-.playable-global-font-folder,
-.playable-global-font-error {
-  overflow-wrap: anywhere;
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.4;
-}
-.playable-global-font-error {
-  color: var(--danger);
 }
 .playable-preview-media-group .playable-no-input-options {
   padding-right: 0;
@@ -19249,40 +19163,14 @@ button {
 .story-workbench-preview.is-capturing
   :is(
     .playable-preview-toolbar,
-    .playable-drawing-layer,
     .playable-preview-toasts,
     .playable-preview-popover
   ) {
   visibility: hidden;
 }
-.playable-drawing-layer {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: #ff5a1f;
-  stroke: #ff5a1f;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-.playable-drawing-layer polyline {
-  fill: none;
-}
-.playable-drawing-layer circle {
-  stroke: none;
-}
-.playable-drawing-layer.is-drawing {
-  cursor: crosshair;
-  pointer-events: auto;
-  touch-action: none;
-}
 .playable-workbench-stage:is(
   .is-tool-select,
-  .is-tool-text,
-  .is-tool-move,
-  .is-tool-draw
+  .is-tool-move
 ) {
   border-color: var(--accent);
 }
@@ -20083,6 +19971,36 @@ button {
 .story-tree-screenplay-tool-actions button:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+.story-tree-screenplay-continuation {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.story-tree-screenplay-continuation label {
+  display: grid;
+  gap: 4px;
+}
+
+.story-tree-screenplay-continuation input,
+.story-tree-screenplay-continuation select,
+.story-tree-screenplay-continuation textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.story-tree-screenplay-continuation textarea {
+  min-height: 60px;
+  resize: vertical;
 }
 
 .story-tree-screenplay-analysis,

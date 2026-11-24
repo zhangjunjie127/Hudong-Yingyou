@@ -177,6 +177,7 @@ it("shows world rules and distinguishes matching excerpts from unsupported analy
     root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
     await Promise.resolve();
   });
+  expect(host.querySelector(".story-tree-screenplay-interactions")).toBeNull();
   const analysis = host.querySelector(".story-tree-screenplay-analysis")!;
   expect(analysis.textContent).toContain("城门每晚十点关闭");
   expect(analysis.textContent).toContain("原文摘录");
@@ -186,7 +187,7 @@ it("shows world rules and distinguishes matching excerpts from unsupported analy
   expect(analysis.textContent).toContain("第1集 / 1-1");
 });
 
-it("requests an adequate analysis budget and saves verifiable evidence by theme", async () => {
+it("automatically analyzes a saved screenplay and saves verifiable evidence by theme", async () => {
   const source = structuredClone(tree) as PlayableStoryTree;
   source.chapters[0]!.episodes = [source.chapters[0]!.episodes[0]!];
   source.chapters[0]!.episodes[0]!.sections = [source.chapters[0]!.episodes[0]!.sections[0]!];
@@ -209,15 +210,65 @@ it("requests an adequate analysis budget and saves verifiable evidence by theme"
     root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
     await Promise.resolve();
   });
-  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("AI 分析剧本"));
-  expect(button?.disabled).toBe(false);
   await act(async () => {
-    button?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(generate).toHaveBeenCalledWith("project-1", expect.any(String), { provider: "test", id: "model" }, undefined, undefined, undefined, 8_000);
   expect(save.mock.calls[0]![1].overview?.evidence).toEqual([expect.objectContaining({ theme: "world", matched: true, quote: "城门每晚十点关闭" })]);
   expect(host.querySelector(".story-tree-screenplay-analysis")?.textContent).toContain("原文摘录");
+});
+
+it("continues three episodes after the existing screenplay without replacing it", async () => {
+  const source = parseScreenplayText(["第1集：开始", "1-1 房间", "主角收到来信。"], "story.txt").tree;
+  source.overview = { sourceFingerprint: screenplayOverviewFingerprint(source), world: "", outline: "", characters: [], props: [] };
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText").mockImplementation(async (_id, instruction) => {
+    const number = Number(/episode (\d+) only/u.exec(instruction)?.[1]);
+    return { model: { provider: "test", id: "model" }, text: `第${number}集：续篇\n${number}-1 车站\n主角继续调查线索${number}。` };
+  });
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("续写剧本"));
+  await act(async () => button?.click());
+  const start = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "开始续写");
+  await act(async () => {
+    start?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const saved = save.mock.calls[0]?.[1];
+  expect(saved?.chapters.flatMap((chapter) => chapter.episodes.map((episode) => episode.number))).toEqual([1, 2, 3, 4]);
+  expect(playableStoryTreeSections(saved!)[0]?.scriptText).toContain("主角收到来信");
+  expect(generate.mock.calls.slice(0, 3).map((call) => /episode (\d+) only/u.exec(call[1])?.[1])).toEqual(["2", "3", "4"]);
+  expect(generate.mock.calls[1]?.[1]).toContain("主角继续调查线索2");
+  expect(generate.mock.calls[2]?.[1]).toContain("主角继续调查线索3");
+});
+
+it("does not save any episodes when the continuation returns a wrong episode number", async () => {
+  const source = parseScreenplayText(["第1集：开始", "1-1 房间", "主角收到来信。"], "story.txt").tree;
+  source.overview = { sourceFingerprint: screenplayOverviewFingerprint(source), world: "", outline: "", characters: [], props: [] };
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  vi.spyOn(canvasApi, "generateCanvasText").mockResolvedValue({ model: { provider: "test", id: "model" }, text: "第9集：错误\n9-1 房间\n内容。" });
+  const save = vi.spyOn(api, "savePlayableStoryTree");
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => [...host!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("续写剧本"))?.click());
+  await act(async () => {
+    [...host!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "开始续写")?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(save).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("续写未保存");
 });
 
 it("reports a truncated analysis without saving partial results", async () => {

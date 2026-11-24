@@ -263,7 +263,11 @@ export function ProjectShell({
           event.data.item.type === "dynamicToolCall" &&
           event.data.item.tool === "playable_save_screenplay" &&
           event.data.item.status === "completed"
-        ) setWorkspaceRevision((value) => value + 1);
+        ) {
+          setWorkspaceRevision((value) => value + 1);
+          setStoryTreeVisible(true);
+          setStoryTreeCollapsed(false);
+        }
         if (
           event.type === "item.completed" &&
           event.conversationId === selectedConversationId &&

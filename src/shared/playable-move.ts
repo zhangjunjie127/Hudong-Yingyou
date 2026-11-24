@@ -222,31 +222,45 @@ export function setPlayableElementTranslate(
   return `${html.slice(0, afterName)} style="${text}"${html.slice(afterName)}`;
 }
 
-/** Sets one inline style declaration on the element at a source location. */
-export function setPlayableElementStyle(
+export type PlayableElementStyleProperty =
+  | "font-family"
+  | "font"
+  | "font-size"
+  | "font-weight"
+  | "font-style"
+  | "font-variant"
+  | "line-height"
+  | "letter-spacing"
+  | "text-decoration"
+  | "text-transform"
+  | "background"
+  | "border"
+  | "border-radius"
+  | "box-shadow"
+  | "text-shadow"
+  | "opacity"
+  | "width"
+  | "height"
+  | "min-width"
+  | "min-height"
+  | "padding"
+  | "aspect-ratio"
+  | "color"
+  | "--delay"
+  | "--putenggame-appear-at"
+  | "--putenggame-disappear-at"
+  | "scale"
+  | "rotate"
+  | "transform-origin";
+
+/** Sets inline style declarations on the element at a source location. */
+export function setPlayableElementStyles(
   html: string,
   location: Pick<PlayableSourceLocation, "line" | "column">,
   tag: string,
-  property:
-    | "font-family"
-    | "font-size"
-    | "background"
-    | "border"
-    | "border-radius"
-    | "width"
-    | "height"
-    | "min-width"
-    | "min-height"
-    | "padding"
-    | "aspect-ratio"
-    | "color"
-    | "--delay"
-    | "--putenggame-appear-at"
-    | "--putenggame-disappear-at"
-    | "scale"
-    | "rotate"
-    | "transform-origin",
-  value: string | undefined,
+  updates: Readonly<
+    Partial<Record<PlayableElementStyleProperty, string | undefined>>
+  >,
 ): string | undefined {
   const start = offsetOf(html, location.line, location.column);
   if (start === undefined || html[start] !== "<") return undefined;
@@ -255,15 +269,22 @@ export function setPlayableElementStyle(
   const end = startTagEnd(html, start);
   if (end === undefined) return undefined;
   const style = findStyleAttribute(html, start + 1 + name.length, end);
+  const updateProperties = new Set(Object.keys(updates));
   const declarations = (style?.value ?? "")
     .split(";")
     .map((declaration) => declaration.trim())
     .filter(
       (declaration) =>
         declaration &&
-        declaration.split(":")[0]!.trim().toLowerCase() !== property,
+        !updateProperties.has(
+          declaration.split(":")[0]!.trim().toLowerCase(),
+        ),
     );
-  if (value !== undefined) declarations.push(`${property}: ${value}`);
+  for (const [property, value] of Object.entries(updates))
+    if (value !== undefined)
+      declarations.push(
+        `${property}: ${escapeStyleAttributeValue(value, style?.quote ?? '"')}`,
+      );
   const text = declarations.join("; ");
   if (style) {
     if (!text)
@@ -273,6 +294,23 @@ export function setPlayableElementStyle(
   }
   const afterName = start + 1 + name.length;
   return `${html.slice(0, afterName)} style="${text}"${html.slice(afterName)}`;
+}
+
+/** Sets one inline style declaration on the element at a source location. */
+export function setPlayableElementStyle(
+  html: string,
+  location: Pick<PlayableSourceLocation, "line" | "column">,
+  tag: string,
+  property: PlayableElementStyleProperty,
+  value: string | undefined,
+): string | undefined {
+  return setPlayableElementStyles(html, location, tag, { [property]: value });
+}
+
+function escapeStyleAttributeValue(value: string, quote: '"' | "'"): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll(quote, quote === '"' ? "&quot;" : "&#39;");
 }
 
 /** Sets the element's visual scale and rotation while preserving other styles. */

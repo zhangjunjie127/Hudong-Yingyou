@@ -78,6 +78,7 @@ import {
   type PlayableMotionConfig,
 } from "../shared/playable-motion.js";
 import type { PlayablePickResult } from "../shared/playable-picker.js";
+import { applyPlayableButtonAppearance } from "../shared/playable-button-appearance.js";
 import {
   isPlayableStoryEnding,
   withPlayableStoryOption,
@@ -89,9 +90,7 @@ import type {
   PlayableElementCopy,
   PlayableInteractionTimingEdit,
   PlayableMove,
-  PlayableTextCreate,
   PlayableTextEdit,
-  PlayableTextStyleEdit,
   PlayableTransformEdit,
 } from "../shared/playable-player-protocol.js";
 
@@ -99,7 +98,6 @@ import {
   parsePlayableSourceLocation,
   playableSourceLocationByCssPath,
   insertPlayableElementCopies,
-  insertPlayableText,
   removePlayableElement,
   removePlayableElementByCssPath,
   removePlayableTextPart,
@@ -1240,20 +1238,6 @@ export function PlayableEditorWorkspace({
     await save({ graph, editorLayout: current.editorLayout });
   }
 
-  async function writeGlobalFontFamily(fontFamily: string): Promise<void> {
-    const current = latestCodebase.current ?? codebase;
-    if (!current) return;
-    const family = fontFamily.trim();
-    if (family.length > 120 || current.graph.globalFontFamily === family) return;
-    const graph = structuredClone(current.graph);
-    if (family) graph.globalFontFamily = family;
-    else delete graph.globalFontFamily;
-    await writeGraph(
-      graph,
-      t("playableWorkbench.historySetGlobalFont"),
-    );
-  }
-
   /**
    * Adopts a graph and writes source files with it as one undoable step.
    * `before` holds what the files held, for undo to put back.
@@ -1331,28 +1315,6 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  /** Adds new text at the preview position as one undoable source edit. */
-  async function writeTextCreate(
-    edit: PlayableTextCreate,
-  ): Promise<string | undefined> {
-    const graph = codebase?.graph;
-    const node = graph?.nodes.find((candidate) => candidate.id === edit.nodeId);
-    if (!graph || !node) return undefined;
-    const path = node.source.html;
-    const file = await getWorkspaceFile(projectId, path);
-    if (file.content === undefined || file.truncated) return undefined;
-    const before = file.content;
-    const inserted = insertPlayableText(before, edit);
-    if (!inserted) return undefined;
-    await writeSources(
-      graph,
-      { [path]: inserted.html },
-      { [path]: before },
-      t("playableWorkbench.historyAddText"),
-    );
-    return `${path}:${inserted.line}:${inserted.column}`;
-  }
-
   async function writeElementCopies(
     copies: PlayableElementCopy[],
   ): Promise<Record<string, string> | undefined> {
@@ -1397,49 +1359,6 @@ export function PlayableEditorWorkspace({
       t("playableWorkbench.historyPasteAssets"),
     );
     return inserted.sources;
-  }
-
-  /** Writes a font choice made by the Text tool back to the selected element. */
-  async function writeTextStyle(edit: PlayableTextStyleEdit): Promise<boolean> {
-    const graph = codebase?.graph;
-    const location = edit.pick.source
-      ? parsePlayableSourceLocation(edit.pick.source)
-      : undefined;
-    const node = graph?.nodes.find(
-      (candidate) => candidate.id === edit.pick.nodeId,
-    );
-    if (
-      !graph ||
-      !location ||
-      !node ||
-      node.source.html !== location.file ||
-      !edit.inPlace
-    )
-      return false;
-    const file = await getWorkspaceFile(projectId, location.file);
-    const before = file.truncated ? undefined : file.content;
-    if (before === undefined) return false;
-    const property =
-      edit.property === "fontFamily" ? "font-family" : "font-size";
-    const value =
-      edit.property === "fontFamily"
-        ? edit.value.replace(/[;"']/g, "").trim()
-        : edit.value;
-    const html = setPlayableElementStyle(
-      before,
-      location,
-      edit.pick.tag,
-      property,
-      value,
-    );
-    if (html === undefined) return false;
-    await writeSources(
-      graph,
-      { [location.file]: html },
-      { [location.file]: before },
-      t("playableWorkbench.historyChangeTextStyle"),
-    );
-    return true;
   }
 
   /** Writes a non-video element's appearance delay back to its source element. */
@@ -1637,6 +1556,37 @@ export function PlayableEditorWorkspace({
           : config
             ? t("playableWorkbench.historySetAnimation")
             : t("playableWorkbench.historyRemoveAnimation"),
+    );
+    return true;
+  }
+
+  async function writeButtonAppearance(
+    pick: PlayablePickResult,
+  ): Promise<boolean> {
+    const current = latestCodebase.current ?? codebase;
+    const graph = current?.graph;
+    const node = graph?.nodes.find((candidate) => candidate.id === pick.nodeId);
+    if (!graph || !node || pick.tag !== "button" || !pick.source) return false;
+    const paths = [...new Set(graph.nodes.map((candidate) => candidate.source.html))];
+    const files = await Promise.all(paths.map((path) => getWorkspaceFile(projectId, path)));
+    if (files.some((file) => file.truncated || file.content === undefined)) return false;
+    const sourceMap = Object.fromEntries(
+      paths.map((path, index) => [path, files[index]!.content!]),
+    );
+    const result = applyPlayableButtonAppearance(
+      graph,
+      node.id,
+      node.source.html,
+      pick.source,
+      sourceMap,
+    );
+    if (!result || !result.updatedButtons) return false;
+    if (!Object.keys(result.sources).length && result.graph === graph) return true;
+    await writeSources(
+      result.graph,
+      result.sources,
+      result.before,
+      t("playableWorkbench.historyApplyButtonAppearance"),
     );
     return true;
   }
@@ -3060,18 +3010,19 @@ export function PlayableEditorWorkspace({
           {...(onAskAgent ? { onAskAgent } : {})}
           {...(onSendToAgent ? { onSendToAgent } : {})}
           onWriteText={(edit) => trackSceneWrite(writeText(edit))}
-          onWriteTextCreate={writeTextCreate}
           onWriteElementCopies={writeElementCopies}
-          onHistoryCommand={sceneHistoryCommand}
+          onHistoryCommand={async (command) => {
+            await sceneHistoryCommand(command);
+          }}
           elementClipboardCommand={elementClipboardCommand}
           onElementClipboardCommandApplied={(sequence) =>
             setElementClipboardCommand((current) =>
               current?.sequence === sequence ? undefined : current,
             )
           }
-          onWriteTextStyle={writeTextStyle}
           onWriteInteractionTimings={writeInteractionTimings}
           onWriteMotion={writeMotion}
+          onApplyButtonAppearance={writeButtonAppearance}
           onReplaceButtonAsset={replaceButtonAsset}
           onSetButtonPressedAsset={setButtonPressedAsset}
           onAddButtonPreset={(
@@ -3120,7 +3071,6 @@ export function PlayableEditorWorkspace({
             await writeGraph(graph);
             return assetId;
           }}
-          onWriteGlobalFontFamily={writeGlobalFontFamily}
           onSetBackdrop={(asset) => writeBackdrop(openedNode.id, asset)}
           onRemoveBackdrop={() => removeBackdrop(openedNode.id)}
           onWriteNoInputMode={(mode) =>

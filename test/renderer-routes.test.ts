@@ -71,8 +71,8 @@ describe("renderer routes", () => {
   });
 
   it("parses and formats Settings routes", () => {
-    expect(DEFAULT_SETTINGS_SECTION).toBe("providers");
-    expect(parseAppRoute("#/settings")).toEqual({ page: "settings", section: "providers" });
+    expect(DEFAULT_SETTINGS_SECTION).toBe("agents");
+    expect(parseAppRoute("#/settings")).toEqual({ page: "settings", section: "agents" });
     for (const section of ["account", "billing", "appearance", "providers", "agents", "web-search", "network", "plugins", "about"] as const) {
       expect(parseAppRoute(`#/settings/${section}`)).toEqual({ page: "settings", section });
       expect(settingsHash(section)).toBe(`#/settings/${section}`);

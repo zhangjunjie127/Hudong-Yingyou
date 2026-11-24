@@ -4085,34 +4085,6 @@ button.home-nav-item-active:hover {
   display: grid;
   gap: 6px;
 }
-.project-settings-export-modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.project-settings-export-modes > label {
-  display: inline-flex;
-  min-height: 32px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--control-surface);
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 11px;
-}
-.project-settings-export-modes > label:has(input:checked) {
-  border-color: var(--theme-accent);
-  color: var(--text);
-}
-.project-settings-export-modes input {
-  width: 13px !important;
-  height: 13px !important;
-  margin: 0;
-  accent-color: var(--theme-accent);
-}
 .project-settings-export-target {
   display: grid;
   gap: 5px;
@@ -4123,7 +4095,6 @@ button.home-nav-item-active:hover {
   display: grid;
   gap: 4px;
 }
-.project-settings-export-target select,
 .project-settings-export-target input {
   box-sizing: border-box;
   width: 100%;
@@ -4134,44 +4105,6 @@ button.home-nav-item-active:hover {
   background: var(--control-surface);
   color: var(--text);
   font: inherit;
-}
-.project-settings-export-target-info {
-  display: grid;
-  gap: 4px;
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--control-surface);
-}
-.project-settings-export-target-info strong {
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 600;
-}
-.project-settings-export-target-info span {
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.45;
-}
-.project-settings-export-target-info small {
-  color: var(--warning);
-  font-size: 10px;
-  line-height: 1.4;
-}
-.project-settings-export-target-info.is-playable small,
-.project-settings-export-target-info.is-pico-web small,
-.project-settings-export-target-info.is-pico-apk small,
-.project-settings-export-target-info.is-android-target small {
-  color: var(--success);
-}
-.project-settings-export-target-info.is-story-map-handoff small {
-  color: var(--warning);
-}
-.project-settings-export-target-info.is-unavailable {
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
-}
-.project-settings-export-target-info.is-unavailable small {
-  color: var(--danger);
 }
 .project-settings-export-format {
   display: grid !important;
@@ -4211,10 +4144,6 @@ button.home-nav-item-active:hover {
   font-size: 10px;
   font-weight: 400;
   line-height: 1.45;
-}
-.project-settings-export-notice {
-  padding-left: 9px;
-  border-left: 2px solid var(--theme-accent);
 }
 .project-settings-browser:hover:not(:disabled) {
   background: var(--surface-hover);

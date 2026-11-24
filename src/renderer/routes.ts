@@ -17,7 +17,7 @@ export interface ProjectListFilters {
 }
 type SidebarRoutePage = Exclude<SidebarPage, "projects">;
 
-export const DEFAULT_SETTINGS_SECTION: SettingsSection = "providers";
+export const DEFAULT_SETTINGS_SECTION: SettingsSection = "agents";
 
 const SIDEBAR_PAGES = new Set<SidebarRoutePage>([
   "home", "library", "interactive-story",

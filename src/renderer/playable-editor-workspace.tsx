@@ -141,6 +141,7 @@ import {
 } from "./playable-node-workbench.js";
 import { PlayableEdge } from "./playable-edge.js";
 import { PlayableProjectSettingsDialog } from "./playable-project-settings-dialog.js";
+import { writeExportToFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { requestPlaytestStart } from "./playable-playtest.js";
 import type { PlayableChatState } from "./playable-chat.js";
 import {
@@ -322,6 +323,7 @@ export function PlayableEditorWorkspace({
   const saveChain = useRef(Promise.resolve());
   const undoHistory = useRef<HistoryEntry[]>([]);
   const redoHistory = useRef<HistoryEntry[]>([]);
+  const pendingSceneWrites = useRef(new Set<Promise<unknown>>());
   /** What the editor last wrote to each source file it changed, for undo to swap back. */
   const writtenSources = useRef<Record<string, string>>({});
   const historyObserved = useRef<NodeCodebase | undefined>(undefined);
@@ -795,7 +797,8 @@ export function PlayableEditorWorkspace({
   }
 
   function undoEditorChange(): Promise<void> | undefined {
-    if (!codebase) return undefined;
+    const current = latestCodebase.current ?? codebase;
+    if (!current) return undefined;
     historyNextLabel.current = undefined;
     window.clearTimeout(historyTimer.current);
     historyTimer.current = undefined;
@@ -807,19 +810,34 @@ export function PlayableEditorWorkspace({
     historyPendingBase.current = undefined;
     historyPendingLabel.current = undefined;
     historyNextLabel.current = undefined;
-    const restored = restoreHistory(next, codebase);
+    const restored = restoreHistory(next, current);
     redoHistory.current.push(restored.entry);
     return restored.saved;
   }
 
   function redoEditorChange(): Promise<void> | undefined {
-    if (!codebase || historyPendingBase.current) return undefined;
+    const current = latestCodebase.current ?? codebase;
+    if (!current || historyPendingBase.current) return undefined;
     historyNextLabel.current = undefined;
     const next = redoHistory.current.pop();
     if (!next) return undefined;
-    const restored = restoreHistory(next, codebase);
+    const restored = restoreHistory(next, current);
     undoHistory.current.push(restored.entry);
     return restored.saved;
+  }
+
+  function trackSceneWrite<T>(operation: Promise<T>): Promise<T> {
+    pendingSceneWrites.current.add(operation);
+    void operation.then(() => pendingSceneWrites.current.delete(operation), () => pendingSceneWrites.current.delete(operation));
+    return operation;
+  }
+
+  async function sceneHistoryCommand(command: "undo" | "redo"): Promise<boolean> {
+    await Promise.allSettled([...pendingSceneWrites.current]);
+    const operation = command === "undo" ? undoEditorChange() : redoEditorChange();
+    if (!operation) return false;
+    await operation;
+    return true;
   }
 
   function beginHistoryGesture(): void {
@@ -2579,14 +2597,22 @@ export function PlayableEditorWorkspace({
     }
   }
 
-  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions): Promise<void> {
+  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory): Promise<void> {
     if (!codebase || building) return;
     setBuilding(true);
     try {
       await save(codebase);
+      const downloadUrl = await prepareStoryDownload(projectId, format, miniApp);
+      const filename = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_");
+      if (folder) {
+        const response = await fetch(downloadUrl);
+        if (!response.ok || !response.body) throw new Error(t("storySettings.exportRequestFailed"));
+        await writeExportToFolder(folder, filename, response.body);
+        return;
+      }
       const link = document.createElement("a");
-      link.href = await prepareStoryDownload(projectId, format, miniApp);
-      link.download = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}.zip`;
+      link.href = downloadUrl;
+      link.download = filename;
       document.body.append(link);
       link.click();
       link.remove();
@@ -3033,14 +3059,10 @@ export function PlayableEditorWorkspace({
           onRename={(title) => renameNode(openedNode.id, title)}
           {...(onAskAgent ? { onAskAgent } : {})}
           {...(onSendToAgent ? { onSendToAgent } : {})}
-          onWriteText={writeText}
+          onWriteText={(edit) => trackSceneWrite(writeText(edit))}
           onWriteTextCreate={writeTextCreate}
           onWriteElementCopies={writeElementCopies}
-          onHistoryCommand={(command) => {
-            return command === "undo"
-              ? undoEditorChange()
-              : redoEditorChange();
-          }}
+          onHistoryCommand={sceneHistoryCommand}
           elementClipboardCommand={elementClipboardCommand}
           onElementClipboardCommandApplied={(sequence) =>
             setElementClipboardCommand((current) =>
@@ -3083,9 +3105,9 @@ export function PlayableEditorWorkspace({
           onWriteButtonSignal={writeButtonSignal}
           onWriteButtonSignalLabel={writeButtonSignalLabel}
           onWriteButtonAssetScale={writeButtonAssetScale}
-          onWriteMove={writeMove}
-          onWriteTransform={writeTransform}
-          onWriteDelete={writeDelete}
+          onWriteMove={(move) => trackSceneWrite(writeMove(move))}
+          onWriteTransform={(edit) => trackSceneWrite(writeTransform(edit))}
+          onWriteDelete={(edit) => trackSceneWrite(writeDelete(edit))}
           onWriteAffection={(config) =>
             writeAffectionConfig(openedNode.id, config)
           }

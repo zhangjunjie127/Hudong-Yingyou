@@ -171,6 +171,8 @@ export const PLAYABLE_BUTTON_PRESET_STYLE = {
   font: "inherit",
   cursor: "pointer",
 } as const;
+/** Newly added buttons remain visible above earlier scene content. */
+export const PLAYABLE_BUTTON_PRESET_Z_INDEX = "2147483646";
 
 export function setPlayableContinueWithoutInput(
   html: string,
@@ -736,7 +738,7 @@ export function insertPlayableButtonPreset(
   const positionStyle = position
     ? `left:${roundButtonPosition(position.x)}cqw;top:${roundButtonPosition(position.y)}cqh;`
     : "left:50cqw;top:50cqh;";
-  const element = `<button id="${id}" type="button" aria-label="${escapeAttribute(buttonText.trim() || label)}"${signal ? ` data-signal="${signal}"` : ""} data-putenggame-button-preset${actionAttribute}${returnVisibilityAttribute}${assetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.asset}="${escapeAttribute(assetId)}"` : ""}${pressedAssetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}="${escapeAttribute(pressedAssetId)}"` : ""}${config ? ` ${motionAttributes(config)}` : ""} style="position:absolute;${positionStyle}transform:translate(-50%,-50%);${returnShape}${presetStyle}font:inherit;${safeFontFamily ? `font-family:${escapeAttribute(safeFontFamily)};` : ""}cursor:pointer">${escapeAttribute(buttonText)}</button>`;
+  const element = `<button id="${id}" type="button" aria-label="${escapeAttribute(buttonText.trim() || label)}"${signal ? ` data-signal="${signal}"` : ""} data-putenggame-button-preset${actionAttribute}${returnVisibilityAttribute}${assetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.asset}="${escapeAttribute(assetId)}"` : ""}${pressedAssetId ? ` ${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}="${escapeAttribute(pressedAssetId)}"` : ""}${config ? ` ${motionAttributes(config)}` : ""} style="position:absolute;z-index:${PLAYABLE_BUTTON_PRESET_Z_INDEX};${positionStyle}transform:translate(-50%,-50%);${returnShape}${presetStyle}font:inherit;${safeFontFamily ? `font-family:${escapeAttribute(safeFontFamily)};` : ""}cursor:pointer">${escapeAttribute(buttonText)}</button>`;
   const offset = lastClosing.index;
   const updated = `${html.slice(0, offset)}${element}${html.slice(offset)}`;
   const annotated = annotatePlayableSourceLocations(updated, file);

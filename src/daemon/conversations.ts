@@ -1,5 +1,6 @@
 import path from "node:path";
 import { readdir } from "node:fs/promises";
+import { unlinkSync } from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentModelRef, AgentReasoningLevel, ConversationSummary, PlanSessionState, ProjectState } from "../shared/contracts.js";
 import { parseReasoningLevel } from "../shared/reasoning.js";
@@ -74,6 +75,13 @@ export class ConversationManager {
 
   async rename(project: ProjectState, conversationId: string, title: string): Promise<ConversationSummary | undefined> {
     return this.#rename(project, conversationId, title);
+  }
+
+  delete(project: ProjectState, stored: StoredConversation): void {
+    try { unlinkSync(stored.sessionPath); }
+    catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause; }
+    this.#pending.delete(key(project.id, stored.summary.id));
+    this.#cache.forgetDirectory(sessionDirectory(project));
   }
 
   setInitialTitle(project: ProjectState, conversationId: string, prompt: string): ConversationSummary | undefined {

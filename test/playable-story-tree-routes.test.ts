@@ -15,6 +15,27 @@ function treeWith(...lines: string[]) {
 }
 
 describe("story route completion", () => {
+  it("does not infer destinations when a named choice is missing or ambiguous", () => {
+    const tree = parseScreenplayText([
+      "第1集", "1-1 起点", "选项一：A，前往存在。", "选项二：B，前往不存在。",
+      "1-2 存在", "本段结束。", "1-3 另一场", "剧情。",
+    ], "routes.txt").tree;
+    const start = playableStoryTreeSections(tree)[0]!;
+    expect(completePlayableStoryTreeRoutes(tree).links.filter((link) => link.fromSectionId === start.id)).toEqual([]);
+  });
+
+  it("preserves manually edited routes even when screenplay text names a different destination", () => {
+    const tree = parseScreenplayText([
+      "第1集", "1-1 起点", "本段结束，前往甲。", "1-2 甲", "剧情。", "1-3 乙", "剧情。",
+    ], "routes.txt").tree;
+    const sections = playableStoryTreeSections(tree);
+    const authored = tree.links.find((link) => link.fromSectionId === sections[0]!.id)!;
+    authored.toSectionId = sections[2]!.id;
+    authored.label = "手动路线";
+    authored.status = "confirmed";
+    const routes = completePlayableStoryTreeRoutes(tree).links.filter((link) => link.fromSectionId === sections[0]!.id);
+    expect(routes).toEqual([authored]);
+  });
   it("uses destination scene titles for generic Exit labels and preserves named choices", () => {
     for (const generic of ["", "继续", "下一集", "主线汇合"]) {
       expect(playableStoryTreeExitLabel(generic, "古董摊")).toBe("古董摊");

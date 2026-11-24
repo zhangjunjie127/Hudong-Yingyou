@@ -41,10 +41,73 @@ export function playableStoryTreeChoiceLabel(text: string): string {
     .slice(0, 240);
 }
 
+function explicitScreenplayDestination(text: string): string | undefined {
+  return text.match(/(?:[，,：:]\s*(?:前往|进入)|(?:本段|播放|场景|剧情)结束后\s*(?:前往|进入)|跳转至|跳转到|→)\s*([^，,。；;\n]+)/u)?.[1]?.trim();
+}
+
+/** Resolve explicit destinations in screenplay text before applying positional suggestions. */
+export function resolveExplicitScreenplayRoutes(tree: PlayableStoryTree): PlayableStoryTree {
+  const sections = tree.chapters.flatMap((chapter) => chapter.episodes.flatMap((episode) => episode.sections))
+    .filter((section) => !section.sourceRemoved);
+  const normalize = (value: string) => value.normalize("NFKC").trim();
+  const names = new Map<string, PlayableStoryTreeSection[]>();
+  for (const section of sections) {
+    const original = section.sourceSnapshot.heading.replace(/^\d+[-－]\d+[A-Z]?\s*/u, "").trim();
+    for (const name of new Set([section.title, original].map(normalize).filter(Boolean))) {
+      names.set(name, [...(names.get(name) ?? []), section]);
+    }
+  }
+  let links = [...tree.links];
+  for (const section of sections) {
+    const choices = uniquePlayableStoryTreeActions(section.beats).filter((beat) => beat.kind === "choice");
+    const relevant = choices.length ? choices : section.beats.filter((beat) => explicitScreenplayDestination(beat.text));
+    if (!relevant.length) continue;
+    const resolved = relevant.map((beat) => {
+      const reference = explicitScreenplayDestination(beat.text);
+      const targets = reference ? names.get(normalize(reference)) ?? [] : [];
+      return targets.length === 1 && targets[0]!.id !== section.id ? { beat, target: targets[0]! } : undefined;
+    });
+    const existing = links.filter((link) => link.fromSectionId === section.id);
+    // Do not turn an unresolved named destination into a positional guess.
+    if (resolved.some((item) => !item)) {
+      if (relevant.some((beat) => explicitScreenplayDestination(beat.text))) {
+        links = links.filter((link) => link.fromSectionId !== section.id || !isUnchangedSourceRoute(link));
+      }
+      continue;
+    }
+    if (existing.some((link) => !isUnchangedSourceRoute(link))) continue;
+    const rest = links.filter((link) => link.fromSectionId !== section.id);
+    const used = new Set(rest.map((link) => link.id));
+    const explicit = resolved.map((item, index) => {
+      const { beat, target } = item!;
+      const base = `link-${section.id}-to-${target.id}`.slice(0, 210);
+      let id = base;
+      for (let suffix = 2; used.has(id); suffix += 1) id = `${base}-${suffix}`;
+      used.add(id);
+      const label = choices.length ? beat.text.slice(0, 240) : "继续";
+      const status = "suggested" as const;
+      return { id, fromSectionId: section.id, toSectionId: target.id, label, status,
+        sourceSnapshot: { fromSectionId: section.id, toSectionId: target.id, label, status } };
+    });
+    // Keep established link ordering when nothing needs changing.
+    if (JSON.stringify(existing) !== JSON.stringify(explicit)) links = [...rest, ...explicit];
+  }
+  return JSON.stringify(links) === JSON.stringify(tree.links) ? tree : { ...tree, links };
+}
+
+function isUnchangedSourceRoute(link: PlayableStoryTree["links"][number]): boolean {
+  const snapshot = link.sourceSnapshot;
+  return Boolean(snapshot && link.fromSectionId === snapshot.fromSectionId &&
+    link.toSectionId === snapshot.toSectionId && link.label === snapshot.label &&
+    link.status === snapshot.status &&
+    JSON.stringify(link.affectionConditions ?? []) === JSON.stringify(snapshot.affectionConditions ?? []));
+}
+
 /** Fill structural gaps without replacing authored routes or chaining alternatives. */
 export function completePlayableStoryTreeRoutes(
   tree: PlayableStoryTree,
 ): PlayableStoryTree {
+  tree = resolveExplicitScreenplayRoutes(tree);
   const episodes = tree.chapters.flatMap((chapter) => chapter.episodes);
   const sections = episodes.flatMap((episode) => episode.sections);
   const active = sections.filter((section) => !section.sourceRemoved);
@@ -116,6 +179,7 @@ export function completePlayableStoryTreeRoutes(
         branchEnd < 0 ? candidates.length : branchEnd,
       );
       const existing = outgoing(section);
+      const explicitTarget = section.beats.some((beat) => explicitScreenplayDestination(beat.text));
       const operationHasBranches =
         choices.length === 0 &&
         operations.length > 1 &&
@@ -131,6 +195,7 @@ export function completePlayableStoryTreeRoutes(
       if (terminal(section) && !operationHasBranches) continue;
       const branchActions = choices.length ? choices : operationHasBranches ? operations : [];
       if (branchActions.length) {
+        if (explicitTarget && existing.length < branchActions.length) continue;
         // Only inspect the immediately following branch group, even if its scene
         // numbers differ (e.g. 4-1A, 4-2B, 4-2C). Existing destinations win.
         relabelGenericChoiceRoutes(branchActions, existing, active);
@@ -177,6 +242,7 @@ export function completePlayableStoryTreeRoutes(
         continue;
       }
       if (outgoing(section).length) continue;
+      if (explicitTarget) continue;
       // A previously generated exit removed by the author is not a missing route.
       if (section.canvasSnapshot?.exits.length) continue;
       const text = section.beats.map((beat) => beat.text).join("\n");
@@ -304,6 +370,7 @@ function expandSingleContinuationRoutes(
       !operationBranchSectionIds.has(section.id);
     const continuations = sharedOperations ? operations : choices;
     if (continuations.length < 2) continue;
+    if (continuations.some((action) => explicitScreenplayDestination(action.text))) continue;
     const outgoing = result.filter((link) => link.fromSectionId === section.id);
     if (
       outgoing.length !== 1 ||

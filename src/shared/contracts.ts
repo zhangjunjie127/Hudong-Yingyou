@@ -1114,6 +1114,7 @@ export type ToolArtifact =
 
 export interface RuntimeEventData {
   "conversation.renamed": { conversation: ConversationSummary };
+  "conversation.deleted": { conversationId: string };
   "conversation.model.changed": { item: Extract<ThreadItem, { type: "modelChange" }> };
   "project.renamed": { project: ProjectState };
   "project.updated": { project: ProjectState };
@@ -1142,6 +1143,7 @@ export type RuntimeEventType = keyof RuntimeEventData;
 
 export const RUNTIME_EVENT_TYPES = [
   "conversation.renamed",
+  "conversation.deleted",
   "conversation.model.changed",
   "project.renamed",
   "project.updated",

@@ -39,6 +39,7 @@ import type {
 import { playableOriginalText } from "./playable-text-source.js";
 import {
   PLAYABLE_BUTTON_PRESET_STYLE,
+  PLAYABLE_BUTTON_PRESET_Z_INDEX,
   clearRemovedButtonEffectAttributes,
   mountPlayableMotionElement,
   PLAYABLE_MOTION_ATTRIBUTES,
@@ -398,6 +399,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         );
       Object.assign(element.style, {
         position: "absolute",
+        zIndex: PLAYABLE_BUTTON_PRESET_Z_INDEX,
         left: "50cqw",
         top: "50cqh",
         transform: "translate(-50%, -50%)",

@@ -7,6 +7,20 @@ import { ConversationManager, defaultConversationTitle } from "../src/daemon/con
 import type { ProjectState } from "../src/shared/contracts.js";
 
 describe("ConversationManager", () => {
+  it("deletes pending and saved conversations without deleting other sessions", async () => {
+    const project = await createProject();
+    const conversations = new ConversationManager();
+    const pending = await conversations.create(project);
+    const saved = await conversations.create(project);
+    const keep = await conversations.create(project);
+    appendCompletedTurn(conversations.open(project, saved), "Hello", "Hi");
+    const stored = (await conversations.get(project, saved.summary.id))!;
+    conversations.delete(project, pending);
+    conversations.delete(project, stored);
+    expect(await conversations.get(project, pending.summary.id)).toBeUndefined();
+    expect(await new ConversationManager().get(project, saved.summary.id)).toBeUndefined();
+    expect((await conversations.list(project)).map((item) => item.id)).toEqual([keep.summary.id]);
+  });
   it("creates and reopens a pending Pi session", async () => {
     const project = await createProject();
     const conversations = new ConversationManager();

@@ -282,7 +282,7 @@ export function PlayableNodeWorkbench({
   ) => Promise<Record<string, string> | undefined>;
   onHistoryCommand?: (
     command: PlayableHistoryCommand,
-  ) => Promise<void> | undefined;
+  ) => Promise<boolean> | undefined;
   elementClipboardCommand?: PlayableElementClipboardCommand;
   onElementClipboardCommandApplied?: (sequence: number) => void;
   /** Writes a font property back to the selected text element. */
@@ -467,6 +467,7 @@ export function PlayableNodeWorkbench({
   >([]);
   const [tool, setTool] = useState<PreviewTool>("play");
   const moveWriteQueue = useRef(Promise.resolve());
+  const deleteWriteQueue = useRef(Promise.resolve());
   const [textSelection, setTextSelection] = useState<PlayableTextSelection>();
   const [interactionSelections, setInteractionSelections] = useState<
     PlayableInteractionSelection[]
@@ -641,16 +642,26 @@ export function PlayableNodeWorkbench({
   const onPreviewHistoryCommand = useCallback(
     (command: PlayableHistoryCommand) => {
       if (!onHistoryCommand) return;
-      void withPlayablePreviewRefreshSkip(
-        skipNextRuntimeRefresh,
-        async () => {
-          const change = onHistoryCommand(command);
-          if (!change) return false;
-          await change;
-          return true;
-        },
-        Boolean,
-      ).catch(() => {});
+      void (async () => {
+        await Promise.all([moveWriteQueue.current, deleteWriteQueue.current]);
+        // A deletion command belongs to the old preview and must not be
+        // replayed after restoring the element.
+        setDeleteCommand(undefined);
+        setMediaCommand(undefined);
+        setTextStyleCommand(undefined);
+        setMotionCommand(undefined);
+        setAppearanceTimingCommand(undefined);
+        setPicks([]);
+        setTextSelection(undefined);
+        setInteractionSelections([]);
+        // Undo changes saved source, so its preview must be rebuilt.
+        skipNextRuntimeRefresh.current = 0;
+        const changed = await onHistoryCommand(command);
+        if (!changed) return;
+        // A live edit can mutate the running preview without changing its last
+        // compiled definition. Remount even when Undo returns to that same key.
+        setSession((current) => current + 1);
+      })().catch(() => {});
     },
     [onHistoryCommand, skipNextRuntimeRefresh],
   );
@@ -672,6 +683,7 @@ export function PlayableNodeWorkbench({
         event.preventDefault();
         redoStroke();
       } else {
+        event.preventDefault();
         onPreviewHistoryCommand(command);
       }
     };
@@ -1632,7 +1644,7 @@ export function PlayableNodeWorkbench({
           Number(first.part === "button-label")
       );
     });
-    void (async () => {
+    deleteWriteQueue.current = (async () => {
       const deleted: PlayablePickResult[] = [];
       for (const pick of selected) {
         const releaseRefreshSkip = reserveRuntimeRefreshSkip();
@@ -2687,6 +2699,15 @@ export function PreviewToolbar({
     previewScaleDraft(scale);
     void commitScaleDraft(scale);
   };
+  const historyFromScale = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    const command = undoShortcut(event.nativeEvent);
+    if (!command || !onHistoryCommand) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const numeric = Number(event.currentTarget.type === "number" ? event.currentTarget.value : scaleDraft);
+    const scale = Number.isFinite(numeric) ? numeric : scaleCommitted.current;
+    void commitScaleDraft(scale).then(() => onHistoryCommand(command));
+  };
   useEffect(() => {
     setAssetScaleXDraft(savedAssetScaleX);
     setAssetScaleYDraft(savedAssetScaleY);
@@ -2879,7 +2900,8 @@ export function PreviewToolbar({
                 )
               }
               onPointerUp={() => void commitScaleDraft()}
-              onKeyUp={() => void commitScaleDraft()}
+              onKeyDown={historyFromScale}
+              onKeyUp={(event) => { if (!event.ctrlKey && !event.metaKey) void commitScaleDraft(); }}
               onBlur={() => void commitScaleDraft()}
             />
             <span className="playable-preview-element-scale-value">
@@ -2906,6 +2928,8 @@ export function PreviewToolbar({
                   }}
                   onBlur={commitScaleInputDraft}
                   onKeyDown={(event) => {
+                    historyFromScale(event);
+                    if (event.defaultPrevented) return;
                     if (event.key === "Enter") event.currentTarget.blur();
                   }}
                 />

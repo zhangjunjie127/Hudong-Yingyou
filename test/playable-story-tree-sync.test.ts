@@ -111,6 +111,67 @@ function storyEdges(graph: {
 }
 
 describe("playable story tree canvas sync", () => {
+  it("generates the explicit 13-scene cross-branch screenplay without chaining alternatives", async () => {
+    const workspace = await createWorkspace();
+    const screenplay = `第1篇章，节点跳转测试
+第1集：分支测试
+1-1 09
+选项一：A，前往10-A（选项一）。
+选项二：B，前往10-B（选项二）。
+1-2 10-A（选项一）
+选项一：跟着裴哥，前往11（跟着裴哥）。
+选项二：一起逃，前往11（一起逃）。
+1-3 10-B（选项二）
+选项一：跟着裴哥，前往11（跟着裴哥）。
+选项二：一起逃，前往11（一起逃）。
+1-4 11（跟着裴哥）
+选项一：独自逃走，前往12（独自逃走）。
+选项二：救陆，前往12（救陆）。
+1-5 11（一起逃）
+选项一：独自逃走，前往12（独自逃走）。
+选项二：救陆，前往12（救陆）。
+1-6 12（独自逃走）
+本段结束，前往20。
+1-7 12（救陆）
+本段结束，前往20。
+1-8 20
+本段结束，前往21。
+1-9 21
+本段结束，前往22-1。
+1-10 22-1
+选项一：拒绝，前往22-2（拒绝）。
+选项二：主动帮忙，前往22-2（主动帮忙）。
+1-11 22-2（拒绝）
+本段结束，前往22-3。
+1-12 22-2（主动帮忙）
+本段结束，前往22-3。
+1-13 22-3
+测试结束。`;
+    const tree = parseScreenplayText(screenplay.split("\n"), "test.txt").tree;
+    const sections = playableStoryTreeSections(tree);
+    const names = ["09", "10-A（选项一）", "10-B（选项二）", "11（跟着裴哥）", "11（一起逃）", "12（独自逃走）", "12（救陆）", "20", "21", "22-1", "22-2（拒绝）", "22-2（主动帮忙）", "22-3"];
+    expect(sections.map((section) => section.title)).toEqual(names);
+    const expected = [[0,1],[0,2],[1,3],[1,4],[2,3],[2,4],[3,5],[3,6],[4,5],[4,6],[5,7],[6,7],[7,8],[8,9],[9,10],[9,11],[10,12],[11,12]];
+    const routes = (links: typeof tree.links) => links.map((link) => [sections.findIndex((section) => section.id === link.fromSectionId), sections.findIndex((section) => section.id === link.toSectionId)].join("-")).sort();
+    expect(routes(tree.links)).toEqual(expected.map((pair) => pair.join("-")).sort());
+    const result = await syncPlayableStoryTree(workspace, undefined, tree);
+    const generated = playableStoryTreeSections(result.tree!);
+    const graph = (await readNodeCodebase(workspace)).graph;
+    const storyIds = new Set(generated.map((section) => section.canvasNodeId));
+    const actual = graph.edges.filter((edge) => storyIds.has(edge.source.nodeId) && storyIds.has(edge.targetNodeId)).map((edge) => [generated.findIndex((section) => section.canvasNodeId === edge.source.nodeId), generated.findIndex((section) => section.canvasNodeId === edge.targetNodeId)].join("-")).sort();
+    expect(actual).toEqual(expected.map((pair) => pair.join("-")).sort());
+    expect(generated.map((section) => graph.nodes.find((node) => node.id === section.canvasNodeId)?.title)).toEqual(names);
+    for (const index of [0, 1, 2, 3, 4, 9]) {
+      const node = graph.nodes.find((item) => item.id === generated[index]!.canvasNodeId)!;
+      expect(graph.edges.filter((edge) => edge.source.nodeId === node.id)).toHaveLength(2);
+    }
+    const startNode = graph.nodes.find((node) => node.id === generated[0]!.canvasNodeId)!;
+    const startHtml = await readFile(path.join(workspace, startNode.source.html), "utf8");
+    expect(startHtml).toContain(">A</button>");
+    expect(startHtml).toContain(">B</button>");
+    const repeated = await syncPlayableStoryTree(workspace, result.tree, result.tree!);
+    expect(repeated).toMatchObject({ applied: true, addedNodes: 0, updatedNodes: 0 });
+  });
   it("adds a reusable main menu before the first story scene and makes it the project entry", async () => {
     const workspace = await createWorkspace();
     const result = await syncPlayableStoryTree(workspace, undefined, simpleTree());

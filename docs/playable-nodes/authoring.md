@@ -71,6 +71,9 @@ The workspace keeps the current Interactive Story layout:
   the copy. Copied filenames avoid collisions between letter case variants
   and canonically equivalent Unicode spellings, so extracting on Windows
   or macOS preserves distinct Library assets.
+  In supported browsers, choose an export folder in Project settings; the
+  browser remembers the choice and may ask for permission again. Existing
+  filenames receive a numeric suffix. Other browsers use their download settings.
   Choosing the unzipped folder in **New project** opens the same
   project on another computer.
 - The export options also include a PICO WebXR/PWA ZIP. Host the extracted
@@ -230,6 +233,16 @@ Keep chapter, episode and scene order, the numbered scene headings (including
 branch suffixes), and the lines for interactive beats. A one-scene translation
 may use a single unnumbered English film heading. If the structure cannot be
 matched safely, correct the draft before saving; the project is not changed.
+When importing into a tree with no active scenes, the new screenplay is imported
+directly. Scenes already removed from the tree remain recorded for detaching
+their existing canvas nodes, without being reused by the new screenplay.
+
+Screenplay choices such as `选项一：A，前往10-A（选项一）。` can name an exact
+scene destination. Complete, unambiguous named destinations take precedence over
+positional route suggestions. An unresolved or ambiguous named destination is
+left for review instead of being connected to the next scene. Manually edited
+routes are preserved. Parenthesized text in scene names, including
+`10-A（选项一）`, is retained as part of the name.
 
 Choose **Generate nodes** to add every missing Scene without a setup preview or
 replacing existing canvas Scenes. Generated nodes contain the Scene title and

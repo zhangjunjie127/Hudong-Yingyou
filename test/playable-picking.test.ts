@@ -784,6 +784,7 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       "button[data-putenggame-button-preset]",
     )!;
     expect(button.textContent).toBe("新按钮");
+    expect(button.style.zIndex).toBe("2147483646");
     expect(button.getAttribute("data-putenggame-motion")).toBe(
       "progress-bar",
     );

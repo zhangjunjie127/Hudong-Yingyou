@@ -127,7 +127,14 @@ export function createComposerDraftStore(storage?: DraftStorage) {
     } catch { /* Memory drafts are still cleared when storage is unavailable. */ }
   }
 
-  return { get, deleteProject };
+  function deleteConversation(scope: ComposerDraftScope): void {
+    const key = `${projectPrefix(scope.projectId)}${encodeURIComponent(scope.conversationId)}`;
+    sessions.get(key)?.forget();
+    sessions.delete(key);
+    try { storage?.removeItem(key); } catch { /* The in-memory draft was still cleared. */ }
+  }
+
+  return { get, deleteProject, deleteConversation };
 }
 
 function projectPrefix(projectId: string): string {

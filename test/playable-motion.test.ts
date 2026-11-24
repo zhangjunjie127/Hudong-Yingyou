@@ -2,6 +2,7 @@
 import { expect, it, vi } from "vitest";
 import {
   PLAYABLE_BUTTON_FEEDBACKS,
+  PLAYABLE_BUTTON_PRESET_Z_INDEX,
   PLAYABLE_MOTION_ATTRIBUTES,
   insertPlayableButtonPreset,
   mountPlayableMotionElement,
@@ -3129,6 +3130,7 @@ it("inserts a source-backed button preset with an independently connectable sign
   expect(inserted?.html).toContain(
     'id="putenggame-button-new" type="button" aria-label="继续" data-signal="button-1" data-putenggame-button-preset',
   );
+  expect(inserted?.html).toContain(`z-index:${PLAYABLE_BUTTON_PRESET_Z_INDEX}`);
   expect(inserted?.source).toBe("nodes/start/index.html:2:1");
   expect(inserted?.html).toContain('data-putenggame-motion="progress-ring"');
   expect(inserted?.html).toContain(

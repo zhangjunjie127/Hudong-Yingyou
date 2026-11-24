@@ -768,6 +768,10 @@ const en = {
     messages_other: "{{count}} messages",
     rename: "Rename conversation",
     renameName: "Rename {{title}}",
+    delete: "Delete conversation",
+    deleteName: "Delete {{title}}",
+    deleteRunning: "Wait for this conversation to finish",
+    deleteConfirm: "Delete conversation “{{title}}”? Its messages will be removed. Project files will be kept.",
     noMatch: "No matching conversations",
   },
   sendToProject: {
@@ -958,6 +962,15 @@ const en = {
   },
   storySettings: {
     canvasFormat: "Canvas format",
+    exportFolder: "Export folder",
+    chooseExportFolder: "Choose folder",
+    changeExportFolder: "Change folder",
+    defaultExportFolder: "Use browser downloads",
+    exportFolderDefault: "Browser downloads",
+    exportFolderUnsupported: "This browser does not support choosing a folder here. Files use the browser's download settings.",
+    exportFolderDenied: "Folder permission was not granted. Choose the folder again or use browser downloads.",
+    exportFolderSelectFailed: "Could not choose the export folder.",
+    exportFolderSaved: "Export saved in {{name}}.",
     variablesHelp:
       "What the game remembers between Scenes. Ask the AI to add or change these values.",
     screenSize: "Screen size",
@@ -990,6 +1003,7 @@ const en = {
     noResources: "There are no assets to export. Add or reference project media first.",
     unconnectedExits: "These story exits have no destination: {{exits}}. Connect them before publishing, or export a preview to try the unfinished story.",
     exportPreviewProject: "Export preview with unconnected exits",
+    exporting: "Exporting...",
     exportRequestFailed: "The export request did not complete. Check your connection or service status and try again.",
     exportSelected: "Export selected format",
   },
@@ -1450,6 +1464,8 @@ const en = {
     noMatch: "No matching items",
   },
   attachments: {
+    previewImage: "Enlarge {{name}}",
+    closePreview: "Close image preview",
     tooLarge: "An attachment cannot exceed 500 MB",
     tooMany: "Attach at most 1,000 files at a time",
     batchTooLarge: "Attached files cannot exceed 1 GB in total",

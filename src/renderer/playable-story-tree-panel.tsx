@@ -33,6 +33,7 @@ import {
   playableStoryTreeScreenplayText,
   playableStoryTreeCanvasStatus,
   reconcilePlayableStoryTree,
+  replaceEmptyPlayableStoryTree,
   playableStoryTreeSectionIsEnding,
   parsePlayableStoryTreeBeats,
   removePlayableStoryTreeChapter,
@@ -469,7 +470,7 @@ export function PlayableStoryTreePanel({
       if (parsed.warnings.includes("no-scenes")) {
         throw new Error(t("storyTree.warningNoScenes"));
       }
-      if (tree && playableStoryTreeSections(tree).length) {
+      if (tree && playableStoryTreeSections(tree).some((section) => !section.sourceRemoved)) {
         setPendingImport(parsed);
         return;
       }
@@ -514,7 +515,7 @@ export function PlayableStoryTreePanel({
         setDiff(reconciled.diff);
         importedNotice = t("storyTree.importMerged");
       } else {
-        importedTree = parsed.tree;
+        importedTree = tree ? replaceEmptyPlayableStoryTree(tree, parsed.tree) : parsed.tree;
         importedNotice = t("storyTree.importComplete");
       }
       setSelectedSectionId(undefined);

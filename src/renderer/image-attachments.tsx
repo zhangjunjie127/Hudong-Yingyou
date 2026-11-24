@@ -1,5 +1,6 @@
 import { Plus, X } from "./icons.js";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PromptImage, PromptImageMediaType } from "../shared/contracts.js";
 import { getConversationImage } from "./api.js";
 import { useNearViewport } from "./asset-gallery.js";
@@ -84,8 +85,12 @@ export function imageSource(image: PromptImage): string {
 export function ConversationImage({ image, alt }: { image: PromptImage; alt: string }) {
   const [target, visible] = useNearViewport<HTMLImageElement>();
   const [url, setUrl] = useState<string>();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const shouldLoad = visible || open;
   useEffect(() => {
-    if (!visible || !image.url) return;
+    if (!shouldLoad || !image.url) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
     setUrl(undefined);
@@ -98,8 +103,28 @@ export function ConversationImage({ image, alt }: { image: PromptImage; alt: str
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [image.url, visible]);
-  return <img ref={target} src={image.url ? url : imageSource(image)} alt={alt} loading="lazy" />;
+  }, [image.url, shouldLoad]);
+  useEffect(() => {
+    if (!open) return;
+    closeButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => { document.removeEventListener("keydown", onKeyDown, true); trigger.current?.focus(); };
+  }, [open]);
+  const source = image.url ? url : imageSource(image);
+  return <>
+    <button ref={trigger} type="button" className="conversation-image-button" onClick={() => setOpen(true)} disabled={!source} aria-label={t("attachments.previewImage", { name: alt })}>
+      <img ref={target} src={source} alt={alt} loading="lazy" />
+    </button>
+    {open && source ? createPortal(
+      <div className="conversation-image-overlay" role="dialog" aria-modal="true" aria-label={t("attachments.previewImage", { name: alt })} onClick={() => setOpen(false)}>
+        <button ref={closeButton} className="conversation-image-close" type="button" aria-label={t("attachments.closePreview")} title={t("attachments.closePreview")} onClick={() => setOpen(false)}><X size={20} /></button>
+        <img src={source} alt={alt} onClick={(event) => event.stopPropagation()} />
+      </div>, document.body,
+    ) : null}
+  </>;
 }
 
 export async function readImageFiles(files: File[]): Promise<ComposerImage[]> {

@@ -783,6 +783,28 @@ it("persists an imported screenplay so it survives a page reload", async () => {
   expect(host.textContent).toContain("她推开门。");
 });
 
+it("imports a new screenplay immediately when all previous scenes are detached", async () => {
+  const old = parseScreenplayText(["第1集", "1-1 旧场景", "原文"], "old.txt").tree;
+  const removed = playableStoryTreeSections(old)[0]!;
+  removed.sourceRemoved = true;
+  removed.canvasNodeId = "old-canvas-node";
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_projectId, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: old, revision: "revision-1" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => { root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true })); await Promise.resolve(); });
+  const input = host.querySelector<HTMLInputElement>('input[type="file"][accept=".docx,.txt"]')!;
+  Object.defineProperty(input, "files", { configurable: true, value: [new File(["第1集\n1-1 新场景\n新内容。"], "new.txt")] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(save).toHaveBeenCalledOnce();
+  const sections = playableStoryTreeSections(save.mock.calls[0]![1]);
+  expect(sections.find((section) => section.title === "旧场景")).toMatchObject({ sourceRemoved: true, canvasNodeId: "old-canvas-node" });
+  expect(sections.find((section) => section.title === "新场景")?.sourceRemoved).toBeUndefined();
+  expect(new Set(sections.map((section) => section.id)).size).toBe(2);
+});
+
 it("offers append or full update when importing a second episode and preserves the first", async () => {
   const firstText = "第1篇章，重逢\n第1集：初见\n1-1 会议室\n林晚：好久不见。\n1-2 老街\n旧信。";
   const first = parseScreenplayText(firstText.split("\n"), "first.txt").tree;

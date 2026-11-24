@@ -1,4 +1,4 @@
-import { Check, FilePenLine, FileText, History, LoaderCircle, Search, X } from "./icons.js";
+import { Check, FilePenLine, FileText, History, LoaderCircle, Search, Trash2, X } from "./icons.js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ConversationSummary } from "../shared/contracts.js";
 import { t } from "./i18n.js";
@@ -9,6 +9,7 @@ interface ConversationMenuProps {
   activeConversationId?: string;
   disabled: boolean;
   onRename: (conversationId: string, title: string) => Promise<void>;
+  onDelete: (conversationId: string) => Promise<void>;
   onSelect: (conversationId: string) => void;
 }
 
@@ -18,6 +19,7 @@ export function ConversationMenu({
   activeConversationId,
   disabled,
   onRename,
+  onDelete,
   onSelect,
 }: ConversationMenuProps) {
   const [open, setOpen] = useState(false);
@@ -81,6 +83,15 @@ export function ConversationMenu({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function deleteOne(conversation: ConversationSummary): Promise<void> {
+    if (saving || !window.confirm(t("conversations.deleteConfirm", { title: conversation.title }))) return;
+    setSaving(true);
+    setError(undefined);
+    try { await onDelete(conversation.id); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setSaving(false); }
   }
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -161,6 +172,16 @@ export function ConversationMenu({
                   aria-label={t("conversations.renameName", { title: conversation.title })}
                 >
                   <FilePenLine size={13} />
+                </button>
+                <button
+                  className="conversation-delete-button"
+                  type="button"
+                  disabled={saving || conversation.id === activeConversationId}
+                  onClick={() => void deleteOne(conversation)}
+                  title={conversation.id === activeConversationId ? t("conversations.deleteRunning") : t("conversations.delete")}
+                  aria-label={t("conversations.deleteName", { title: conversation.title })}
+                >
+                  <Trash2 size={13} />
                 </button>
               </div>
             ))}

@@ -40,8 +40,8 @@ export async function writeTomatoInteractiveDramaHandoff(
       text: `剧情树无法读取：${cause instanceof Error ? cause.message : String(cause)}`,
     });
   }
+  const sections = tree ? playableStoryTreeSections(tree).filter((section) => !section.sourceRemoved) : [];
   if (tree) {
-    const sections = playableStoryTreeSections(tree).filter((section) => !section.sourceRemoved);
     await writeFile(path.join(output, "story-tree.json"), `${JSON.stringify(tree, null, 2)}\n`);
     await writeFile(
       path.join(output, "screenplay.txt"),
@@ -84,10 +84,9 @@ export async function writeTomatoInteractiveDramaHandoff(
         text: `${noVideoScenes} 个场景未直接关联视频素材；请确认是否符合该作品的交付形式。`,
       });
     }
-    const treeSections = tree ? playableStoryTreeSections(tree).filter((section) => !section.sourceRemoved) : [];
-    if (treeSections.length && nodes.length) {
+    if (sections.length && nodes.length) {
       const nodeIds = new Set(nodes.map((node) => node.id));
-      const unlinked = treeSections.filter((section) => !section.canvasNodeId || !nodeIds.has(section.canvasNodeId)).length;
+      const unlinked = sections.filter((section) => !section.canvasNodeId || !nodeIds.has(section.canvasNodeId)).length;
       if (unlinked) {
         checks.push({
           level: "warning",
@@ -116,6 +115,7 @@ export async function writeTomatoInteractiveDramaHandoff(
     level: "warning",
     text: "项目当前没有独立的作品简介、题材标签、版权/授权证明或联系人等发布资料字段；请按平台要求另行准备。",
   });
+  const beats = sections.flatMap((section) => section.beats);
   const report = {
     version: 1,
     target: "番茄互动剧",
@@ -129,19 +129,16 @@ export async function writeTomatoInteractiveDramaHandoff(
       episodes: tree?.chapters.reduce((total, chapter) => total + chapter.episodes.length, 0) ?? 0,
     },
     interactions: {
-      choices: tree
-        ? playableStoryTreeSections(tree).flatMap((section) => section.beats).filter((beat) => beat.kind === "choice").length
-        : 0,
-      operations: tree
-        ? playableStoryTreeSections(tree).flatMap((section) => section.beats).filter((beat) => beat.kind === "operation").length
-        : 0,
+      choices: beats.filter((beat) => beat.kind === "choice").length,
+      operations: beats.filter((beat) => beat.kind === "operation").length,
     },
     checks,
   };
   await writeFile(path.join(output, "preflight-report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  const linkedNodeIds = new Set(sections.map((section) => section.canvasNodeId).filter((id) => id !== undefined));
   await writeFile(
     path.join(output, "delivery-index.json"),
-    `${JSON.stringify(buildDeliveryIndex(tree, graph), null, 2)}\n`,
+    `${JSON.stringify(buildDeliveryIndex(tree, graph, linkedNodeIds), null, 2)}\n`,
   );
   await writeFile(
     path.join(output, "README.txt"),
@@ -154,6 +151,7 @@ export async function writeTomatoInteractiveDramaHandoff(
 function buildDeliveryIndex(
   tree: Awaited<ReturnType<typeof readPlayableStoryTree>>["tree"],
   graph: Record<string, unknown> | undefined,
+  linkedNodeIds: ReadonlySet<string>,
 ) {
   const nodes = Array.isArray(graph?.nodes)
     ? graph.nodes.filter(isRecord)
@@ -204,7 +202,7 @@ function buildDeliveryIndex(
       }),
     }))) ?? [],
     scenesWithoutStoryTree: nodes
-      .filter((node) => !tree || !playableStoryTreeSections(tree).some((section) => section.canvasNodeId === node.id))
+      .filter((node) => !linkedNodeIds.has(String(node.id)))
       .map((node) => ({ id: node.id, title: node.title })),
   };
 }

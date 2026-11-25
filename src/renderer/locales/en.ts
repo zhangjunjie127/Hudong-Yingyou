@@ -997,7 +997,7 @@ const en = {
     exportDouyinHint: "Play the original interactive story inside Douyin with its UI, animations and branches.",
     miniAppUrl: "HTTPS story URL (optional)",
     miniAppId: "Douyin mini program AppID (optional)",
-    miniAppSetup: "Host the web directory on your verified business domain, then import miniapp in Douyin Developer Tools. You can set the URL and AppID after extraction.",
+    miniAppSetup: "Extract on Windows, then double-click open-douyin.cmd or import the miniapp folder in Douyin Developer Tools. To play on a phone, host web on your verified HTTPS business domain. Personal mini program accounts cannot use this web player.",
     invalidPlayerUrl: "Enter a full HTTPS story URL without a username or password, or leave it blank.",
     invalidAppId: "Enter the tt-prefixed AppID from the Douyin platform, or leave it blank.",
     noVideos: "There are no videos to export. Add a video file or reference a video from the Library.",

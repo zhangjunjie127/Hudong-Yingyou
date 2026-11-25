@@ -329,6 +329,8 @@ describe("Interactive Story export", () => {
       expect(files.get(entry + ".ttml")?.toString()).toContain('<web-view');
       expect(files.get(entry + ".js")?.toString()).toContain('require("../../config.js")');
       expect(files.get("miniapp/config.js")?.toString()).toContain("https://story.example.org/film/");
+      expect(files.has("open-douyin.cmd")).toBe(true);
+      expect(files.has("douyin.cjs")).toBe(true);
       expect([...files.keys()].filter((p) => p.startsWith("miniapp/")).some((p) => /\.(mp4|webp|html)$/.test(p))).toBe(false);
       expect(files.has("web/index.html")).toBe(true);
       expect(json("web/playable.json").graph.edges).toEqual(graph.edges);

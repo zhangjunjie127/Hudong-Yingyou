@@ -982,7 +982,7 @@ const zhCN: typeof en = {
     exportDouyinHint: "在抖音内打开原版影游，保留 UI、动画和剧情分支。",
     miniAppUrl: "作品 HTTPS 网址（可后填）",
     miniAppId: "抖音小程序 AppID（可后填）",
-    miniAppSetup: "把包里的 web 目录部署到已验证的业务域名，然后用抖音开发者工具导入 miniapp 目录。网址和 AppID 也可以在解压后填写。",
+    miniAppSetup: "在 Windows 解压后，双击 open-douyin.cmd，或用抖音开发者工具导入 miniapp 文件夹。真机播放前，请将 web 部署到已验证的 HTTPS 业务域名。个人类型小程序暂不支持此网页播放器。",
     invalidPlayerUrl: "请输入完整的 HTTPS 作品网址，或留空后填。网址里不能包含用户名或密码。",
     invalidAppId: "请填写抖音开放平台提供的 tt 开头的小程序 AppID，或留空后填。",
     noVideos: "当前项目没有可导出的视频。添加视频文件或从素材库引用视频后再试。",

@@ -172,6 +172,35 @@ it("keeps node button previews visible while a saved canvas position is revalida
   expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].label).toBe("Updated");
 });
 
+it("keeps button artwork out of the scene cover after scene changes", async () => {
+  const saved = structuredClone(codebase);
+  saved.graph.assets = {
+    normal: { type: "image", source: { kind: "library", assetId: "normal-image" } },
+    pressed: { type: "image", source: { kind: "library", assetId: "pressed-image" } },
+    scene: { type: "video", source: { kind: "library", assetId: "scene-video" } },
+  };
+  saved.graph.nodes[0]!.assets = ["normal", "pressed"];
+  persistedCodebase = saved;
+  const html = `<main><div data-media="backdrop"></div>
+    <button data-signal="next" data-putenggame-button-asset="normal"
+      data-putenggame-button-pressed-asset="pressed">Next</button></main>`;
+  const definition = { graph: saved.graph, compiled: { nodes: { start: { html } } } };
+  validate.mockResolvedValue({ issues: [], definition });
+  await act(async () => root.render(<WorkspaceHarness key="button-cover-test" />));
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  await vi.waitFor(() => expect(editorCanvasProps?.nodes[0].data.buttonPreviews).toHaveLength(1));
+  expect(editorCanvasProps!.nodes[0].data.coverAsset).toBeUndefined();
+  expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].asset).toEqual(saved.graph.assets.normal);
+
+  const withBackdrop = html.replace('data-media="backdrop"', 'data-media="backdrop" data-asset="scene" data-type="video"');
+  validate.mockResolvedValueOnce({
+    issues: [], definition: { ...definition, compiled: { nodes: { start: { html: withBackdrop } } } },
+  });
+  viewport = { x: 44, y: 55, zoom: 1.2 };
+  await act(async () => { move(null, viewport); await flushCanvas!(); });
+  expect(editorCanvasProps!.nodes[0].data.coverAsset).toEqual(saved.graph.assets.scene);
+});
+
 it("reports deleted canvas nodes and flushes them before story-tree sync", async () => {
   expect(canvasNodeIdsChanged).toHaveBeenLastCalledWith(["start"]);
   expect(flushCanvas).toBeDefined();
@@ -261,6 +290,21 @@ it("persists both button image states when motion is saved immediately after the
   expect(html).toContain(`data-putenggame-button-pressed-asset="${pressed}"`);
 });
 
+it("keeps the underlying button style when applying a custom normal image", async () => {
+  htmlSource = '<button id="choice" style="background: rgb(12, 34, 56); scale: 1.5">Start</button>';
+  const beforeStyle = 'background: rgb(12, 34, 56); scale: 1.5';
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    const id = await workbenchProps!.onReplaceButtonAsset({
+      nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button#choice",
+      tag: "button", text: "Start", box: { x: 0, y: 0, width: 10, height: 10 },
+    }, { name: "Normal.png", type: "image", source: { kind: "library", assetId: "normal" } });
+    expect(id).toBeDefined();
+  });
+  expect(new DOMParser().parseFromString(htmlSource, "text/html").querySelector("button")?.getAttribute("style"))
+    .toBe(beforeStyle);
+});
+
 it("clears the retired loop setting when replacing a scene background", async () => {
   htmlSource =
     '<main><div class="backdrop" data-media="backdrop" data-asset="opening" data-type="video" data-loop="true"></div></main>';
@@ -280,6 +324,114 @@ it("clears the retired loop setting when replacing a scene background", async ()
   expect(
     persistedCodebase?.sources?.["nodes/start/index.html"],
   ).not.toContain("data-loop");
+});
+
+it("undoes and redoes button position and independent scale in order", async () => {
+  htmlSource = '<button id="choice" style="scale: 1">Choice</button>';
+  const pick = {
+    nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button#choice",
+    tag: "button", text: "Choice", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    expect(await workbenchProps!.onWriteMove({ pick, translate: { x: 12, y: 8 }, inPlace: true })).toBe(true);
+    expect(await workbenchProps!.onWriteTransform({
+      pick, transform: { scale: 1.5, scaleX: 2, scaleY: 1, rotation: 0 }, inPlace: true,
+    })).toBe(true);
+  });
+  expect(htmlSource).toContain("translate: 12cqw 8cqh");
+  expect(htmlSource).toContain("scale: 2 1");
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("undo")).toBe(true); });
+  expect(htmlSource).toContain("translate: 12cqw 8cqh");
+  expect(htmlSource).toContain("scale: 1");
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("undo")).toBe(true); });
+  expect(htmlSource).not.toContain("translate:");
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("redo")).toBe(true); });
+  expect(htmlSource).toContain("translate: 12cqw 8cqh");
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("redo")).toBe(true); });
+  expect(htmlSource).toContain("scale: 2 1");
+});
+
+it("restores only the selected button images and supports undo", async () => {
+  const saved = structuredClone(codebase);
+  saved.graph.assets = {
+    normal: { type: "image", source: { kind: "library", assetId: "shared-normal" } },
+    pressed: { type: "image", source: { kind: "library", assetId: "shared-pressed" } },
+  };
+  saved.graph.nodes[0]!.assets = ["normal", "pressed"];
+  persistedCodebase = saved;
+  htmlSource = `<main><button id="chosen" data-signal="next" data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed" data-putenggame-button-theme="ancient" data-putenggame-motion="button-feedback" style="scale:2;translate:3px 4px">11\n111</button><button id="other" data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed">Other</button></main>`;
+  const before = htmlSource;
+  const pick = {
+    nodeId: "start", source: "nodes/start/index.html:1:999", cssPath: "button#chosen",
+    tag: "button", text: "11\n111", signal: "next", buttonAssetId: "normal",
+    buttonPressedAssetId: "pressed", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  await act(async () => root.render(<WorkspaceHarness key="reset-button-images" />));
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    expect(await workbenchProps!.onResetButtonImages({ ...pick, buttonAssetId: "stale" })).toBe(false);
+    expect(htmlSource).toBe(before);
+    expect(await workbenchProps!.onResetButtonImages(pick)).toBe(true);
+  });
+  const doc = new DOMParser().parseFromString(htmlSource, "text/html");
+  const chosen = doc.querySelector("#chosen")!;
+  const other = doc.querySelector("#other")!;
+  expect(chosen.hasAttribute("data-putenggame-button-asset")).toBe(false);
+  expect(chosen.hasAttribute("data-putenggame-button-pressed-asset")).toBe(false);
+  expect(chosen.getAttribute("data-putenggame-button-theme")).toBe("ancient");
+  expect(chosen.getAttribute("data-putenggame-motion")).toBe("button-feedback");
+  expect(chosen.getAttribute("data-signal")).toBe("next");
+  expect(chosen.getAttribute("style")).toBe("scale:2;translate:3px 4px");
+  expect(chosen.textContent).toBe("11\n111");
+  expect(other.getAttribute("data-putenggame-button-asset")).toBe("normal");
+  expect(other.getAttribute("data-putenggame-button-pressed-asset")).toBe("pressed");
+  expect(persistedCodebase?.graph.assets).toEqual(saved.graph.assets);
+  expect(persistedCodebase?.graph.nodes[0]?.assets).toEqual(["normal", "pressed"]);
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("undo")).toBe(true); });
+  expect(htmlSource).toBe(before);
+});
+
+it("restores the selected button when it has no id and shares image assets", async () => {
+  htmlSource = '<main><button data-putenggame-button-asset="same">First</button><button data-putenggame-button-asset="same" data-putenggame-button-pressed-asset="pressed">Second</button></main>';
+  const pick = {
+    nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "main > button:nth-of-type(2)",
+    tag: "button", text: "Second", buttonAssetId: "same", buttonPressedAssetId: "pressed",
+    box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => expect(await workbenchProps!.onResetButtonImages(pick)).toBe(true));
+  const buttons = new DOMParser().parseFromString(htmlSource, "text/html").querySelectorAll("button");
+  expect(buttons[0]!.getAttribute("data-putenggame-button-asset")).toBe("same");
+  expect(buttons[1]!.hasAttribute("data-putenggame-button-asset")).toBe(false);
+  expect(buttons[1]!.hasAttribute("data-putenggame-button-pressed-asset")).toBe(false);
+});
+
+it("saves text and button style even when an earlier edit shifts its source location", async () => {
+  htmlSource = '<main><button id="first">A</button><button id="second">B</button></main>';
+  const first = {
+    nodeId: "start", source: "nodes/start/index.html:1:7", cssPath: "button#first",
+    tag: "button", text: "A", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  const second = {
+    ...first, source: `nodes/start/index.html:1:${htmlSource.indexOf('<button id="second"') + 1}`,
+    cssPath: "button#second", text: "B",
+  };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    expect(await workbenchProps!.onWriteText({ pick: first, before: "A", after: "Longer first button", inPlace: true })).toBe(true);
+    expect(await workbenchProps!.onWriteText({ pick: second, before: "B", after: "Second\nline", inPlace: true })).toBe(true);
+    expect(await workbenchProps!.onWriteMotion(second, {
+      kind: "button-feedback", mode: "visual", duration: 0.1,
+      feedback: "hover-press", buttonShape: "rectangle", buttonTheme: "ancient",
+    }, undefined, true)).toBe(true);
+  });
+  const root = document.createElement("div");
+  root.innerHTML = htmlSource;
+  expect(root.querySelector("#first")?.textContent).toBe("Longer first button");
+  const saved = root.querySelector("#second")!;
+  expect(saved.textContent).toBe("Second\nline");
+  expect(saved.getAttribute("data-putenggame-button-theme")).toBe("ancient");
 });
 
 it("removes legacy button particle effects when updating its motion", async () => {

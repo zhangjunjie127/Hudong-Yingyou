@@ -460,18 +460,21 @@ const definition: NodePlayerDefinition = {
 function Probe({
   revision,
   skip,
+  force = 0,
 }: {
   revision: number;
   skip: { current: number };
+  force?: number;
 }) {
   const runtime = usePlayablePreviewRuntime(
     "project",
     definition.graph.entryNodeId,
     revision,
     skip,
+    force,
   );
   return (
-    <output>{runtime.definition?.graph.title ?? "loading"}</output>
+    <output data-refresh={runtime.refreshToken}>{runtime.definition?.graph.title ?? "loading"}</output>
   );
 }
 
@@ -828,6 +831,18 @@ it("keeps the preview running across every save in one composite button edit", a
   await act(async () => root.render(<Probe revision={3} skip={skip} />));
   expect(getNodeRuntime).toHaveBeenCalledTimes(1);
   expect(skip.current).toBe(0);
+});
+
+it("reloads restored source even when an earlier live edit skipped its revision", async () => {
+  const skip = { current: 0 };
+  await act(async () => root.render(<Probe revision={0} skip={skip} />));
+  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  skip.current = 1;
+  await act(async () => root.render(<Probe revision={1} skip={skip} />));
+  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  await act(async () => root.render(<Probe revision={1} skip={skip} force={1} />));
+  expect(getNodeRuntime).toHaveBeenCalledTimes(2);
+  expect(container.querySelector("output")?.getAttribute("data-refresh")).toBe("1");
 });
 
 it("releases a preview-refresh skip when an element save fails", async () => {
@@ -1911,6 +1926,32 @@ it("passes the edited progress image placement to its replacement picker", async
   expect(onChooseMotionBar).toHaveBeenCalledWith(163, 14, -9, true, "top");
 });
 
+it("places one restore button after the two image controls for the selected button", async () => {
+  const onResetButtonImages = vi.fn();
+  const props = {
+    tool: "select" as const, disabled: false, picks: 1,
+    motionSelection: {
+      nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button#selected",
+      tag: "button", text: "A", buttonAssetId: "normal", buttonPressedAssetId: "pressed",
+      box: { x: 0, y: 0, width: 120, height: 48 },
+    },
+    motionSignals: [], mediaState: { currentTime: 0, duration: 0, paused: true },
+    onMediaCommand: vi.fn(), onInteractionTiming: vi.fn(), onApplyMotion: vi.fn(async () => {}),
+    onChooseButtonNormal: vi.fn(), onChooseButtonPressed: vi.fn(), onResetButtonImages,
+    onTool: vi.fn(),
+  };
+  await act(async () => root.render(<PreviewToolbar {...props} />));
+  const row = container.querySelector(".playable-preview-motion-button-state-assets.has-reset")!;
+  const buttons = Array.from(row.querySelectorAll<HTMLButtonElement>("button"));
+  expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+    "替换普通态图片", "替换按下态图片", "恢复默认",
+  ]);
+  await act(async () => buttons[2]!.click());
+  expect(onResetButtonImages).toHaveBeenCalledOnce();
+  await act(async () => root.render(<PreviewToolbar {...props} resetButtonDisabled />));
+  expect(row.querySelectorAll<HTMLButtonElement>("button")[2]!.disabled).toBe(true);
+});
+
 it("edits a selected button's label without overriding its preset shape", async () => {
   const onApplyMotion = vi.fn(async (..._args: unknown[]) => {});
   const onApplyButtonAppearance = vi.fn(async () => true);
@@ -1996,11 +2037,11 @@ it("edits a selected button's label without overriding its preset shape", async 
     ),
   ).toBe(true);
   expect(buttonMaterials.contains(stateImages)).toBe(true);
-  const label = container.querySelector<HTMLInputElement>(
+  const label = container.querySelector<HTMLTextAreaElement>(
     '[aria-label="按键文字"]',
   )!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
       .set!.call(label, "Start");
     label.dispatchEvent(new Event("input", { bubbles: true }));
     label.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2050,7 +2091,7 @@ it("edits a selected button's label without overriding its preset shape", async 
   onEditButtonLabel.mockClear();
   onApplyMotion.mockClear();
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
       .set!.call(label, "");
     label.dispatchEvent(new Event("input", { bubbles: true }));
     label.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2066,17 +2107,17 @@ it("edits a selected button's label without overriding its preset shape", async 
   onEditButtonLabel.mockClear();
   onApplyMotion.mockClear();
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
-      .set!.call(label, "Again");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
+      .set!.call(label, "Again\nNext");
     label.dispatchEvent(new Event("input", { bubbles: true }));
     label.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await act(async () => applyButton.click());
-  expect(onEditButtonLabel).toHaveBeenCalledWith(selection, "Again");
+  expect(onEditButtonLabel).toHaveBeenCalledWith(selection, "Again\nNext");
   expect(onApplyMotion).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "button-feedback" }),
     true,
-    "Again",
+    "Again\nNext",
   );
 });
 
@@ -2862,12 +2903,12 @@ it("sets the text on a new button preset without a per-button font control", asy
       .set!.call(preset, "builtin:countdown");
     preset.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const text = container.querySelector<HTMLInputElement>(
+  const text = container.querySelector<HTMLTextAreaElement>(
     '[aria-label="按键文字"]',
   )!;
   expect(text.value).toBe("倒计时");
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
       .set!.call(text, "开始");
     text.dispatchEvent(new Event("input", { bubbles: true }));
     text.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2916,10 +2957,10 @@ it("allows clearing and editing the default text before adding a button", async 
       .set!.call(preset, "builtin:countdown");
     preset.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const text = container.querySelector<HTMLInputElement>('[aria-label="按键文字"]')!;
+  const text = container.querySelector<HTMLTextAreaElement>('[aria-label="按键文字"]')!;
   const setText = async (value: string) => {
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
         .set!.call(text, value);
       text.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -3069,6 +3110,7 @@ it("keeps the selected element's proportional scale visible and commits it", asy
   };
   const onPreviewElementScale = vi.fn();
   const onCommitElementScale = vi.fn(async () => true);
+  const onHistoryCommand = vi.fn();
   await act(async () =>
     root.render(
       <PreviewToolbar
@@ -3084,6 +3126,7 @@ it("keeps the selected element's proportional scale visible and commits it", asy
         onApplyMotion={vi.fn(async () => {})}
         onPreviewElementScale={onPreviewElementScale}
         onCommitElementScale={onCommitElementScale}
+        onHistoryCommand={onHistoryCommand}
         onTool={vi.fn()}
       />,
     ),
@@ -3121,6 +3164,10 @@ it("keeps the selected element's proportional scale visible and commits it", asy
     slider.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })),
   );
   expect(onCommitElementScale).toHaveBeenCalledWith(pick, 1.75);
+  await act(async () => slider.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "z", ctrlKey: true, bubbles: true, cancelable: true,
+  })));
+  expect(onHistoryCommand).toHaveBeenCalledExactlyOnceWith("undo");
 
   const scaleInput = container.querySelector<HTMLInputElement>(
     'input[type="number"][aria-label="元素整体缩放"]',
@@ -3137,6 +3184,16 @@ it("keeps the selected element's proportional scale visible and commits it", asy
       ?.parentElement?.textContent,
   ).toContain("%");
   expect(scaleInput.value).toBe("175");
+  await act(async () => scaleInput.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "z", ctrlKey: true, bubbles: true, cancelable: true,
+  })));
+  expect(onHistoryCommand).toHaveBeenCalledTimes(1);
+  const textInput = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="按键文字"]')!;
+  expect(textInput).toBeTruthy();
+  await act(async () => textInput.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "z", ctrlKey: true, bubbles: true, cancelable: true,
+  })));
+  expect(onHistoryCommand).toHaveBeenCalledTimes(1);
   onPreviewElementScale.mockClear();
   onCommitElementScale.mockClear();
   await act(async () => {

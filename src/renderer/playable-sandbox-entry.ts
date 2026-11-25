@@ -65,6 +65,32 @@ document.addEventListener(
       });
       return;
     }
+    // Preview sessions can receive keyboard focus even while the play tool is
+    // active. Keep text fields on their native editing history.
+    if (
+      current?.preview &&
+      !event.defaultPrevented &&
+      !event.repeat &&
+      !event.isComposing &&
+      !event.altKey &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.composedPath().some(isTextEntry)
+    ) {
+      const key = event.key.toLowerCase();
+      const command = key === "z"
+        ? (event.shiftKey ? "redo" : "undo")
+        : key === "y" && event.ctrlKey && !event.metaKey ? "redo" : undefined;
+      if (command) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        post({
+          kind: "putenggame:playable:history-command",
+          instanceId: current.instanceId,
+          command,
+        });
+        return;
+      }
+    }
     if (
       !current?.preview ||
       event.defaultPrevented ||

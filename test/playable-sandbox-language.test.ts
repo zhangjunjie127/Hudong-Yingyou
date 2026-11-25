@@ -19,6 +19,41 @@ describe("playable sandbox language", () => {
     expect(editor.textContent).toBe("ab");
   });
 
+  it("keeps edited button text when the language observer runs again", () => {
+    const root = document.createElement("div");
+    const button = document.createElement("button");
+    button.textContent = "A";
+    root.append(button);
+    const text = button.firstChild as Text;
+    const originals = new WeakMap<Text, string>();
+    translateSandboxTextNodes(root, (value) => value, originals);
+
+    text.nodeValue = "11111";
+    translateSandboxTextNodes(root, (value) => value, originals);
+
+    expect(button.textContent).toBe("11111");
+    expect(playableOriginalText(text)).toBe("11111");
+    translateSandboxTextNodes(root, (value) => value, originals);
+    expect(button.textContent).toBe("11111");
+  });
+
+  it("keeps translated source when language changes and accepts later edits", () => {
+    const root = document.createElement("div");
+    const button = document.createElement("button");
+    button.textContent = "Back";
+    root.append(button);
+    const text = button.firstChild as Text;
+    const originals = new WeakMap<Text, string>();
+    translateSandboxTextNodes(root, (value) => value === "Back" ? "返回" : value, originals);
+    expect(button.textContent).toBe("返回");
+    translateSandboxTextNodes(root, (value) => value, originals);
+    expect(button.textContent).toBe("Back");
+    text.nodeValue = "前进\n下一步";
+    translateSandboxTextNodes(root, (value) => value, originals);
+    expect(button.textContent).toBe("前进\n下一步");
+    expect(playableOriginalText(text)).toBe("前进\n下一步");
+  });
+
   it("continues translating static labels", () => {
     const root = document.createElement("div");
     const label = document.createElement("p");

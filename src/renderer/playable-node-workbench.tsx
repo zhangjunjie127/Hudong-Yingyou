@@ -161,6 +161,7 @@ export interface PreviewRuntime {
   definition?: NodePlayerDefinition;
   assets?: Record<string, Blob>;
   loadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
+  refreshToken?: number;
   error?: string;
 }
 
@@ -210,6 +211,7 @@ export function PlayableNodeWorkbench({
   onApplyButtonAppearance,
   onReplaceButtonAsset,
   onSetButtonPressedAsset,
+  onResetButtonImages,
   onAddButtonPreset,
   onCreateSharedAnswerSignals,
   onDeleteSharedAnswerSignals,
@@ -249,7 +251,7 @@ export function PlayableNodeWorkbench({
   ) => Promise<Record<string, string> | undefined>;
   onHistoryCommand?: (
     command: PlayableHistoryCommand,
-  ) => Promise<void> | undefined;
+  ) => Promise<boolean | void> | undefined;
   elementClipboardCommand?: PlayableElementClipboardCommand;
   onElementClipboardCommandApplied?: (sequence: number) => void;
   /** Writes a font property back to the selected text element. */
@@ -272,6 +274,7 @@ export function PlayableNodeWorkbench({
     pick: PlayablePickResult,
     asset: PlayableAssetRequest,
   ) => Promise<string | undefined>;
+  onResetButtonImages: (pick: PlayablePickResult) => Promise<boolean>;
   onAddButtonPreset: (
     config?: PlayableMotionConfig,
     assetId?: string,
@@ -350,11 +353,13 @@ export function PlayableNodeWorkbench({
       );
     };
   }, []);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const runtime = usePlayablePreviewRuntime(
     projectId,
     node.id,
     revision,
     skipNextRuntimeRefresh,
+    historyRefresh,
   );
   const [affectionConfig, setAffectionConfig] =
     useState<PlayableAffectionConfig>();
@@ -423,6 +428,7 @@ export function PlayableNodeWorkbench({
     useState<PlayableAssetRequest>();
   const [pendingButtonPressedAsset, setPendingButtonPressedAsset] =
     useState<PlayableAssetRequest>();
+  const [resettingButtonImages, setResettingButtonImages] = useState(false);
   const motionSequence = useRef(0);
   const [snapshot, setSnapshot] = useState<NodeRuntimeSnapshot>();
   const [diagnostics, setDiagnostics] = useState<
@@ -430,6 +436,7 @@ export function PlayableNodeWorkbench({
   >([]);
   const [tool, setTool] = useState<PreviewTool>("play");
   const moveWriteQueue = useRef(Promise.resolve());
+  const historyCommandQueue = useRef(Promise.resolve());
   const [interactionSelections, setInteractionSelections] = useState<
     PlayableInteractionSelection[]
   >([]);
@@ -560,25 +567,33 @@ export function PlayableNodeWorkbench({
   const onPreviewHistoryCommand = useCallback(
     (command: PlayableHistoryCommand) => {
       if (!onHistoryCommand) return;
-      void withPlayablePreviewRefreshSkip(
-        skipNextRuntimeRefresh,
-        async () => {
-          const change = onHistoryCommand(command);
-          if (!change) return false;
-          await change;
-          return true;
-        },
-        Boolean,
-      ).catch(() => {});
+      // Moves are queued separately; finish them before taking history steps.
+      // Unlike live edits, a restored source needs a fresh runtime preview.
+      historyCommandQueue.current = historyCommandQueue.current
+        .then(() => moveWriteQueue.current)
+        .then(async () => {
+          const applied = await onHistoryCommand(command);
+          if (applied !== false) {
+            setPicks([]);
+            setInteractionSelections([]);
+            setHistoryRefresh((current) => current + 1);
+          }
+        })
+        .catch((cause) => {
+          showToast({
+            tone: "error",
+            text: `${t("playableWorkbench.errorHistory")}: ${errorMessage(cause)}`,
+          });
+        });
     },
-    [onHistoryCommand, skipNextRuntimeRefresh],
+    [onHistoryCommand, showToast],
   );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        isTextEntry(event.target) ||
+        isWorkbenchHistoryTextEntry(event.target) ||
         event.isComposing
       )
         return;
@@ -1015,6 +1030,62 @@ export function PlayableNodeWorkbench({
     [picks, showToast],
   );
 
+  const resetSelectedButtonImages = useCallback(async () => {
+    const pick = picks.at(-1);
+    if (!pick || pick.tag !== "button" || !pick.source || resettingButtonImages)
+      return;
+    const pendingNormal = pendingButtonNormalAsset;
+    const pendingPressed = pendingButtonPressedAsset;
+    setResettingButtonImages(true);
+    try {
+      if (pick.buttonAssetId || pick.buttonPressedAssetId) {
+        await moveWriteQueue.current;
+        if (!(await onResetButtonImages(pick))) {
+          showToast({
+            tone: "error",
+            text: t("playableWorkbench.errorResetButtonImages"),
+          });
+          return;
+        }
+        const updatePick = (item: PlayablePickResult) =>
+          playablePickKey(item) === playablePickKey(pick)
+            ? { ...item, buttonAssetId: undefined, buttonPressedAssetId: undefined }
+            : item;
+        setPicks((current) => current.map(updatePick));
+        setInteractionSelections((current) =>
+          current.map((item) => ({ ...item, pick: updatePick(item.pick) })),
+        );
+        setMotionCommand((current) =>
+          current?.target.kind === "element" &&
+          playablePickKey(current.target.pick) === playablePickKey(pick)
+            ? undefined
+            : current,
+        );
+        setHistoryRefresh((current) => current + 1);
+      }
+      setPendingButtonNormalAsset((current) =>
+        current === pendingNormal ? undefined : current,
+      );
+      setPendingButtonPressedAsset((current) =>
+        current === pendingPressed ? undefined : current,
+      );
+    } catch (cause) {
+      showToast({
+        tone: "error",
+        text: `${t("playableWorkbench.errorResetButtonImages")}: ${errorMessage(cause)}`,
+      });
+    } finally {
+      setResettingButtonImages(false);
+    }
+  }, [
+    picks,
+    resettingButtonImages,
+    pendingButtonNormalAsset,
+    pendingButtonPressedAsset,
+    onResetButtonImages,
+    showToast,
+  ]);
+
   const setSelectedButtonSignal = useCallback(
     async (pick: PlayablePickResult, signalId: string): Promise<boolean> => {
       const releaseRefreshSkip = reserveRuntimeRefreshSkip();
@@ -1248,6 +1319,12 @@ export function PlayableNodeWorkbench({
           inPlace: Boolean(pick.source),
           transform: {
             scale,
+            ...(pick.transformScaleX !== undefined && pick.transformScaleY !== undefined
+              ? {
+                  scaleX: pick.transformScaleX * scale / (pick.transformScale ?? 1),
+                  scaleY: pick.transformScaleY * scale / (pick.transformScale ?? 1),
+                }
+              : {}),
             rotation: pick.transformRotation ?? 0,
             originX: pick.transformOriginX ?? 50,
             originY: pick.transformOriginY ?? 50,
@@ -1264,7 +1341,9 @@ export function PlayableNodeWorkbench({
         setPicks((current) =>
           current.map((item) =>
             playablePickKey(item) === playablePickKey(pick)
-              ? { ...item, transformScale: scale }
+              ? { ...item, transformScale: scale,
+                  transformScaleX: item.transformScaleX === undefined ? undefined : item.transformScaleX * scale / (item.transformScale ?? 1),
+                  transformScaleY: item.transformScaleY === undefined ? undefined : item.transformScaleY * scale / (item.transformScale ?? 1) }
               : item,
           ),
         );
@@ -1273,7 +1352,9 @@ export function PlayableNodeWorkbench({
             playablePickKey(item.pick) === playablePickKey(pick)
               ? {
                   ...item,
-                  pick: { ...item.pick, transformScale: scale },
+                  pick: { ...item.pick, transformScale: scale,
+                    transformScaleX: item.pick.transformScaleX === undefined ? undefined : item.pick.transformScaleX * scale / (item.pick.transformScale ?? 1),
+                    transformScaleY: item.pick.transformScaleY === undefined ? undefined : item.pick.transformScaleY * scale / (item.pick.transformScale ?? 1) },
                 }
               : item,
           ),
@@ -1406,7 +1487,17 @@ export function PlayableNodeWorkbench({
             showToast({ tone: "error", text: t("playableWorkbench.errorTransform") });
             return;
           }
-          if (await onWriteTransform(edit)) return;
+          if (await onWriteTransform(edit)) {
+            const updatePick = (pick: PlayablePickResult) => playablePickKey(pick) === playablePickKey(edit.pick)
+              ? { ...pick, transformScale: edit.transform.scale,
+                  transformScaleX: edit.transform.scaleX ?? edit.transform.scale,
+                  transformScaleY: edit.transform.scaleY ?? edit.transform.scale,
+                  transformRotation: edit.transform.rotation }
+              : pick;
+            setPicks((current) => current.map(updatePick));
+            setInteractionSelections((current) => current.map((item) => ({ ...item, pick: updatePick(item.pick) })));
+            return;
+          }
           releaseRefreshSkip();
           showToast({ tone: "error", text: t("playableWorkbench.errorTransform") });
         } catch (cause) {
@@ -1880,6 +1971,11 @@ export function PlayableNodeWorkbench({
             }
             pendingButtonNormalAssetName={pendingButtonNormalAsset?.name}
             pendingButtonPressedAssetName={pendingButtonPressedAsset?.name}
+            onResetButtonImages={() => void resetSelectedButtonImages()}
+            resetButtonDisabled={resettingButtonImages || !(
+              picks.at(-1)?.buttonAssetId || picks.at(-1)?.buttonPressedAssetId ||
+              pendingButtonNormalAsset || pendingButtonPressedAsset
+            )}
             onChooseMotionRing={() => chooser.choose("motion-ring")}
             onChooseMotionBar={(scale, offsetX, offsetY, circular, barLayer) => {
               const pick = picks.at(-1);
@@ -1980,6 +2076,7 @@ export function PlayableNodeWorkbench({
           showPauseMenuButton={false}
           pauseMenuItems={NODE_PREVIEW_PAUSE_MENU_ITEMS}
           preserveMediaState={mediaState}
+          refreshToken={runtime.refreshToken}
           deleteCommand={deleteCommand}
           appearanceTimingCommand={appearanceTimingCommand}
           motionCommand={motionCommand}
@@ -2141,6 +2238,16 @@ function previewShortcutForKey(
   }
 }
 
+/** Let the scale slider use scene history; text fields keep native undo. */
+function isWorkbenchHistoryTextEntry(target: EventTarget | null): boolean {
+  if (
+    target instanceof HTMLInputElement &&
+    target.type === "range" &&
+    target.closest(".playable-preview-element-scale")
+  ) return false;
+  return isTextEntry(target);
+}
+
 /** Floats over the bottom of the preview. */
 export function PreviewToolbar({
   tool,
@@ -2161,6 +2268,8 @@ export function PreviewToolbar({
   onChooseMotionBase,
   onChooseButtonNormal,
   onChooseButtonPressed,
+  onResetButtonImages,
+  resetButtonDisabled,
   motionSignals,
   mediaState,
   onMediaCommand,
@@ -2210,6 +2319,8 @@ export function PreviewToolbar({
   onChooseMotionBase?: () => void;
   onChooseButtonNormal?: () => void;
   onChooseButtonPressed?: () => void;
+  onResetButtonImages?: () => void;
+  resetButtonDisabled?: boolean;
   motionSignals: readonly { id: string; label: string }[];
   mediaState: PlayableMediaState;
   onMediaCommand: (command: PlayableMediaCommand) => void;
@@ -2288,7 +2399,7 @@ export function PreviewToolbar({
       if (
         !event.defaultPrevented &&
         !event.isComposing &&
-        !isTextEntry(event.target)
+        !isWorkbenchHistoryTextEntry(event.target)
       ) {
         const command = undoShortcut(event);
         if (command) {
@@ -2707,6 +2818,8 @@ export function PreviewToolbar({
         onChooseBase={() => onChooseMotionBase?.()}
         onChooseButtonNormal={() => onChooseButtonNormal?.()}
         onChooseButtonPressed={() => onChooseButtonPressed?.()}
+        onResetButtonImages={onResetButtonImages}
+        resetButtonDisabled={resetButtonDisabled}
         signals={motionSignals}
         onApplyButtonAppearance={onApplyButtonAppearance}
         onApply={async (config, applyButtonPreset, buttonText) => {
@@ -2903,6 +3016,8 @@ function MotionLibraryPopover({
   onChooseBase,
   onChooseButtonNormal,
   onChooseButtonPressed,
+  onResetButtonImages,
+  resetButtonDisabled,
   signals,
   buttonSignals = [],
   onApply,
@@ -2935,6 +3050,8 @@ function MotionLibraryPopover({
   onChooseBase: () => void;
   onChooseButtonNormal: () => void;
   onChooseButtonPressed: () => void;
+  onResetButtonImages?: () => void;
+  resetButtonDisabled?: boolean;
   signals: readonly { id: string; label: string }[];
   buttonSignals?: readonly { id: string; label: string }[];
   onApply: (
@@ -3661,8 +3778,9 @@ function MotionLibraryPopover({
         <>
           <label className="playable-preview-button-label-control">
             <span>{translateText("Button text", readLanguage())}</span>
-            <input
+            <textarea
               aria-label={translateText("Button text", readLanguage())}
+              rows={2}
               maxLength={120}
               value={buttonLabelValue}
               onChange={(event) => {
@@ -4296,7 +4414,7 @@ function MotionLibraryPopover({
         </>
       ) : null}
       {selectedButton ? (
-        <div className="playable-preview-motion-assets playable-preview-motion-button-state-assets">
+        <div className="playable-preview-motion-assets playable-preview-motion-button-state-assets has-reset">
           <strong>{translateText("Button state images")}</strong>
           <button type="button" onClick={onChooseButtonNormal}>
             {selectedButton.buttonAssetId
@@ -4307,6 +4425,13 @@ function MotionLibraryPopover({
             {pressedAssetId || selectedButton.buttonPressedAssetId
               ? translateText("Replace pressed-state image")
               : translateText("Choose pressed-state image")}
+          </button>
+          <button
+            type="button"
+            onClick={onResetButtonImages}
+            disabled={!onResetButtonImages || resetButtonDisabled}
+          >
+            {t("playableWorkbench.resetButton")}
           </button>
           {pendingButtonNormalAssetName ? (
             <small>
@@ -5278,12 +5403,14 @@ export function usePlayablePreviewRuntime(
   nodeId: string,
   revision: number,
   skipNextRevision?: { current: number },
+  forceRefresh = 0,
 ): PreviewRuntime {
   const [runtime, setRuntime] = useState<PreviewRuntime>({});
   const runtimeKey = useRef<string | undefined>(undefined);
   const assetCache = useRef(new Map<string, Blob>());
   const graphRef = useRef<NodeGraph | undefined>(undefined);
   const lastRevision = useRef({ projectId, revision });
+  const lastForcedRefresh = useRef(forceRefresh);
   const loadAssets = useCallback(
     (assetIds: readonly string[]) => {
       const graph = graphRef.current;
@@ -5308,7 +5435,10 @@ export function usePlayablePreviewRuntime(
     // Never skip the first runtime load: an edit can finish while that load is
     // still in flight, and skipping its replacement would leave the preview empty.
     const canKeepRunningPreview = runtimeKey.current !== undefined;
-    if (skipNextRevision && revisionDelta > 0 && skipNextRevision.current > 0) {
+    const forced = lastForcedRefresh.current !== forceRefresh;
+    lastForcedRefresh.current = forceRefresh;
+    if (forced && skipNextRevision) skipNextRevision.current = 0;
+    if (!forced && skipNextRevision && revisionDelta > 0 && skipNextRevision.current > 0) {
       const skippedRevisions = Math.min(
         revisionDelta,
         skipNextRevision.current,
@@ -5338,12 +5468,13 @@ export function usePlayablePreviewRuntime(
             definition: result.definition,
             assets: { ...current.assets, ...assets },
             loadAssets,
+            refreshToken: forceRefresh,
             error: undefined,
           }));
           return;
         }
         runtimeKey.current = key;
-        setRuntime({ definition: result.definition, assets, loadAssets });
+        setRuntime({ definition: result.definition, assets, loadAssets, refreshToken: forceRefresh });
       })
       .catch((cause) => {
         if (!disposed)
@@ -5352,7 +5483,7 @@ export function usePlayablePreviewRuntime(
     return () => {
       disposed = true;
     };
-  }, [projectId, nodeId, revision, skipNextRevision, loadAssets]);
+  }, [projectId, nodeId, revision, skipNextRevision, loadAssets, forceRefresh]);
 
   return runtime;
 }

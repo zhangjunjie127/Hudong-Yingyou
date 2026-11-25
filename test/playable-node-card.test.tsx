@@ -36,6 +36,8 @@ vi.doMock("@xyflow/react", () => ({
 
 const { PLAYABLE_NODE_TYPES, PlayableCanvasContext } =
   await import("../src/renderer/playable-node-card.js");
+const { playableNodeCoverAsset } = await import("../src/renderer/playable-node-cover.js");
+const { getPlayableNodeButtonPreviews } = await import("../src/renderer/playable-node-button-preview.js");
 
 const renderNode = PLAYABLE_NODE_TYPES.playable as ComponentType<any>;
 let root: ReturnType<typeof createRoot> | undefined;
@@ -124,6 +126,26 @@ it("shows the configured image and keeps the button preview below the node pictu
   expect(stage?.nextElementSibling).toBe(previews);
   expect(previews?.textContent).toContain("Continue");
   expect(getPlayableThumbnail).not.toHaveBeenCalled();
+});
+
+it("keeps button images beneath the card instead of using them as the scene picture", async () => {
+  const assets = {
+    normal: { type: "image" as const, source: { kind: "workspace" as const, path: "assets/normal.png" } },
+    pressed: { type: "image" as const, source: { kind: "workspace" as const, path: "assets/pressed.png" } },
+  };
+  const html = `<main><div data-media="backdrop"></div>
+    <button data-signal="continue" data-putenggame-button-asset="normal"
+      data-putenggame-button-pressed-asset="pressed">Continue</button></main>`;
+  const cover = playableNodeCoverAsset(html, ["normal", "pressed"], assets);
+  await mountNode({
+    ...nodeData(cover as Parameters<typeof nodeData>[0]),
+    buttonPreviews: getPlayableNodeButtonPreviews(html, assets),
+  });
+  expect(container?.querySelector(".playable-node-stage img")).toBeNull();
+  expect(container?.querySelector(".playable-node-stage video")).toBeNull();
+  expect(container?.querySelector(".playable-node-summary")?.textContent).toContain("Scene");
+  expect(container?.querySelector(".playable-node-button-previews img")?.getAttribute("src"))
+    .toBe("workspace:assets/normal.png");
 });
 
 it("shows the configured video instead of a cached screenshot", async () => {

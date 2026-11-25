@@ -1169,6 +1169,14 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       sourceText: "Choose Start",
       source: "nodes/choice/index.html:1:7",
     });
+    labelText.nodeValue = "开始\n继续";
+    label.dispatchEvent(new Event("click", { bubbles: true, composed: true }));
+    expect(onPick.mock.calls.at(-1)?.[0]).toMatchObject({
+      text: "Choose 开始\n继续",
+      sourceText: "Choose Start",
+    });
+    labelText.nodeValue = "开始";
+    label.dispatchEvent(new Event("click", { bubbles: true, composed: true }));
 
     const remove = new Event("keydown", { bubbles: true, composed: true });
     Object.assign(remove, { key: "Delete", ctrlKey: false, metaKey: false });
@@ -2709,6 +2717,16 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     );
     expect(button.style.scale).not.toBe("");
     expect(button.getAnimations().length).toBeGreaterThan(0);
+    onTransform.mockClear();
+    const horizontal = root.querySelector<HTMLElement>(
+      '[data-playable-transform-handle="e"]',
+    )!;
+    pointer(horizontal, "pointerdown", { clientX: 200, clientY: 120 });
+    pointer(root, "pointermove", { clientX: 225, clientY: 120 });
+    pointer(root, "pointerup", { clientX: 225, clientY: 120 });
+    const transformed = onTransform.mock.calls[0]![0].transform;
+    expect(transformed.scaleX).toBeCloseTo(transformed.scaleY * 1.5);
+    expect(transformed.originX).toBe(50);
     host.destroy();
     window.close();
   });

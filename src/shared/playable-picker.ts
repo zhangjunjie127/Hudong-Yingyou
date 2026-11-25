@@ -26,6 +26,8 @@ export interface PlayablePickResult {
   buttonAssetScaleX?: number;
   buttonAssetScaleY?: number;
   transformScale?: number;
+  transformScaleX?: number;
+  transformScaleY?: number;
   transformRotation?: number;
   transformOriginX?: number;
   transformOriginY?: number;
@@ -218,7 +220,9 @@ export function describePlayablePick(
     tag,
     ...(media ? { media: true as const } : {}),
     ...(mediaSlot ? { mediaSlot } : {}),
-    text: excerpt(target.textContent ?? ""),
+    text: tag === "button"
+      ? (target.textContent ?? "").trim().slice(0, 120)
+      : excerpt(target.textContent ?? ""),
     box: {
       x: round(rect.x),
       y: round(rect.y),

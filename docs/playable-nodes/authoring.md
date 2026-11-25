@@ -106,8 +106,8 @@ project?
 
 Each Scene card shows:
 
-- a live thumbnail of the Scene, rendered by the Runtime, so the canvas looks
-  like the game rather than like a diagram;
+- the Scene's configured background image or video, or its title when no Scene
+  media is available; button and interaction images are not used as the backdrop;
 - the default appearance of its connected choice buttons, including their
   current normal-state image assets;
 - the Scene title;
@@ -533,7 +533,11 @@ always returns to **Play**.
   removing its timing or hold behavior. The image replaces the built-in rail,
   and its layer can be moved above or below the button label. Button presets
   keep normal and pressed images proportional within the current button frame
-  when those images are replaced.
+  when those images are replaced. The pressed image appears while the button is
+  held by a pointer or activated with Enter or Space; hovering keeps the normal
+  image. For a selected button, **Restore default** removes its normal and
+  pressed image references while preserving its other settings and Library
+  assets; the action can be undone.
 - **Button motion library** adds gentle floating, breathing glow, hover lift,
   success-check and error-shake click feedback, and a click-to-toggle selected
   highlight. Success-check and error-shake are explicit visual reactions on the
@@ -961,3 +965,11 @@ project Asset ID at a different Library asset with **Replace**.
 
 This gives both "update everywhere" and "keep this one" without a pinning
 system.
+
+
+In the scene editor, button text accepts explicit line breaks. Preset buttons
+grow to fit their text, with no automatic wrapping. Drag the side handles to
+resize an element horizontally or vertically; corner handles resize both axes.
+The overall scale control retains the element's proportions. Use Ctrl+Z (or
+Command+Z on macOS) to undo Scene edits, and Ctrl+Y or Ctrl+Shift+Z (or
+Command+Shift+Z) to redo them. Text fields retain their normal typing undo.

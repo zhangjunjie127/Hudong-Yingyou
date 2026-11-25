@@ -18,6 +18,9 @@ export interface PlayableTranslate {
 /** Visual transform values written separately from the element's layout. */
 export interface PlayableTransform {
   scale: number;
+  /** Independent authored axes; omitted for the original uniform scaling. */
+  scaleX?: number;
+  scaleY?: number;
   rotation: number;
   originX?: number;
   originY?: number;
@@ -323,12 +326,17 @@ export function setPlayableElementTransform(
   if (!Number.isFinite(transform.scale) || transform.scale <= 0)
     return undefined;
   if (!Number.isFinite(transform.rotation)) return undefined;
+  if ([transform.scaleX, transform.scaleY].some(
+    (axis) => axis !== undefined && (!Number.isFinite(axis) || axis <= 0),
+  )) return undefined;
   const scaled = setPlayableElementStyle(
     html,
     location,
     tag,
     "scale",
-    String(roundScale(transform.scale)),
+    transform.scaleX !== undefined || transform.scaleY !== undefined
+      ? `${roundScale(transform.scaleX ?? transform.scale)} ${roundScale(transform.scaleY ?? transform.scale)}`
+      : String(roundScale(transform.scale)),
   );
   if (scaled === undefined) return undefined;
   const centered = setPlayableElementStyle(

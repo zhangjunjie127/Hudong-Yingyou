@@ -18741,6 +18741,20 @@ button {
   align-items: center;
   gap: 6px;
 }
+.playable-preview-motion-button-state-assets.has-reset {
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) max-content;
+  gap: 4px;
+}
+.story-workbench-preview.has-side-panels
+  .playable-preview-motion-button-state-assets.has-reset {
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) max-content;
+}
+.playable-preview-motion-button-state-assets.has-reset > button {
+  min-height: 29px;
+  padding-inline: 3px;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .playable-preview-motion-button-state-assets > strong {
   grid-column: 1;
   white-space: nowrap;
@@ -18891,8 +18905,19 @@ button {
   flex: 0 0 auto;
   margin-top: 1px;
 }
-.playable-preview-button-label-control input {
+.playable-preview-button-label-control textarea {
   grid-column: 2;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--story-editor-surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
 }
 .playable-preview-motion-library button.is-danger {
   border-color: var(--danger, #c44);

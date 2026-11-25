@@ -50,7 +50,6 @@ import {
   circularHoldChargeAssetFrame,
   playableButtonAssetScales,
   playableElementRuntimeScale,
-  playableElementTransformScale,
   updatePlayableButtonLabelScale,
 } from "./playable-motion.js";
 import { PLAYABLE_SOURCE_ATTRIBUTE } from "./playable-source-locations.js";
@@ -372,15 +371,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
               borderRadius: "0",
               aspectRatio: "auto",
             }
-          : {
-              width: "14cqw",
-              height: "5cqh",
-              minWidth: "0",
-              boxSizing: "border-box",
-              overflow: "hidden",
-              overflowWrap: "anywhere",
-              padding: "1cqh 2cqw",
-            }),
+          : { minWidth: "14cqw", minHeight: "2.8125cqw", boxSizing: "border-box", whiteSpace: "pre", overflow: "visible", padding: "0.5625cqw 2cqw" }),
         ...PLAYABLE_BUTTON_PRESET_STYLE,
       });
       if (command.fontFamily) element.style.fontFamily = command.fontFamily;
@@ -529,9 +520,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           element.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE) !== command.source
         )
           return;
+        const [x, y] = parseScaleAxes(element.style.scale || this.#document.defaultView?.getComputedStyle(element).scale || "1");
+        const assets = element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset)
+          ? playableButtonAssetScales(element) : { x: 100, y: 100 };
+        const authoredX = x / (assets.x / 100);
+        const authoredY = y / (assets.y / 100);
+        const average = (authoredX + authoredY) / 2 || 1;
         element.style.scale = playableElementRuntimeScale(
-          element,
-          command.scale,
+          element, authoredX * command.scale / average, authoredY * command.scale / average,
         );
         this.#picking?.refresh();
       } catch {
@@ -1318,8 +1314,15 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         `${originX}% ${originY}%`,
         "important",
       );
+      const [renderedX, renderedY] = parseScaleAxes(element.style.scale || computed.scale);
+      const assets = element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset)
+        ? playableButtonAssetScales(element) : { x: 100, y: 100 };
+      const baseScaleX = renderedX / (assets.x / 100);
+      const baseScaleY = renderedY / (assets.y / 100);
       transforming = {
         kind,
+        baseScaleX,
+        baseScaleY,
         element,
         pick: selected.pick,
         pointerId: pointer.pointerId,
@@ -1327,10 +1330,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         box,
         center,
         base: {
-          scale: playableElementTransformScale(
-            element,
-            element.style.scale || computed.scale,
-          ),
+          scale: roundScale((baseScaleX + baseScaleY) / 2),
+          ...(Math.abs(baseScaleX - baseScaleY) > 0.0001
+            ? { scaleX: baseScaleX, scaleY: baseScaleY }
+            : {}),
           rotation: parsePlayableRotation(
             element.style.rotate || computed.rotate,
           ),
@@ -1338,10 +1341,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           originY,
         },
         transform: {
-          scale: playableElementTransformScale(
-            element,
-            element.style.scale || computed.scale,
-          ),
+          scale: roundScale((baseScaleX + baseScaleY) / 2),
+          ...(Math.abs(baseScaleX - baseScaleY) > 0.0001
+            ? { scaleX: baseScaleX, scaleY: baseScaleY }
+            : {}),
           rotation: parsePlayableRotation(
             element.style.rotate || computed.rotate,
           ),
@@ -1374,17 +1377,26 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         );
         current.element.style.rotate = `${current.transform.rotation}deg`;
       } else {
-        const factor = playableCenteredScaleFactor(
-          current.center,
-          current.start,
-          { x: pointer.clientX, y: pointer.clientY },
-        );
-        current.transform.scale = roundScale(
-          current.base.scale * factor,
-        );
+        const axis = current.kind === "e" || current.kind === "w" ? "x"
+          : current.kind === "n" || current.kind === "s" ? "y" : undefined;
+        const angle = current.base.rotation * Math.PI / 180;
+        const project = (x: number, y: number) => axis === "y"
+          ? -x * Math.sin(angle) + y * Math.cos(angle)
+          : x * Math.cos(angle) + y * Math.sin(angle);
+        const startAxis = project(current.start.x - current.center.x, current.start.y - current.center.y);
+        const nextAxis = project(pointer.clientX - current.center.x, pointer.clientY - current.center.y);
+        const factor = axis
+          ? (Math.abs(startAxis) < 0.001 ? 1 : Math.max(0.05, nextAxis / startAxis))
+          : playableCenteredScaleFactor(current.center, current.start, { x: pointer.clientX, y: pointer.clientY });
+        const nextX = roundScale(current.baseScaleX * (axis === "y" ? 1 : factor));
+        const nextY = roundScale(current.baseScaleY * (axis === "x" ? 1 : factor));
+        current.transform.scale = roundScale((nextX + nextY) / 2);
+        if (axis || Math.abs(nextX - nextY) > 0.0001) {
+          current.transform.scaleX = nextX;
+          current.transform.scaleY = nextY;
+        }
         current.element.style.scale = playableElementRuntimeScale(
-          current.element,
-          current.transform.scale,
+          current.element, nextX, nextY,
         );
         const box = selectedBox(current.element);
         const [scaleX, scaleY] = parseScaleAxes(
@@ -1434,13 +1446,16 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       const changed =
         commit &&
         (current.transform.scale !== current.base.scale ||
+          (current.transform.scaleX !== undefined && current.transform.scaleX !== current.baseScaleX) ||
+          (current.transform.scaleY !== undefined && current.transform.scaleY !== current.baseScaleY) ||
           current.transform.rotation !== current.base.rotation);
       const inPlace = current.inPlace && !overridesTransform(current.element);
       current.element.style.scale =
         changed && inPlace
           ? playableElementRuntimeScale(
               current.element,
-              current.transform.scale,
+              current.transform.scaleX ?? current.transform.scale,
+              current.transform.scaleY ?? current.transform.scale,
             )
           : current.original.scale;
       current.element.style.rotate =
@@ -2469,6 +2484,23 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     const root = host.attachShadow({ mode: "open" });
     const style = this.#document.createElement("style");
     style.textContent = `${surface.css}
+/* Button text grows to its contents; only explicit line breaks wrap it. */
+[data-putenggame-button-preset] {
+  white-space: pre !important;
+  overflow: visible !important;
+  overflow-wrap: normal !important;
+}
+[data-putenggame-button-preset]:not([data-putenggame-button-shape="circle"]):not([data-putenggame-motion-feedback="ripple-hint"]):not([data-putenggame-button-action="back"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content !important;
+  height: max-content !important;
+  min-width: max(14cqw, var(--putenggame-button-art-min-width, 0px)) !important;
+  min-height: 2.8125cqw !important;
+  max-width: none;
+  padding: 0.5625cqw 2cqw !important;
+}
 [data-playable-timing-hidden] {
   visibility: hidden !important;
   pointer-events: none !important;
@@ -3156,7 +3188,7 @@ interface Dragging {
   inPlace: boolean;
 }
 
-type TransformHandleKind = "nw" | "ne" | "sw" | "se" | "rotate";
+type TransformHandleKind = "nw" | "ne" | "sw" | "se" | "n" | "e" | "s" | "w" | "rotate";
 
 interface SelectedElement {
   element: HTMLElement;
@@ -3181,6 +3213,8 @@ interface Transforming {
   box: PlayablePickResult["box"];
   center: { x: number; y: number };
   base: PlayableTransform;
+  baseScaleX: number;
+  baseScaleY: number;
   transform: PlayableTransform;
   original: {
     scale: string;
@@ -3193,7 +3227,7 @@ interface Transforming {
 }
 
 function createTransformHandles(document: Document): HTMLDivElement[] {
-  return (["nw", "ne", "sw", "se", "rotate"] as const).map((kind) => {
+  return (["nw", "ne", "sw", "se", "n", "e", "s", "w", "rotate"] as const).map((kind) => {
     const handle = document.createElement("div");
     handle.dataset.playableTransformHandle = kind;
     handle.setAttribute("aria-hidden", "true");
@@ -3234,6 +3268,10 @@ function createTransformHandles(document: Document): HTMLDivElement[] {
       ...(kind === "se"
         ? { right: "-14px", bottom: "-14px", cursor: "nwse-resize" }
         : {}),
+      ...(kind === "n" ? { left: "50%", top: "-14px", transform: "translateX(-50%)", cursor: "ns-resize" } : {}),
+      ...(kind === "s" ? { left: "50%", bottom: "-14px", transform: "translateX(-50%)", cursor: "ns-resize" } : {}),
+      ...(kind === "w" ? { left: "-14px", top: "50%", transform: "translateY(-50%)", cursor: "ew-resize" } : {}),
+      ...(kind === "e" ? { right: "-14px", top: "50%", transform: "translateY(-50%)", cursor: "ew-resize" } : {}),
       ...(kind === "rotate"
         ? {
             left: "50%",
@@ -3265,6 +3303,7 @@ function isTransformHandleKind(value: string): value is TransformHandleKind {
     value === "ne" ||
     value === "sw" ||
     value === "se" ||
+    value === "n" || value === "e" || value === "s" || value === "w" ||
     value === "rotate"
   );
 }
@@ -3606,8 +3645,8 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
       }
     };
     walk(element);
-    buttonText = visible.join("").replace(/\s+/g, " ").trim();
-    buttonSourceText = original.join("").replace(/\s+/g, " ").trim();
+    buttonText = visible.join("").replace(/\r\n?/g, "\n").trim();
+    buttonSourceText = original.join("").replace(/\r\n?/g, "\n").trim();
   }
   const computed = element.ownerDocument.defaultView?.getComputedStyle(element);
   const fontFamily = computed?.fontFamily
@@ -3640,6 +3679,8 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
           : {}),
         box: selectedBox(element),
         transformScale,
+        transformScaleX: scaleX / (assetScales.x / 100),
+        transformScaleY: scaleY / (assetScales.y / 100),
         transformRotation: parsePlayableRotation(
           element.style.rotate || computed?.rotate || "none",
         ),

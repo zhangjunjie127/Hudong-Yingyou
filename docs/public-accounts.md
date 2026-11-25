@@ -16,6 +16,14 @@ Give each person only their own row. The create command runs through a private U
 
 The public gateway is a separate installation of the account server. The old single-user daemon and its project directory are not a source for new accounts. Do not point the public proxy at that daemon or copy a personal workspace, environment file or provider credentials into a public release. The account server retains its initial limit of 24 registered accounts. Sessions last up to eight hours and are cleared when the gateway restarts; accounts and projects persist. Sandboxed workspaces have no direct internet connection. A shared model is a separate, optional server configuration.
 
+## Share language models with selected accounts
+
+The gateway can offer OpenAI-compatible chat providers and native Google Gemini text models to a set of immutable account IDs. It mounts a separate, fixed model relay in each eligible workspace. Other accounts receive no shared catalog or relay, including later registrations. Workspaces keep independent projects, conversations and model preferences. Model usage is charged to the configured upstream provider.
+
+Store the catalog **outside** the release and account state as a private administrator file. Its JSON shape is `{ "version": 1, "accounts": ["<account UUID>"], "providers": [...] }`. Each provider has a unique `hudong-shared-...` ID, a display `name`, `api` (`openai-completions` or `google-generative-ai`), trusted `baseUrl`, private `apiKey` and a nonempty `models` list with `id` and `name`. For Google, include the API version in the base URL. Never put the catalog or a credential in a checkout, screenshot, browser configuration or tenant folder.
+
+Pass the file to the systemd gateway with `LoadCredential=tenant-models:/path/to/private/catalog.json` and `Environment=HUDONG_TENANT_MODEL_CATALOG=%d/tenant-models`; restart to apply a changed catalog. Only the host reads the credentials. Check an issued account’s models and a real streamed reply, and check an unlisted account does not receive the catalog. A missing or invalid public policy grants no model access. Removing the drop-in and restarting the gateway revokes the shared capability without changing account data. The unscoped legacy model source is only supported by the local, loopback development installation.
+
 ## Deploy and recover
 
 The examples for the public hostname are in [ops/public-accounts](../ops/public-accounts). Build from a clean checkout using the pinned lockfile and Node version. Run `bun run prepare:preinstalled-plugins`, `bun run build:daemon` and `bun run build:tenant-renderer`. Install the built daemon, shared modules, player, tenant renderer, matching dependencies, bundled plugins, prepared plugin archives and package manifest together in a root-owned release directory. Point `/opt/hudong-public/current` at that directory. Avoid symlinks to the shared workspace's writable files.

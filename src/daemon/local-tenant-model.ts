@@ -8,13 +8,13 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { parse, type ParseError } from "jsonc-parser";
 
 type ProviderConfig = Parameters<ModelRuntime["registerProvider"]>[1];
-type ChatModel = Extract<
+export type ChatModel = Extract<
   NonNullable<ProviderConfig["models"]>[number],
   { reasoning: boolean }
 >;
 
 export const LOCAL_MODEL_PROVIDER = "hudong-shared";
-export const LOCAL_MODEL_SOCKET = "model.sock";
+export const tenantModelSocket = (index: number) => `model-${index}.sock`;
 const COMPLETIONS_PATH = "/v1/chat/completions";
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_IN_FLIGHT = 4;
@@ -28,6 +28,36 @@ export interface LocalModelUpstream {
   manifest: LocalModelManifest;
   endpoint: URL;
   apiKey: string;
+}
+
+export type TenantModelApi = "openai-completions" | "google-generative-ai";
+export interface TenantProviderManifest {
+  id: string;
+  name: string;
+  api: TenantModelApi;
+  models: ChatModel[];
+}
+export interface TenantProvider {
+  manifest: TenantProviderManifest;
+  baseUrl: URL;
+  apiKey: string;
+}
+
+export function legacyTenantProvider(
+  upstream: LocalModelUpstream,
+): TenantProvider {
+  const baseUrl = new URL(upstream.endpoint);
+  baseUrl.pathname = baseUrl.pathname.replace(/\/chat\/completions$/, "");
+  return {
+    manifest: {
+      id: LOCAL_MODEL_PROVIDER,
+      name: upstream.manifest.providerName,
+      api: "openai-completions",
+      models: [upstream.manifest.model],
+    },
+    baseUrl,
+    apiKey: upstream.apiKey,
+  };
 }
 
 /** Load one explicit OpenAI-compatible model from the original local app. */
@@ -94,7 +124,7 @@ export async function loadLocalModelUpstream(
   };
 }
 
-function completionCompatibility(raw: unknown): ChatModel["compat"] {
+export function completionCompatibility(raw: unknown): ChatModel["compat"] {
   const data = record(raw);
   const flags = [
     "supportsStore",
@@ -123,7 +153,7 @@ function completionCompatibility(raw: unknown): ChatModel["compat"] {
   };
 }
 
-function chatEndpoint(value: unknown): URL {
+export function tenantModelBase(value: unknown): URL {
   if (typeof value !== "string")
     throw new Error("The selected local model has no API endpoint.");
   const url = new URL(value);
@@ -139,8 +169,13 @@ function chatEndpoint(value: unknown): URL {
       "The local model endpoint must use HTTPS or loopback HTTP.",
     );
   }
-  url.pathname = url.pathname.replace(/\/+$/, "") + "/chat/completions";
   return url;
+}
+
+function chatEndpoint(value: unknown): URL {
+  return new URL(
+    tenantModelBase(value).href.replace(/\/+$/, "") + "/chat/completions",
+  );
 }
 
 async function readConfig(
@@ -172,14 +207,67 @@ function positiveInteger(value: unknown, fallback: number): number {
     : fallback;
 }
 
+/** SDK-generated paths only. The host checks them again before contacting an upstream. */
+function modelRoute(
+  api: TenantModelApi,
+  raw: string | undefined,
+): { suffix: string; modelId?: string } | undefined {
+  if (api === "openai-completions")
+    return raw === COMPLETIONS_PATH
+      ? { suffix: "/chat/completions" }
+      : undefined;
+  const match =
+    /^\/v1\/models\/([a-zA-Z0-9_-][a-zA-Z0-9._-]*):(generateContent|streamGenerateContent)(\?alt=sse)?$/.exec(
+      raw ?? "",
+    );
+  if (!match || (match[2] === "generateContent" && match[3])) return undefined;
+  return {
+    modelId: match[1],
+    suffix: `/models/${match[1]}:${match[2]}${match[3] ?? ""}`,
+  };
+}
+
+// Shared Google credentials pay for text generation. Keep file stores, caches and managed
+// tools outside this relay; agent function calls and inline media are workspace-local.
+function googleTextRequest(body: Record<string, unknown>): boolean {
+  if (body.cachedContent !== undefined) return false;
+  if (
+    body.tools !== undefined &&
+    (!Array.isArray(body.tools) ||
+      !body.tools.every((tool: unknown) => {
+        const value = record(tool);
+        return (
+          Array.isArray(value.functionDeclarations) &&
+          Object.keys(value).every((k) => k === "functionDeclarations")
+        );
+      }))
+  )
+    return false;
+  const modalities = record(body.generationConfig).responseModalities;
+  if (
+    modalities !== undefined &&
+    (!Array.isArray(modalities) || !modalities.every((v) => v === "TEXT"))
+  )
+    return false;
+  const contents = [...(body.contents as unknown[]), body.systemInstruction];
+  return !contents.some((content) => {
+    const parts = record(content).parts;
+    return (
+      Array.isArray(parts) &&
+      parts.some((part: unknown) => "fileData" in record(part))
+    );
+  });
+}
+
 /** Host-side egress. Each worker can reach only its relay's fixed model and route. */
 export async function startLocalModelRelay(
   socketPath: string,
-  upstream: LocalModelUpstream,
+  upstream: TenantProvider,
 ) {
   let active = 0;
   const server = http.createServer({ requestTimeout: 30_000 }, (req, res) => {
-    if (req.method !== "POST" || req.url !== COMPLETIONS_PATH)
+    const route = modelRoute(upstream.manifest.api, req.url);
+    if (req.method !== "POST" || !route)
       return problem(res, 404, "Unknown model route.");
     if (active >= MAX_IN_FLIGHT)
       return problem(
@@ -194,6 +282,7 @@ export async function startLocalModelRelay(
       req,
       res,
       upstream,
+      route,
       AbortSignal.any([aborter.signal, AbortSignal.timeout(240_000)]),
     )
       .catch(() => {
@@ -211,7 +300,8 @@ export async function startLocalModelRelay(
 async function complete(
   req: IncomingMessage,
   res: ServerResponse,
-  upstream: LocalModelUpstream,
+  upstream: TenantProvider,
+  route: NonNullable<ReturnType<typeof modelRoute>>,
   signal: AbortSignal,
 ): Promise<void> {
   if (req.headers["content-type"]?.split(";")[0] !== "application/json")
@@ -233,22 +323,30 @@ async function complete(
   } catch {
     return problem(res, 400, "Invalid model request.");
   }
+  const nativeGoogle = upstream.manifest.api === "google-generative-ai";
+  const modelId = nativeGoogle ? route.modelId : request.model;
   if (
-    request.model !== upstream.manifest.model.id ||
-    !Array.isArray(request.messages)
+    !upstream.manifest.models.some((m) => m.id === modelId) ||
+    !Array.isArray(nativeGoogle ? request.contents : request.messages) ||
+    (nativeGoogle && !googleTextRequest(request))
   )
     return problem(res, 400, "This workspace model request is not supported.");
 
-  const result = await fetch(upstream.endpoint, {
-    method: "POST",
-    body: JSON.stringify(request),
-    signal,
-    redirect: "error",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${upstream.apiKey}`,
+  const result = await fetch(
+    upstream.baseUrl.href.replace(/\/+$/, "") + route.suffix,
+    {
+      method: "POST",
+      body: JSON.stringify(request),
+      signal,
+      redirect: "error",
+      headers: {
+        "content-type": "application/json",
+        ...(nativeGoogle
+          ? { "x-goog-api-key": upstream.apiKey }
+          : { authorization: `Bearer ${upstream.apiKey}` }),
+      },
     },
-  });
+  );
   if (!result.ok) {
     await result.body?.cancel();
     const retry = result.headers.get("retry-after");
@@ -283,15 +381,18 @@ function failureMessage(status: number): string {
 }
 
 /** A loopback address for the model SDK, inside the worker's own network namespace. */
-export async function startWorkspaceModelBridge(socketPath: string) {
+export async function startWorkspaceModelBridge(
+  socketPath: string,
+  api: TenantModelApi = "openai-completions",
+) {
   const server = http.createServer((req, res) => {
-    if (req.method !== "POST" || req.url !== COMPLETIONS_PATH)
+    if (req.method !== "POST" || !modelRoute(api, req.url))
       return problem(res, 404, "Unknown model route.");
     const outbound = http.request(
       {
         socketPath,
         method: "POST",
-        path: COMPLETIONS_PATH,
+        path: req.url,
         headers: {
           "content-type": req.headers["content-type"] ?? "application/json",
           ...(req.headers["content-length"]

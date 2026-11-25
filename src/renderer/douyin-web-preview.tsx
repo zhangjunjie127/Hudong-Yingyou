@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ApiError, playableSandboxUrl } from "./api.js";
 import {
   openProjectPreview,
@@ -7,11 +14,10 @@ import {
 import { FolderOpen, RotateCcw, Smartphone } from "./icons.js";
 import { t } from "./i18n.js";
 import { createMemoryStorage } from "./playable-player.js";
-import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
 import { PublishedNodePlayer } from "./published-player.js";
 import "./douyin-web-preview.css";
 
-export type PreviewInput =
+type PreviewInput =
   | { kind: "project"; id: string; save: () => Promise<void> }
   | { kind: "file"; file: File };
 type ViewState =
@@ -39,26 +45,87 @@ function EmbeddedStory({
   return <PublishedNodePlayer manifest={source.manifest} embedded={embedded} />;
 }
 
-export default function DouyinWebPreview({
-  initial,
-  onClose,
+type ProjectInput = Extract<PreviewInput, { kind: "project" }>;
+
+export function ExportPhoneSimulator({
+  projectId,
+  projectName,
+  beforePreview,
+  blocked,
 }: {
-  initial?: PreviewInput;
-  onClose?: () => void;
+  projectId: string;
+  projectName: string;
+  beforePreview: () => Promise<void>;
+  blocked?: string;
 }) {
-  const [input, setInput] = useState(initial);
+  // Editing AppID, starting a download or receiving an editor update must not restart a playing scene.
+  const save = useRef(beforePreview);
+  useLayoutEffect(() => {
+    save.current = beforePreview;
+  }, [beforePreview]);
+  const input = useMemo<ProjectInput>(
+    () => ({ kind: "project", id: projectId, save: () => save.current() }),
+    [projectId],
+  );
+  return (
+    <PreviewPanel
+      key={projectId}
+      input={input}
+      projectName={projectName}
+      blocked={blocked}
+    />
+  );
+}
+
+export default function DouyinWebPreview() {
+  const [input, setInput] = useState<Extract<PreviewInput, { kind: "file" }>>();
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <main className="douyin-preview-standalone">
+      <header>
+        <h1>{t("storyPreview.title")}</h1>
+      </header>
+      <input
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        ref={picker}
+        aria-label={t("storyPreview.chooseZip")}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) setInput({ kind: "file", file });
+        }}
+      />
+      <PreviewPanel input={input} choose={() => picker.current?.click()} />
+    </main>
+  );
+}
+
+function PreviewPanel({
+  input,
+  projectName,
+  blocked,
+  choose,
+}: {
+  input?: PreviewInput;
+  projectName?: string;
+  blocked?: string;
+  choose?: () => void;
+}) {
   const [unfinished, setUnfinished] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<ViewState>({
-    status: initial ? "loading" : "empty",
+    status: input ? "loading" : "empty",
   });
   const [title, setTitle] = useState("");
   const [landscape, setLandscape] = useState(false);
   const [run, setRun] = useState(0);
-  const picker = useRef<HTMLInputElement>(null);
-
   useEffect(() => {
-    if (!input) return;
+    if (!input || blocked) {
+      setView({ status: input ? "loading" : "empty" });
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     let owned: DouyinPreviewSource | undefined;
@@ -102,27 +169,21 @@ export default function DouyinWebPreview({
       controller.abort();
       void owned?.close().catch(() => {});
     };
-  }, [input, unfinished, attempt]);
+  }, [input, unfinished, attempt, blocked]);
 
-  const ready = view.status === "ready";
-  const choose = () => picker.current?.click();
-  let content: ReactNode;
-  if (view.status === "ready") {
-    content = (
-      <div className="douyin-preview-device" data-landscape={landscape}>
-        <div className="douyin-preview-navigation">
-          <span>{title || t("storyPreview.title")}</span>
-        </div>
-        <div className="douyin-preview-screen">
-          <EmbeddedStory key={run} source={view.source} setTitle={setTitle} />
-        </div>
-      </div>
+  const ready = !blocked && view.status === "ready";
+  let screen: ReactNode;
+  if (view.status === "ready" && !blocked) {
+    screen = (
+      <EmbeddedStory key={run} source={view.source} setTitle={setTitle} />
     );
   } else {
-    content = (
+    screen = (
       <div className="douyin-preview-message">
-        <Smartphone size={28} aria-hidden="true" />
-        {view.status === "empty" ? (
+        <Smartphone size={26} aria-hidden="true" />
+        {blocked ? (
+          <p role="status">{blocked}</p>
+        ) : view.status === "empty" ? (
           <>
             <h2>{t("storyPreview.openPackage")}</h2>
             <p>{t("storyPreview.empty")}</p>
@@ -154,7 +215,25 @@ export default function DouyinWebPreview({
       </div>
     );
   }
-  const body = (
+  const content = input ? (
+    <div className="douyin-preview-device" data-landscape={landscape}>
+      <div className="douyin-device-status" aria-hidden="true">
+        <span>9:41</span>
+        <i className="douyin-device-speaker" />
+        <i className="douyin-device-battery" />
+      </div>
+      <div className="douyin-preview-navigation">
+        <span>{title || projectName || t("storyPreview.title")}</span>
+      </div>
+      <div className="douyin-preview-screen">{screen}</div>
+      <div className="douyin-device-home" aria-hidden="true">
+        <i />
+      </div>
+    </div>
+  ) : (
+    screen
+  );
+  return (
     <div className="douyin-preview-body">
       <div className="douyin-preview-toolbar">
         <div className="douyin-preview-tools">
@@ -176,51 +255,24 @@ export default function DouyinWebPreview({
             {t("storyPreview.restart")}
           </button>
         </div>
-        {view.status !== "empty" && (
+        {choose && view.status !== "empty" && (
           <button type="button" onClick={choose}>
             <FolderOpen size={15} aria-hidden="true" />
             {t("storyPreview.chooseZip")}
           </button>
         )}
-        <input
-          type="file"
-          accept=".zip,application/zip"
-          hidden
-          ref={picker}
-          aria-label={t("storyPreview.chooseZip")}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) {
-              setUnfinished(false);
-              setInput({ kind: "file", file });
-            }
-          }}
-        />
       </div>
       <div className="douyin-preview-stage">{content}</div>
       <p className="douyin-preview-caption">
         {unfinished && input?.kind === "project"
           ? t("storyPreview.unfinishedLabel") + " "
           : ""}
-        {t("storyPreview.boundary")}
+        {t(
+          input?.kind === "project"
+            ? "storyPreview.inlineHint"
+            : "storyPreview.boundary",
+        )}
       </p>
     </div>
-  );
-  return onClose ? (
-    <ProjectSettingsDialogFrame
-      className="douyin-preview-dialog"
-      title={t("storyPreview.title")}
-      onClose={onClose}
-    >
-      {body}
-    </ProjectSettingsDialogFrame>
-  ) : (
-    <main className="douyin-preview-standalone">
-      <header>
-        <h1>{t("storyPreview.title")}</h1>
-      </header>
-      {body}
-    </main>
   );
 }

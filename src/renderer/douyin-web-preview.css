@@ -1,16 +1,9 @@
-.project-settings-dialog.douyin-preview-dialog,
 .douyin-preview-standalone {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  width: min(780px, 100%);
-  height: min(850px, calc(100dvh - 32px));
-  max-height: calc(100dvh - 32px);
-}
-.douyin-preview-standalone {
   width: min(100%, 1120px);
   height: 100dvh;
-  max-height: none;
   margin: auto;
   padding: clamp(12px, 3vw, 32px);
   color: var(--text);
@@ -67,32 +60,119 @@
   background: #14212a;
 }
 .douyin-preview-device {
-  width: min(calc(100cqw - 20px), calc((100cqh - 20px) * 9 / 17));
-  aspect-ratio: 9 / 17;
+  position: relative;
+  container-type: inline-size;
+  width: min(calc(100cqw - 28px), calc((100cqh - 18px) * 393 / 852));
+  aspect-ratio: 393 / 852;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #090a0c;
-  border: 3px solid #596168;
-  border-radius: 18px;
+  background: #101416;
+  color: #172027;
+  border: 5px solid #191d22;
+  border-radius: 30px;
+  box-shadow:
+    0 0 0 1px #78818b,
+    inset 0 0 0 1px #343b43,
+    0 6px 16px #0005;
 }
 .douyin-preview-device[data-landscape="true"] {
-  width: min(calc(100cqw - 20px), calc((100cqh - 20px) * 17 / 9));
-  aspect-ratio: 17 / 9;
+  width: min(calc(100cqw - 24px), calc((100cqh - 18px) * 852 / 393));
+  aspect-ratio: 852 / 393;
+  border-radius: 22px;
+}
+.douyin-device-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  flex: none;
+  height: clamp(18px, 8cqw, 32px);
+  padding: 1px 8% 0;
+  background: #fafafa;
+  color: #172027;
+  font:
+    600 clamp(8px, 3cqw, 12px)/1 system-ui,
+    sans-serif;
+}
+.douyin-device-speaker {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20%;
+  height: 58%;
+  border-radius: 20px;
+  background: #101416;
+}
+.douyin-device-battery {
+  width: 15px;
+  height: 8px;
+  position: relative;
+  border: 1px solid #73818a;
+  border-radius: 2px;
+}
+.douyin-device-battery::before {
+  content: "";
+  position: absolute;
+  inset: 1px 2px 1px 1px;
+  border-radius: 1px;
+  background: #172027;
+}
+.douyin-device-battery::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 1px;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: #73818a;
 }
 .douyin-preview-navigation {
   flex: none;
-  padding: 5px 14px;
-  border-bottom: 1px solid #dedede;
+  display: grid;
+  place-items: center;
+  height: clamp(21px, 9cqw, 38px);
+  padding: 0 12px;
+  border-bottom: 1px solid #e5e8e9;
   color: #1c2428;
   background: #fafafa;
-  text-align: center;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 600;
+  font:
+    600 clamp(10px, 3.5cqw, 15px)/1.25 system-ui,
+    sans-serif;
+}
+.douyin-preview-navigation > span {
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.douyin-device-home {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: clamp(8px, 3.5cqw, 15px);
+  background: #0a0c0e;
+}
+.douyin-device-home > i {
+  width: 28%;
+  max-width: 95px;
+  height: 3px;
+  border-radius: 4px;
+  background: #c7cacc;
+}
+.douyin-preview-device[data-landscape="true"] .douyin-device-status {
+  display: none;
+}
+.douyin-preview-device[data-landscape="true"] .douyin-preview-navigation {
+  height: 23px;
+  font-size: 11px;
+}
+.douyin-preview-device[data-landscape="true"] .douyin-device-home {
+  height: 7px;
 }
 .douyin-preview-screen {
   flex: 1;
@@ -121,14 +201,25 @@
   color: var(--text-muted);
   font-size: 12px;
 }
-.douyin-preview-dialog .douyin-preview-body {
-  padding: 0 16px 14px;
+.douyin-preview-screen:has(> .douyin-preview-message) {
+  display: grid;
+  place-items: center;
+  overflow: auto;
 }
+.douyin-preview-screen .douyin-preview-message {
+  padding: 12px;
+  font-size: 13px;
+}
+.playable-export-simulator .douyin-preview-toolbar button {
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.playable-export-simulator .douyin-preview-caption {
+  font-size: 11px;
+}
+
 @media (max-width: 550px) {
-  .project-settings-dialog.douyin-preview-dialog {
-    height: calc(100dvh - 16px);
-    max-height: calc(100dvh - 16px);
-  }
   .douyin-preview-toolbar {
     gap: 5px;
   }

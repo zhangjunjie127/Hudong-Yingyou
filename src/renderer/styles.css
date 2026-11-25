@@ -4397,6 +4397,9 @@ button.home-nav-item-active:hover {
   display: grid;
   gap: 10px;
 }
+.signup-image-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.signup-image-row img { width: min(210px, 100%); height: auto; border-radius: 6px; }
+.signup-verification .sign-in-text-action { min-height: 28px; }
 .sign-in-form label {
   margin-top: 4px;
   color: var(--text);

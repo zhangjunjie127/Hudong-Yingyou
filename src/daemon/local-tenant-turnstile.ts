@@ -18,7 +18,7 @@ type TurnstileResult = "passed" | "invalid" | "unavailable";
 
 export interface LocalTenantTurnstile {
   readonly siteKey: string;
-  verify(token: unknown, hostname: string): Promise<TurnstileResult>;
+  verify(token: unknown, hostname: string, action?: string): Promise<TurnstileResult>;
 }
 
 export function loadLocalTenantTurnstile(
@@ -36,7 +36,7 @@ export function loadLocalTenantTurnstile(
   const used = new Map<string, number>();
   return {
     siteKey,
-    async verify(token, hostname) {
+    async verify(token, hostname, action = LOCAL_TENANT_EMAIL_CHALLENGE_ACTION) {
       if (
         typeof token !== "string" ||
         !token ||
@@ -84,7 +84,7 @@ export function loadLocalTenantTurnstile(
         }
         if (result?.success !== true) return "unavailable";
         if (
-          result.action !== LOCAL_TENANT_EMAIL_CHALLENGE_ACTION ||
+          result.action !== action ||
           result.hostname !== hostname
         )
           return "invalid";

@@ -57,7 +57,7 @@ function loadTurnstile(): Promise<TurnstileClient> {
   return scriptReady;
 }
 
-export function useLocalTenantTurnstile(siteKey: string | undefined) {
+export function useLocalTenantTurnstile(siteKey: string | undefined, action = LOCAL_TENANT_EMAIL_CHALLENGE_ACTION) {
   const container = useRef<HTMLDivElement>(null);
   const widget = useRef<{ api: TurnstileClient; id: string }>(null);
   const [challenge, setChallenge] = useState<Challenge>({ state: "waiting" });
@@ -67,6 +67,7 @@ export function useLocalTenantTurnstile(siteKey: string | undefined) {
     const element = container.current;
     if (!siteKey || !element) return;
     let active = true;
+    setChallenge({ state: "waiting" });
     function update(value: Challenge): void {
       if (active) setChallenge(value);
     }
@@ -79,7 +80,7 @@ export function useLocalTenantTurnstile(siteKey: string | undefined) {
         if (!active) return;
         const id = api.render(element, {
           sitekey: siteKey,
-          action: LOCAL_TENANT_EMAIL_CHALLENGE_ACTION,
+          action,
           size: "flexible",
           appearance: "interaction-only",
           "response-field": false,
@@ -99,7 +100,7 @@ export function useLocalTenantTurnstile(siteKey: string | undefined) {
       widget.current = null;
       if (instance) instance.api.remove(instance.id);
     };
-  }, [siteKey, retry]);
+  }, [siteKey, retry, action]);
 
   function reset(): void {
     setChallenge({ state: "waiting" });

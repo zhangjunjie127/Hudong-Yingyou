@@ -32,7 +32,7 @@ server {
     proxy_buffering off;
     proxy_read_timeout 3600s;
 
-    location ~ ^/api/local-auth/(sign-in|sign-up)$ {
+    location ~ ^/api/local-auth/(sign-in|sign-up|registration/(start|human|send-code))$ {
         limit_req zone=hudong_public_credentials burst=8 nodelay;
         client_max_body_size 4k;
         proxy_pass http://127.0.0.1:43130;

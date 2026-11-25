@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import brandMark from "../shared/assets/ohmygame-mark-v2.svg";
 import { LOCAL_TENANT_LOGIN_MAX, LOCAL_TENANT_PASSWORD_MAX, LOCAL_TENANT_PASSWORD_MIN, LOCAL_TENANT_USERNAME_MAX, LOCAL_TENANT_USERNAME_MIN } from "../shared/local-tenant.js";
 import { ArrowLeft, LoaderCircle } from "./icons.js";
@@ -12,6 +12,7 @@ interface SignInPageProps {
   configured: boolean;
   localDebug: boolean;
   localAccount?: boolean;
+  registrationForm?: ReactNode;
   busy: boolean;
   error?: string;
   notice?: string;
@@ -29,6 +30,7 @@ export function SignInPage({
   configured,
   localDebug,
   localAccount = false,
+  registrationForm,
   busy,
   error,
   notice,
@@ -115,10 +117,10 @@ export function SignInPage({
 
             {configured ? (
               <>
-                <form className="sign-in-form" onSubmit={submit}>
+                {localAccount && mode === "sign-up" ? registrationForm : <form className="sign-in-form" onSubmit={submit}>
                   {mode !== "recovery" ? (
                     <>
-                      <label htmlFor={identifierId}>{t(localAccount ? "signIn.username" : "signIn.email")}</label>
+                      <label htmlFor={identifierId}>{t(localAccount ? "signIn.usernameOrEmail" : "signIn.email")}</label>
                       <input
                         id={identifierId}
                         name={localAccount ? "username" : "email"}
@@ -180,7 +182,7 @@ export function SignInPage({
                     {busy ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : null}
                     {submitLabel}
                   </button>
-                </form>
+                </form>}
 
                 {mode === "sign-in" && !localAccount ? (
                   <>

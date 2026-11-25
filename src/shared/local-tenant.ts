@@ -21,3 +21,12 @@ export interface LocalTenantEmailStatus {
 export interface LocalTenantEmailCodeSent {
   cooldownSeconds: number;
 }
+
+export const REGISTRATION_HUMAN_ACTION = "signup_email";
+export type RegistrationPrompt =
+  | { kind: "image"; image: string }
+  | { kind: "turnstile"; siteKey: string };
+export interface RegistrationStarted {
+  flow: string;
+  challenge: RegistrationPrompt;
+}

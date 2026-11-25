@@ -76,7 +76,7 @@ export class LocalTenantEmailVerification {
     if (!this.sender) throw new LocalTenantEmailError("mail_unavailable", 503);
     if (account.verifiedEmail)
       throw new LocalTenantEmailError("already_verified", 409);
-    const email = address(input);
+    const email = normalizeTenantEmail(input);
     if (!email) throw new LocalTenantEmailError("invalid_email", 400);
     if (this.accounts.hasVerifiedEmail(email))
       throw new LocalTenantEmailError("email_taken", 409);
@@ -154,7 +154,7 @@ export class LocalTenantEmailVerification {
   }
 }
 
-function address(input: string): string | undefined {
+export function normalizeTenantEmail(input: string): string | undefined {
   const email = input.trim();
   if (email.length > 254) return;
   // Accept one plain mailbox, never a display name, address list or header.

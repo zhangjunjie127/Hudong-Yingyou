@@ -15,6 +15,8 @@ import {
   startLocalTenantWorker,
   type LocalTenantWorker,
 } from "./local-tenant-sandbox.js";
+import { TenantRegistration } from "./local-tenant-registration.js";
+import { registrationHumanProvider } from "./local-tenant-registration-human.js";
 import { loadLocalTenantTurnstile } from "./local-tenant-turnstile.js";
 
 const repository = path.resolve(
@@ -78,6 +80,13 @@ async function serve(root: string): Promise<void> {
   const server = createLocalTenantServer({
     renderer,
     publicOrigin: process.env.HUDONG_TENANT_PUBLIC_ORIGIN,
+    registration: new TenantRegistration(
+      registrationHumanProvider(
+        process.env.HUDONG_REGISTRATION_HUMAN_CHECK,
+        turnstile,
+      ),
+      sender,
+    ),
     accounts,
     emailVerification: new LocalTenantEmailVerification(accounts, sender),
     turnstile,

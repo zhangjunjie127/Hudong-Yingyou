@@ -28,6 +28,7 @@ export class LocalTenantRegistrationError extends Error {
       | "invalid_username"
       | "invalid_password"
       | "username_taken"
+      | "email_taken"
       | "account_limit",
     readonly status: 400 | 409,
     message: string,
@@ -62,12 +63,14 @@ export class LocalTenantAccounts {
   }
 
   find(username: string): LocalTenantAccount | undefined {
-    return this.#byUsername.get(accountKey(username));
+    const key = accountKey(username);
+    return this.#byUsername.get(key) ?? [...this.#byUsername.values()].find(account => account.verifiedEmail?.toLowerCase() === key);
   }
 
   async register(
     rawName: string,
     password: string,
+    verifiedEmail?: string,
   ): Promise<LocalTenantAccount> {
     const username = rawName.trim().normalize("NFC");
     if (
@@ -94,12 +97,14 @@ export class LocalTenantAccounts {
     const key = accountKey(username);
     // Serialize writes so simultaneous registrations cannot take the same name or overwrite each other.
     const write = this.#writes.then(async () => {
-      if (this.#byUsername.has(key))
+      if (this.find(key))
         throw new LocalTenantRegistrationError(
           "username_taken",
           409,
           "This username is already in use.",
         );
+      if (verifiedEmail && this.find(verifiedEmail))
+        throw new LocalTenantRegistrationError("email_taken", 409, "This email belongs to an account.");
       if (this.#byUsername.size >= MAX_ACCOUNTS)
         throw new LocalTenantRegistrationError(
           "account_limit",
@@ -113,6 +118,7 @@ export class LocalTenantAccounts {
         id,
         username,
         name: username,
+        ...(verifiedEmail && { verifiedEmail }),
         salt,
         hash,
       };
@@ -140,7 +146,8 @@ export class LocalTenantAccounts {
   ): Promise<"verified" | "already_verified" | "email_taken"> {
     const write = this.#writes.then(async () => {
       if (account.verifiedEmail) return "already_verified" as const;
-      if (this.hasVerifiedEmail(email)) return "email_taken" as const;
+      const owner = this.find(email);
+      if (owner && owner.id !== account.id) return "email_taken" as const;
       await this.persist(
         [...this.#byUsername.values()].map((entry) =>
           entry.id === account.id ? { ...entry, verifiedEmail: email } : entry,

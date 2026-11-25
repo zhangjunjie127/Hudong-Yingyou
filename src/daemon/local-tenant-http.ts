@@ -29,6 +29,11 @@ import {
 import type { LocalTenantWorker } from "./local-tenant-sandbox.js";
 import type { LocalTenantTurnstile } from "./local-tenant-turnstile.js";
 
+import {
+  RegistrationError,
+  type TenantRegistration,
+} from "./local-tenant-registration.js";
+
 const COOKIE = "hudong_local_tenant";
 const PUBLIC_COOKIE = "__Host-hudong_session";
 const SESSION_SECONDS = 8 * 3600;
@@ -53,6 +58,7 @@ export interface LocalTenantServerOptions {
   renderer: string;
   /** The one HTTPS origin served by the trusted reverse proxy. The socket stays on loopback. */
   publicOrigin?: string;
+  registration?: TenantRegistration;
   accounts: Pick<LocalTenantAccounts, "find" | "register">;
   emailVerification?: LocalTenantEmailVerification;
   turnstile?: LocalTenantTurnstile;
@@ -204,12 +210,54 @@ export function createLocalTenantServer(
       res.setHeader("set-cookie", cookie("", 0, !!publicSite));
       return json(res, 200, { user: null });
     }
-    const registration = url.pathname === LOCAL_TENANT_API + "/sign-up";
+    const signup = url.pathname === LOCAL_TENANT_API + "/sign-up";
+    const enroll = LOCAL_TENANT_API + "/registration/";
+    if ((url.pathname.startsWith(enroll) || signup) && req.method === "POST") {
+      try {
+        const registration = options.registration;
+        if (!registration)
+          throw new RegistrationError("registration_unavailable", 503);
+        const body = (await jsonBody(req)) ?? {};
+        if (url.pathname === enroll + "start")
+          return json(res, 200, await registration.start(body.email));
+        if (url.pathname === enroll + "human") {
+          await registration.passHuman(body.flow, body.answer, url.hostname);
+          return json(res, 200, { passed: true });
+        }
+        if (url.pathname === enroll + "send-code")
+          return json(res, 200, await registration.sendCode(body.flow));
+        if (!signup) return json(res, 404, { code: "not_found" });
+        const account = await registration.finish(
+          body.flow,
+          body.code,
+          async (verifiedEmail) => {
+            const input = credentialFields(body);
+            if (!input) throw new RegistrationError("invalid_credentials", 400);
+            return options.accounts.register(
+              input.username,
+              input.password,
+              verifiedEmail,
+            );
+          },
+        );
+        return startSession(res, account, token, 201);
+      } catch (error) {
+        if (
+          error instanceof RegistrationError ||
+          error instanceof LocalTenantRegistrationError
+        ) {
+          if (error instanceof RegistrationError && error.retryAfterSeconds)
+            res.setHeader("retry-after", String(error.retryAfterSeconds));
+          return json(res, error.status, { code: error.code });
+        }
+        throw error;
+      }
+    }
     if (
-      (registration || url.pathname === LOCAL_TENANT_API + "/sign-in") &&
+      url.pathname === LOCAL_TENANT_API + "/sign-in" &&
       req.method === "POST"
     ) {
-      const input = await credentials(req);
+      const input = credentialFields((await jsonBody(req)) ?? {});
       if (!input)
         return json(res, 400, {
           error: "Enter your username and password.",
@@ -225,22 +273,6 @@ export function createLocalTenantServer(
           error: "Too many attempts.",
           code: "rate_limited",
         });
-      if (registration) {
-        try {
-          const account = await options.accounts.register(
-            input.username,
-            input.password,
-          );
-          return startSession(res, account, token, 201);
-        } catch (error) {
-          if (error instanceof LocalTenantRegistrationError)
-            return json(res, error.status, {
-              error: error.message,
-              code: error.code,
-            });
-          throw error;
-        }
-      }
       const account = options.accounts.find(input.username);
       if (
         !(await verifyLocalTenantPassword(account, input.password)) ||
@@ -380,10 +412,11 @@ function sessionCookie(
   }
 }
 
-async function credentials(
-  req: IncomingMessage,
-): Promise<{ username: string; password: string } | undefined> {
-  const { username, password } = (await jsonBody(req)) ?? {};
+function credentialFields({
+  username,
+  password,
+}: Record<string, unknown>):
+  { username: string; password: string } | undefined {
   if (
     typeof username === "string" &&
     username.length > 0 &&

@@ -12,6 +12,7 @@ import type { AddressInfo, ListenOptions } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { TenantRegistration } from "../src/daemon/local-tenant-registration.js";
 import {
   LocalTenantAccounts,
   verifyLocalTenantPassword,
@@ -43,7 +44,19 @@ test.skipIf(process.platform === "win32")(
 
     try {
       const accounts = await LocalTenantAccounts.open(directory);
+      const mailbox = new Map<string, string>();
+      const registration = new TenantRegistration(
+        async () => ({
+          prompt: { kind: "turnstile", siteKey: "test-widget" },
+          verify: async (answer) =>
+            answer === "fixture-answer" ? "passed" : "invalid",
+        }),
+        async (email, code) => {
+          mailbox.set(email, code);
+        },
+      );
       const gateway = createLocalTenantServer({
+        registration,
         renderer: directory,
         accounts,
         getWorker: async (account) => {
@@ -66,21 +79,30 @@ test.skipIf(process.platform === "win32")(
       });
       await listen(gateway, { host: "127.0.0.1", port: 0 });
       const origin = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
-      const authenticate = (
+      const authenticate = async (
         action: "sign-up" | "sign-in",
         username: string,
         password: string,
         cookie?: string,
-      ) =>
-        fetch(`${origin}${LOCAL_TENANT_API}/${action}`, {
+      ) => {
+        let proof: { flow?: string; code?: string } = {};
+        if (action === "sign-up") {
+          const email = randomUUID() + "@example.test";
+          const { flow } = await registration.start(email);
+          await registration.passHuman(flow, "fixture-answer", "127.0.0.1");
+          await registration.sendCode(flow);
+          proof = { flow, code: mailbox.get(email) };
+        }
+        return fetch(origin + LOCAL_TENANT_API + "/" + action, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             origin,
             ...(cookie && { cookie }),
           },
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username, password, ...proof }),
         });
+      };
       const projects = (id: string, cookie?: string) =>
         fetch(`${origin}${LOCAL_TENANT_WORKSPACE_API}/${id}/projects`, {
           headers: cookie ? { cookie } : undefined,
@@ -103,7 +125,11 @@ test.skipIf(process.platform === "win32")(
       expect(duplicate?.status).toBe(409);
       expect(await duplicate?.json()).toMatchObject({ code: "username_taken" });
       const { user: a } = await first!.json();
-      expect(a).toEqual({ id: expect.any(String), name: "Editor A" });
+      expect(a).toEqual({
+        id: expect.any(String),
+        name: "Editor A",
+        email: expect.stringContaining("@example.test"),
+      });
       const cookie = first!.headers.get("set-cookie")!;
       expect(cookie).toMatch(/; HttpOnly; SameSite=Strict;/);
       const firstSession = cookie.split(";")[0]!;

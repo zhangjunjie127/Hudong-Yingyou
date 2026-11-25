@@ -1,5 +1,6 @@
 import { createClient, type User } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TenantRegistrationForm } from "./tenant-registration-form.js";
 import { SignInPage, type SignInPageMode } from "./sign-in-page.js";
 import type { SignInProvider } from "./sign-in-dialog.js";
 import { useReadyRuntimeGeneration } from "./runtime-connection.js";
@@ -315,24 +316,24 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function submit(username: string, password: string, confirmation?: string): Promise<void> {
-    if (changing.current) return;
-    if (mode === "sign-up" && password !== confirmation) {
-      setError(t("signIn.passwordMismatch"));
-      return;
+  function entered() {
+    if (!window.location.hash || window.location.hash === "#/") {
+      window.history.replaceState({}, "", "#/projects");
     }
+    channel.current?.postMessage("session-changed");
+    window.location.reload();
+  }
+
+  async function submit(username: string, password: string): Promise<void> {
+    if (changing.current || mode !== "sign-in") return;
     changing.current = true;
     ++sessionRevision.current;
     setBusy(true);
     setError(undefined);
     try {
-      const user = await localTenantAuth(mode, { username, password });
+      const user = await localTenantAuth("sign-in", { username, password });
       if (!user) throw new Error(t("signIn.unavailable"));
-      if (!window.location.hash || window.location.hash === "#/") {
-        window.history.replaceState({}, "", "#/projects");
-      }
-      channel.current?.postMessage("session-changed");
-      window.location.reload();
+      entered();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -369,6 +370,7 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
           mode={state.status === "loading" ? "loading" : mode}
           configured
           localAccount
+          registrationForm={<TenantRegistrationForm onRegistered={entered} onBusy={setBusy} />}
           localDebug={false}
           busy={busy}
           error={error}
@@ -397,7 +399,7 @@ function tenantState(user: AuthUser | null): AuthState {
   return user ? { status: "signed-in", user } : { status: "signed-out" };
 }
 
-async function localTenantAuth(action: "session" | "sign-in" | "sign-up" | "sign-out", credentials?: { username: string; password: string }): Promise<AuthUser | null> {
+async function localTenantAuth(action: "session" | "sign-in" | "sign-out", credentials?: { username: string; password: string }): Promise<AuthUser | null> {
   const response = await fetch(LOCAL_TENANT_API + "/" + action, {
     credentials: "same-origin",
     method: action === "session" ? "GET" : "POST",

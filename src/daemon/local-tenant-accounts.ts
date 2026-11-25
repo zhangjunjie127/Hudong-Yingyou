@@ -25,6 +25,7 @@ const CONTROL_CHARACTERS = /\p{C}/u;
 export class LocalTenantRegistrationError extends Error {
   constructor(
     readonly code:
+      | "invalid_batch"
       | "invalid_username"
       | "invalid_password"
       | "username_taken"
@@ -64,7 +65,12 @@ export class LocalTenantAccounts {
 
   find(username: string): LocalTenantAccount | undefined {
     const key = accountKey(username);
-    return this.#byUsername.get(key) ?? [...this.#byUsername.values()].find(account => account.verifiedEmail?.toLowerCase() === key);
+    return (
+      this.#byUsername.get(key) ??
+      [...this.#byUsername.values()].find(
+        (account) => account.verifiedEmail?.toLowerCase() === key,
+      )
+    );
   }
 
   async register(
@@ -72,59 +78,138 @@ export class LocalTenantAccounts {
     password: string,
     verifiedEmail?: string,
   ): Promise<LocalTenantAccount> {
-    const username = rawName.trim().normalize("NFC");
-    if (
-      username.length < LOCAL_TENANT_USERNAME_MIN ||
-      username.length > LOCAL_TENANT_USERNAME_MAX ||
-      CONTROL_CHARACTERS.test(username)
-    ) {
+    const [account] = await this.add(
+      [{ username: rawName, password, verifiedEmail }],
+      false,
+    );
+    return account!;
+  }
+
+  /** Private operator socket only. Retrying the same file must never reset an existing password. */
+  async provisionManual(rows: unknown): Promise<number> {
+    if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ACCOUNTS)
       throw new LocalTenantRegistrationError(
-        "invalid_username",
+        "invalid_batch",
         400,
-        "Enter a valid username.",
+        "Invalid account batch.",
       );
-    }
-    if (
-      password.length < LOCAL_TENANT_PASSWORD_MIN ||
-      password.length > LOCAL_TENANT_PASSWORD_MAX
-    ) {
-      throw new LocalTenantRegistrationError(
-        "invalid_password",
-        400,
-        "Enter a valid password.",
-      );
-    }
-    const key = accountKey(username);
-    // Serialize writes so simultaneous registrations cannot take the same name or overwrite each other.
-    const write = this.#writes.then(async () => {
-      if (this.find(key))
+    const plain = rows.map((row: unknown) => {
+      if (
+        !row ||
+        typeof row !== "object" ||
+        !("username" in row) ||
+        !("password" in row) ||
+        typeof row.username !== "string" ||
+        typeof row.password !== "string"
+      )
         throw new LocalTenantRegistrationError(
-          "username_taken",
-          409,
-          "This username is already in use.",
+          "invalid_batch",
+          400,
+          "Invalid account batch.",
         );
-      if (verifiedEmail && this.find(verifiedEmail))
-        throw new LocalTenantRegistrationError("email_taken", 409, "This email belongs to an account.");
-      if (this.#byUsername.size >= MAX_ACCOUNTS)
+      return { username: row.username, password: row.password };
+    });
+    return (await this.add(plain, true)).length;
+  }
+
+  private add(
+    rows: { username: string; password: string; verifiedEmail?: string }[],
+    allowSame: boolean,
+  ): Promise<LocalTenantAccount[]> {
+    // Serialize the complete batch with all signup and binding writes. No partially issued batch.
+    const write = this.#writes.then(async () => {
+      const seen = new Set<string>();
+      const candidates = rows.map(
+        ({ username: input, password, verifiedEmail }) => {
+          const username = input.trim().normalize("NFC");
+          if (
+            username.length < LOCAL_TENANT_USERNAME_MIN ||
+            username.length > LOCAL_TENANT_USERNAME_MAX ||
+            CONTROL_CHARACTERS.test(username)
+          )
+            throw new LocalTenantRegistrationError(
+              "invalid_username",
+              400,
+              "Enter a valid username.",
+            );
+          if (
+            password.length < LOCAL_TENANT_PASSWORD_MIN ||
+            password.length > LOCAL_TENANT_PASSWORD_MAX
+          )
+            throw new LocalTenantRegistrationError(
+              "invalid_password",
+              400,
+              "Enter a valid password.",
+            );
+          const key = accountKey(username);
+          if (seen.has(key))
+            throw new LocalTenantRegistrationError(
+              "username_taken",
+              409,
+              "Username collision.",
+            );
+          seen.add(key);
+          const existing = this.find(key);
+          if (existing && (!allowSame || accountKey(existing.username) !== key))
+            throw new LocalTenantRegistrationError(
+              "username_taken",
+              409,
+              "This username is already in use.",
+            );
+          if (verifiedEmail && this.find(verifiedEmail))
+            throw new LocalTenantRegistrationError(
+              "email_taken",
+              409,
+              "This email belongs to an account.",
+            );
+          return { username, password, verifiedEmail, existing };
+        },
+      );
+      if (
+        this.#byUsername.size + candidates.filter((c) => !c.existing).length >
+        MAX_ACCOUNTS
+      )
         throw new LocalTenantRegistrationError(
           "account_limit",
           409,
-          "The local account limit has been reached.",
+          "The account limit has been reached.",
         );
-      const id = randomUUID();
-      const salt = randomBytes(16).toString("hex");
-      const hash = (await passwordHash(password, salt)).toString("hex");
-      const account: LocalTenantAccount = {
-        id,
+      const all: LocalTenantAccount[] = [],
+        fresh: LocalTenantAccount[] = [];
+      for (const {
         username,
-        name: username,
-        ...(verifiedEmail && { verifiedEmail }),
-        salt,
-        hash,
-      };
-      await this.persist([...this.#byUsername.values(), account]);
-      this.#byUsername.set(key, account);
-      return account;
+        password,
+        verifiedEmail,
+        existing,
+      } of candidates) {
+        if (existing) {
+          if (!(await verifyLocalTenantPassword(existing, password)))
+            throw new LocalTenantRegistrationError(
+              "username_taken",
+              409,
+              "This username is already in use.",
+            );
+          all.push(existing);
+          continue;
+        }
+        const salt = randomBytes(16).toString("hex");
+        const account: LocalTenantAccount = {
+          id: randomUUID(),
+          username,
+          name: username,
+          ...(verifiedEmail && { verifiedEmail }),
+          salt,
+          hash: (await passwordHash(password, salt)).toString("hex"),
+        };
+        all.push(account);
+        fresh.push(account);
+      }
+      if (fresh.length) {
+        await this.persist([...this.#byUsername.values(), ...fresh]);
+        for (const account of fresh)
+          this.#byUsername.set(accountKey(account.username), account);
+      }
+      return all;
     });
     this.#writes = write.then(
       () => {},

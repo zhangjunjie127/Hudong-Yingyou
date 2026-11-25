@@ -239,7 +239,7 @@ function AccountSettings() {
         <button className="settings-primary-button" type="button" onClick={auth.openSignIn}>{t("common.signIn")}</button>
       )}
       {error ? <p className="settings-error" role="alert">{error}</p> : null}
-      {localTenantMode && auth.state.status === "signed-in" ? <LocalTenantEmailSettings key={auth.state.user.id} /> : null}
+      {localTenantMode && auth.tenantAccountMode === "verified" && auth.state.status === "signed-in" ? <LocalTenantEmailSettings key={auth.state.user.id} /> : null}
     </section>
   );
 }

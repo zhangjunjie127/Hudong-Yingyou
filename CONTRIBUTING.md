@@ -73,8 +73,8 @@ Click **Sign in** to use it.
 
 To develop with separate accounts and workspaces on Linux or WSL, use
 [`bun run dev:tenants`](docs/local-tenant-development.md). It serves its own
-sign-in and registration page at <http://127.0.0.1:43130/>. New accounts require
-a human check followed by the code sent to their email address.
+sign-in page at <http://127.0.0.1:43130/>. The default manual mode uses accounts
+issued by the operator; verified email registration is a separate opt-in mode.
 
 New installations show a two-step welcome and model connection flow. Click
 **Start creating** on the provider screen after connecting a language model,

@@ -7,7 +7,9 @@ bun install --frozen-lockfile
 bun run dev:tenants
 ```
 
-浏览器打开 <http://127.0.0.1:43130/>，点 **立即注册**，填邮箱、完成人机验证，再点 **发送邮箱验证码**。输入邮件内的 6 位码、用户名、密码及确认密码后，才会创建账号。开发服务也需要真实发信配置；可以显式设置 `HUDONG_REGISTRATION_HUMAN_CHECK=image` 使用站内图形验证码，或配置 `turnstile` 及对应密钥。已有账号仍能用原用户名和密码登录，已验证邮箱也可用于登录。
+当前默认由管理员分配账号。将 `HUDONG_TENANT_ADMIN_SOCKET` 指到当前用户拥有的 0700 私有目录内（如先执行 `mkdir -p -m 0700 ~/.local/state/hudong-admin`，再设置为该目录下的 `provision.sock`），启动后用 [管理员开账号工具](public-accounts.md#issue-accounts-without-restarting-the-site) 生成 CSV 并导入。开发机可直接执行 `node ops/public-accounts/issue-accounts.mjs import "$HUDONG_TENANT_ADMIN_SOCKET" < new.csv`。在 <http://127.0.0.1:43130/> 只需用分到的用户名和密码登录，不发邮件。
+
+如需在独立环境测试邮箱注册，显式设置 `HUDONG_TENANT_ACCOUNT_MODE=verified`、发信配置和人机验证方式。届时注册页才显示邮箱验证流程；公网的人工开账号配置不受影响。
 
 **设置 → 账户 → 退出登录**可以切换账号。同时比较两个工作区时，请使用两个浏览器配置文件，或普通窗口与无痕窗口。同一浏览器配置文件的标签页共用登录状态。
 

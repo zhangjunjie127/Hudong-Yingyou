@@ -11,6 +11,7 @@ import path from "node:path";
 import {
   LOCAL_TENANT_API,
   LOCAL_TENANT_EMAIL_PATH,
+  type TenantAccountMode,
   LOCAL_TENANT_LOGIN_MAX,
   LOCAL_TENANT_PASSWORD_MAX,
   LOCAL_TENANT_WORKSPACE_API,
@@ -58,6 +59,7 @@ export interface LocalTenantServerOptions {
   renderer: string;
   /** The one HTTPS origin served by the trusted reverse proxy. The socket stays on loopback. */
   publicOrigin?: string;
+  accountMode?: TenantAccountMode;
   registration?: TenantRegistration;
   accounts: Pick<LocalTenantAccounts, "find" | "register">;
   emailVerification?: LocalTenantEmailVerification;
@@ -72,6 +74,7 @@ export function createLocalTenantServer(
   options: LocalTenantServerOptions,
 ): http.Server {
   const publicSite = tenantPublicSite(options.publicOrigin);
+  const accountMode = options.accountMode ?? "manual";
   const sessions = new Map<string, TenantSession>();
   const renderer = path.resolve(options.renderer);
   let attempts = 0;
@@ -200,6 +203,7 @@ export function createLocalTenantServer(
     ) {
       return json(res, 200, {
         user: session ? localTenantUser(session.account) : null,
+        accountMode,
       });
     }
     if (
@@ -212,6 +216,8 @@ export function createLocalTenantServer(
     }
     const signup = url.pathname === LOCAL_TENANT_API + "/sign-up";
     const enroll = LOCAL_TENANT_API + "/registration/";
+    if (accountMode === "manual" && (url.pathname.startsWith(enroll) || signup))
+      return json(res, 403, { code: "manual_accounts" });
     if ((url.pathname.startsWith(enroll) || signup) && req.method === "POST") {
       try {
         const registration = options.registration;
@@ -298,6 +304,12 @@ export function createLocalTenantServer(
       });
     }
     const workspacePath = url.pathname.slice(prefix.length);
+    if (
+      accountMode === "manual" &&
+      (workspacePath === LOCAL_TENANT_EMAIL_PATH ||
+        workspacePath.startsWith(LOCAL_TENANT_EMAIL_PATH + "/"))
+    )
+      return json(res, 403, { code: "manual_accounts" });
     const mail = options.emailVerification;
     if (workspacePath === LOCAL_TENANT_EMAIL_PATH && req.method === "GET") {
       const status = mail?.status(session.account) ?? { available: false };

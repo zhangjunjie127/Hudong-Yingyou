@@ -56,6 +56,7 @@ test.skipIf(process.platform === "win32")(
         },
       );
       const gateway = createLocalTenantServer({
+      accountMode: "verified",
         registration,
         renderer: directory,
         accounts,

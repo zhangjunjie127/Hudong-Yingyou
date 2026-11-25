@@ -27,6 +27,7 @@ async function emailGateway(turnstile?: LocalTenantTurnstile) {
   const sender = vi.fn(async (_recipient: string, _code: string) => {});
   const emailVerification = new LocalTenantEmailVerification(accounts, sender);
   const gateway = createLocalTenantServer({
+      accountMode: "verified",
     renderer: directory,
     accounts,
     emailVerification,

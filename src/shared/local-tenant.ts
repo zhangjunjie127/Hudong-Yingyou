@@ -30,3 +30,5 @@ export interface RegistrationStarted {
   flow: string;
   challenge: RegistrationPrompt;
 }
+
+export type TenantAccountMode = "manual" | "verified";

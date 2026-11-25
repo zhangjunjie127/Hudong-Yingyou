@@ -5,7 +5,7 @@ import { SignInPage, type SignInPageMode } from "./sign-in-page.js";
 import type { SignInProvider } from "./sign-in-dialog.js";
 import { useReadyRuntimeGeneration } from "./runtime-connection.js";
 import { isLocalDebugEnabled, isLocalDebugHost, LOCAL_DEBUG_ACCESS_TOKEN, LOCAL_DEBUG_USER } from "../shared/local-debug.js";
-import { LOCAL_TENANT_API } from "../shared/local-tenant.js";
+import { LOCAL_TENANT_API, type TenantAccountMode } from "../shared/local-tenant.js";
 import { bindLocalTenantAccount, localTenantAccountId, localTenantMode } from "./local-tenant-session.js";
 import { t } from "./i18n.js";
 
@@ -22,6 +22,7 @@ export interface AuthUser {
 }
 
 interface AuthContextValue {
+  tenantAccountMode?: TenantAccountMode;
   state: AuthState;
   openSignIn: () => void;
   requestAccessToken: () => Promise<string | undefined>;
@@ -271,6 +272,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
+  const [accountMode, setAccountMode] = useState<TenantAccountMode>("manual");
   const [state, setState] = useState<AuthState>({ status: "loading" });
   const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [busy, setBusy] = useState(false);
@@ -284,8 +286,10 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
       if (changing.current) return;
       const revision = ++sessionRevision.current;
       try {
-        const user = await localTenantAuth("session");
+        const {user, accountMode: serverMode} = await localTenantAuth("session");
         if (revision !== sessionRevision.current) return;
+        setAccountMode(serverMode === "verified" ? "verified" : "manual");
+        if (serverMode !== "verified") setMode("sign-in");
         const boundAccount = localTenantAccountId();
         if (boundAccount && boundAccount !== user?.id) {
           setState({ status: "loading" });
@@ -331,7 +335,7 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
     setBusy(true);
     setError(undefined);
     try {
-      const user = await localTenantAuth("sign-in", { username, password });
+      const {user} = await localTenantAuth("sign-in", { username, password });
       if (!user) throw new Error(t("signIn.unavailable"));
       entered();
     } catch (cause) {
@@ -359,6 +363,7 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       state,
+      tenantAccountMode: accountMode,
       openSignIn: () => setError(undefined),
       requestAccessToken: async () => undefined,
       signOut: leave,
@@ -367,16 +372,17 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
         <div className="auth-app-content" key={state.user.id}>{children}</div>
       ) : (
         <SignInPage
-          mode={state.status === "loading" ? "loading" : mode}
+          mode={state.status === "loading" ? "loading" : accountMode === "manual" ? "sign-in" : mode}
           configured
           localAccount
+          manualAccounts={accountMode === "manual"}
           registrationForm={<TenantRegistrationForm onRegistered={entered} onBusy={setBusy} />}
           localDebug={false}
           busy={busy}
           error={error}
           onSubmit={submit}
           onModeChange={(target) => {
-            if (target !== "sign-in" && target !== "sign-up") return;
+            if (target !== "sign-in" && (target !== "sign-up" || accountMode !== "verified")) return;
             setError(undefined);
             setMode(target);
           }}
@@ -399,7 +405,7 @@ function tenantState(user: AuthUser | null): AuthState {
   return user ? { status: "signed-in", user } : { status: "signed-out" };
 }
 
-async function localTenantAuth(action: "session" | "sign-in" | "sign-out", credentials?: { username: string; password: string }): Promise<AuthUser | null> {
+async function localTenantAuth(action: "session" | "sign-in" | "sign-out", credentials?: { username: string; password: string }): Promise<{ user: AuthUser | null; accountMode?: TenantAccountMode }> {
   const response = await fetch(LOCAL_TENANT_API + "/" + action, {
     credentials: "same-origin",
     method: action === "session" ? "GET" : "POST",
@@ -415,7 +421,7 @@ async function localTenantAuth(action: "session" | "sign-in" | "sign-out", crede
     if (body?.code === "account_limit") throw new Error(t("signIn.localAccountLimit"));
     throw new Error(t("signIn.unavailable"));
   }
-  return (await response.json() as { user: AuthUser | null }).user;
+  return response.json();
 }
 
 export function useAuth(): AuthContextValue {

@@ -23,6 +23,7 @@ test("the HTTPS gateway registers and restores a host-only session behind a loop
     mail,
   );
   const server = createLocalTenantServer({
+      accountMode: "verified",
     registration: register,
     renderer: dir,
     publicOrigin,
@@ -96,7 +97,7 @@ test("the HTTPS gateway registers and restores a host-only session behind a loop
     expect(end.status).toBe(200);
     expect(end.headers.get("set-cookie")).toContain("Max-Age=0");
     const ended = await fetch(api + "/session", { headers: { host, cookie } });
-    expect(await ended.json()).toEqual({ user: null });
+    expect(await ended.json()).toEqual({ user: null, accountMode: "verified" });
     const returning = await post("sign-in", {
       username: email.toLowerCase(),
       password: credentials.password,

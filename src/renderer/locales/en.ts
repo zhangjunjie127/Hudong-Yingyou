@@ -660,6 +660,7 @@ const en = {
     type: "Type",
   },
   signIn: {
+    manualLoginDescription: "Use the username and password provided by your administrator.",
     usernameOrEmail: "Username or verified email",
     signupStartHuman: "Start human verification",
     signupCheckHuman: "Verify and continue",

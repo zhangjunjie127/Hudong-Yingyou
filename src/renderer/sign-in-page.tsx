@@ -12,6 +12,7 @@ interface SignInPageProps {
   configured: boolean;
   localDebug: boolean;
   localAccount?: boolean;
+  manualAccounts?: boolean;
   registrationForm?: ReactNode;
   busy: boolean;
   error?: string;
@@ -30,6 +31,7 @@ export function SignInPage({
   configured,
   localDebug,
   localAccount = false,
+  manualAccounts = false,
   registrationForm,
   busy,
   error,
@@ -72,7 +74,7 @@ export function SignInPage({
       ? t("signIn.resetDescription")
       : mode === "recovery"
         ? t("signIn.newPasswordDescription")
-        : t(localAccount ? "signIn.localLoginDescription" : "signIn.loginDescription");
+        : t(manualAccounts ? "signIn.manualLoginDescription" : localAccount ? "signIn.localLoginDescription" : "signIn.loginDescription");
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -120,7 +122,7 @@ export function SignInPage({
                 {localAccount && mode === "sign-up" ? registrationForm : <form className="sign-in-form" onSubmit={submit}>
                   {mode !== "recovery" ? (
                     <>
-                      <label htmlFor={identifierId}>{t(localAccount ? "signIn.usernameOrEmail" : "signIn.email")}</label>
+                      <label htmlFor={identifierId}>{t(manualAccounts ? "signIn.username" : localAccount ? "signIn.usernameOrEmail" : "signIn.email")}</label>
                       <input
                         id={identifierId}
                         name={localAccount ? "username" : "email"}
@@ -198,7 +200,7 @@ export function SignInPage({
                   </>
                 ) : null}
 
-                {mode === "sign-in" || mode === "sign-up" ? (
+                {!manualAccounts && (mode === "sign-in" || mode === "sign-up") ? (
                   <p className="sign-in-switch">
                     {mode === "sign-in" ? t("signIn.noAccount") : t("signIn.haveAccount")}
                     <button type="button" disabled={localAccount && busy} onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")}>

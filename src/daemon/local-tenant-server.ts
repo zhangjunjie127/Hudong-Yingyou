@@ -6,6 +6,7 @@ import {
   LocalTenantAccounts,
   type LocalTenantAccount,
 } from "./local-tenant-accounts.js";
+import { startTenantAdmin } from "./local-tenant-admin.js";
 import { createLocalTenantServer } from "./local-tenant-http.js";
 import { loadEnvironmentFiles } from "./environment.js";
 import { LocalTenantEmailVerification } from "./local-tenant-email-verification.js";
@@ -39,17 +40,21 @@ async function serve(root: string): Promise<void> {
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535)
     throw new Error("Invalid HUDONG_TENANT_PORT.");
   const accounts = await LocalTenantAccounts.open(root);
-  const sender = await loadLocalTenantEmailSender(process.env).catch(
-    (error: Error) => {
-      console.warn(error.message);
-      return undefined;
-    },
-  );
-  const turnstile = loadLocalTenantTurnstile(process.env);
-  if (sender && !turnstile)
-    console.warn(
-      "Email sending is disabled until Turnstile keys are configured.",
-    );
+  const accountMode = process.env.HUDONG_TENANT_ACCOUNT_MODE ?? "manual";
+  if (accountMode !== "manual" && accountMode !== "verified")
+    throw new Error("Invalid HUDONG_TENANT_ACCOUNT_MODE.");
+  // Manual mode must not load SMTP credentials, render a captcha or send mail.
+  const sender =
+    accountMode === "verified"
+      ? await loadLocalTenantEmailSender(process.env).catch((error: Error) => {
+          console.warn(error.message);
+          return undefined;
+        })
+      : undefined;
+  const turnstile =
+    accountMode === "verified"
+      ? loadLocalTenantTurnstile(process.env)
+      : undefined;
   const model = await loadLocalModelUpstream(process.env).catch(() => {
     console.warn(
       "The shared local model could not be loaded. Check the local model configuration.",
@@ -80,15 +85,22 @@ async function serve(root: string): Promise<void> {
   const server = createLocalTenantServer({
     renderer,
     publicOrigin: process.env.HUDONG_TENANT_PUBLIC_ORIGIN,
-    registration: new TenantRegistration(
-      registrationHumanProvider(
-        process.env.HUDONG_REGISTRATION_HUMAN_CHECK,
-        turnstile,
-      ),
-      sender,
-    ),
+    accountMode,
+    registration:
+      accountMode === "verified"
+        ? new TenantRegistration(
+            registrationHumanProvider(
+              process.env.HUDONG_REGISTRATION_HUMAN_CHECK,
+              turnstile,
+            ),
+            sender,
+          )
+        : undefined,
     accounts,
-    emailVerification: new LocalTenantEmailVerification(accounts, sender),
+    emailVerification:
+      accountMode === "verified"
+        ? new LocalTenantEmailVerification(accounts, sender)
+        : undefined,
     turnstile,
     getWorker,
     reportError: (error) =>
@@ -97,6 +109,11 @@ async function serve(root: string): Promise<void> {
         error instanceof Error ? error.message : error,
       ),
   });
+  const adminPath = process.env.HUDONG_TENANT_ADMIN_SOCKET;
+  const admin =
+    accountMode === "manual" && adminPath
+      ? await startTenantAdmin(adminPath, accounts)
+      : undefined;
   server.once("error", (error) => {
     console.error(error.message);
     process.exitCode = 1;
@@ -108,6 +125,7 @@ async function serve(root: string): Promise<void> {
   function stop(): void {
     if (stopping) return;
     stopping = true;
+    if (admin) void admin.close();
     server.close();
     server.closeAllConnections();
     for (const work of workers.values())

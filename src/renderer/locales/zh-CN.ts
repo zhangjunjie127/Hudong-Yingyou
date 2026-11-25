@@ -649,6 +649,7 @@ const zhCN: typeof en = {
     type: "类型",
   },
   signIn: {
+    manualLoginDescription: "请使用管理员分配的用户名和密码登录。",
     usernameOrEmail: "用户名或已验证邮箱",
     signupStartHuman: "开始人机验证",
     signupCheckHuman: "验证并继续",

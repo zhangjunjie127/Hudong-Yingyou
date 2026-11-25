@@ -1,0 +1,141 @@
+.project-settings-dialog.douyin-preview-dialog,
+.douyin-preview-standalone {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(780px, 100%);
+  height: min(850px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+}
+.douyin-preview-standalone {
+  width: min(100%, 1120px);
+  height: 100dvh;
+  max-height: none;
+  margin: auto;
+  padding: clamp(12px, 3vw, 32px);
+  color: var(--text);
+  background: var(--surface);
+}
+.douyin-preview-standalone h1 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.douyin-preview-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+}
+.douyin-preview-toolbar,
+.douyin-preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.douyin-preview-toolbar {
+  justify-content: space-between;
+}
+.douyin-preview-toolbar button,
+.douyin-preview-message button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--control-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.douyin-preview-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.douyin-preview-stage {
+  container-type: size;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #14212a;
+}
+.douyin-preview-device {
+  width: min(calc(100cqw - 20px), calc((100cqh - 20px) * 9 / 17));
+  aspect-ratio: 9 / 17;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #090a0c;
+  border: 3px solid #596168;
+  border-radius: 18px;
+}
+.douyin-preview-device[data-landscape="true"] {
+  width: min(calc(100cqw - 20px), calc((100cqh - 20px) * 17 / 9));
+  aspect-ratio: 17 / 9;
+}
+.douyin-preview-navigation {
+  flex: none;
+  padding: 5px 14px;
+  border-bottom: 1px solid #dedede;
+  color: #1c2428;
+  background: #fafafa;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.douyin-preview-screen {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.douyin-preview-screen .playable-player-page {
+  width: 100%;
+  height: 100%;
+}
+.douyin-preview-message {
+  max-width: 35em;
+  padding: 24px;
+  text-align: center;
+  color: #edf2f4;
+}
+.douyin-preview-message h2 {
+  margin: 12px 0 6px;
+  font-size: 18px;
+}
+.douyin-preview-message p {
+  margin: 10px 0 16px;
+}
+.douyin-preview-caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.douyin-preview-dialog .douyin-preview-body {
+  padding: 0 16px 14px;
+}
+@media (max-width: 550px) {
+  .project-settings-dialog.douyin-preview-dialog {
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .douyin-preview-toolbar {
+    gap: 5px;
+  }
+  .douyin-preview-tools {
+    gap: 5px;
+  }
+  .douyin-preview-toolbar button {
+    padding: 5px 7px;
+  }
+}

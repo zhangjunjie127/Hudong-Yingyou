@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import type { ProjectState } from "../shared/contracts.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import {
@@ -17,7 +17,8 @@ import {
 } from "../shared/story-download-formats.js";
 import { ApiError } from "./api.js";
 import { CanvasFormatOptions } from "./canvas-format-options.js";
-import { Download, FolderOpen, LoaderCircle } from "./icons.js";
+import { Download, Eye, FolderOpen, LoaderCircle } from "./icons.js";
+import type { PreviewInput } from "./douyin-web-preview.js";
 import { chooseExportFolder, rememberedExportFolder, supportsExportFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
 import { t, translateText } from "./i18n.js";
@@ -30,6 +31,8 @@ const exportCopy = {
   "douyin-mini-app": ["storySettings.exportDouyin", "storySettings.exportDouyinHint"],
 } as const satisfies Record<StoryExportFormat, readonly [string, string]>;
 
+const DouyinWebPreview = lazy(() => import("./douyin-web-preview.js"));
+
 export function PlayableProjectSettingsDialog({
   project,
   graph,
@@ -37,6 +40,7 @@ export function PlayableProjectSettingsDialog({
   canExport,
   onSave,
   onExport,
+  beforeWebPreview,
   onClose,
 }: {
   project: ProjectState;
@@ -45,6 +49,7 @@ export function PlayableProjectSettingsDialog({
   canExport: boolean;
   onSave: (viewport: Viewport) => Promise<void>;
   onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory) => Promise<void>;
+  beforeWebPreview: () => Promise<void>;
   onClose: () => void;
 }) {
   const [selection, setSelection] = useState<CanvasFormatPresetId | undefined>(
@@ -73,6 +78,11 @@ export function PlayableProjectSettingsDialog({
   const [appId, setAppId] = useState("");
   const [canPreviewUnconnected, setCanPreviewUnconnected] = useState(false);
   const [exportFormat, setExportFormat] = useState<StoryExportFormat>(STORY_EXPORT_FORMATS[0]);
+  const [webPreview, setWebPreview] = useState<PreviewInput>();
+  const zipPicker = useRef<HTMLInputElement>(null);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const zipButton = useRef<HTMLButtonElement>(null);
+  const [returnTo, setReturnTo] = useState<"file" | "project">();
   const viewport = selection ? canvasFormatPreset(selection).viewport : graph.viewport;
   const changed = viewport.width !== graph.viewport.width || viewport.height !== graph.viewport.height;
   const busy = saving || exporting;
@@ -150,8 +160,17 @@ export function PlayableProjectSettingsDialog({
     }
   }
 
+  function closeWebPreview() {
+    setReturnTo(webPreview?.kind);
+    setWebPreview(undefined);
+  }
+  if (webPreview) return (
+    <Suspense fallback={<ProjectSettingsDialogFrame title={t("storyPreview.title")} onClose={closeWebPreview}><p role="status">{t("storyPreview.loading")}</p></ProjectSettingsDialogFrame>}>
+      <DouyinWebPreview initial={webPreview} onClose={closeWebPreview} />
+    </Suspense>
+  );
   return (
-    <ProjectSettingsDialogFrame className="is-playable-project-settings" busy={busy} onClose={onClose}>
+    <ProjectSettingsDialogFrame className="is-playable-project-settings" busy={busy} onClose={onClose} initialFocusRef={returnTo === "file" ? zipButton : returnTo === "project" ? previewButton : undefined}>
       <form className="playable-project-settings-form" onSubmit={(event) => void submit(event)}>
         <div className="playable-settings-fixed">
           <section className="project-settings-project" aria-label={translateText("Project")}>
@@ -199,6 +218,18 @@ export function PlayableProjectSettingsDialog({
             </div>
             {exportFormat === "douyin-mini-app" ? (
               <div className="project-settings-export-target">
+                <div className="douyin-preview-launch project-settings-preview-actions">
+                  <button className="project-settings-browser-preview" type="button" disabled={exportDisabled} ref={previewButton}
+                    onClick={() => setWebPreview({ kind: "project", id: project.id, save: beforeWebPreview })}>
+                    <Eye size={15} aria-hidden="true" />{t("storyPreview.current")}
+                  </button>
+                  <button className="project-settings-browser-preview" type="button" ref={zipButton} onClick={() => zipPicker.current?.click()}>
+                    <FolderOpen size={15} aria-hidden="true" />{t("storyPreview.chooseZip")}
+                  </button>
+                  <input type="file" accept=".zip,application/zip" hidden ref={zipPicker} aria-label={t("storyPreview.chooseZip")}
+                    onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) setWebPreview({ kind: "file", file }); }} />
+                </div>
+                <p className="project-settings-hint">{t("storyPreview.setupHint")}</p>
                 <label>
                   {t("storySettings.miniAppUrl")}
                   <input type="text" inputMode="url" value={playerUrl} placeholder="https://example.com/story/" onChange={(event) => setPlayerUrl(event.currentTarget.value)} />

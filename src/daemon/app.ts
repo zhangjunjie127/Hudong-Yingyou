@@ -48,6 +48,7 @@ import { isAgentRuntimeId, nativeEffort, type AgentRuntimeId, type AnswerApprova
 import { ConversationManager, type StoredConversation } from "./conversations.js";
 import { ConversationImageStore } from "./conversation-images.js";
 import { OwnedPlaytestDriver } from "./owned-playtest.js";
+import { registerDouyinPreviews } from "./douyin-preview-routes.js";
 import { adaptPlayableNovel, draftPlayableStorySection, generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generatePlayableStoryNovel, generateProjectName, translatePlayableScreenplay } from "./text-generation.js";
 import { ProjectNaming, type ProjectNameGenerator } from "./project-naming.js";
 import { resolveCanvasTextReferences } from "./canvas-text-references.js";
@@ -2195,6 +2196,7 @@ export function createApp(options: AppOptions = {}) {
     if (agents.isProjectBusy(project.id)) return reply.code(409).send({ error: "Wait for the agent to finish before deleting this project" });
     return projectWrites.exclusive(project.id, async () => {
     await previews.forget(project);
+    await discardDouyinPreviews(project.id);
     agents.forgetProject(project.id);
     conversations.forget(project);
     for (const [key, driver] of agentPlaytests) {
@@ -3988,6 +3990,13 @@ export function createApp(options: AppOptions = {}) {
       return reply.code(202).send({ accepted: true });
     },
   );
+
+  const discardDouyinPreviews = registerDouyinPreviews(app, {
+    project: (id) => projects.get(id),
+    busy: (id) => agents.isProjectBusy(id),
+    prepare: (project, unfinished) => artifacts.prepareDouyinPlayer(project, unfinished),
+    release: (request) => projectWrites.release(request),
+  });
 
   function sendStoryArchive(reply: FastifyReply, archive: StoryDownloadArchive, projectName: string) {
     try {

@@ -113,7 +113,7 @@ export class ArtifactBuilder {
         await writeTomatoInteractiveDramaHandoff(directory, project, this.library);
       } else if (format === "douyin-mini-app") {
         await writeDouyinMiniApp(directory, project.name, miniApp);
-        const player = await prepareInteractiveStory(project, this.library, this.playerDirectory, "scene", miniApp.previewUnconnected);
+        const player = await this.prepareDouyinPlayer(project, miniApp.previewUnconnected);
         try {
           await rename(player, path.join(directory, "web"));
         } catch (cause) {
@@ -140,6 +140,11 @@ export class ArtifactBuilder {
       if (cause instanceof ArtifactBuildError) throw cause;
       throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause));
     }
+  }
+
+  /** The exact web/ directory shipped in a Douyin export. Its caller owns the snapshot. */
+  prepareDouyinPlayer(project: ProjectState, previewUnconnected?: true): Promise<string> {
+    return prepareInteractiveStory(project, this.library, this.playerDirectory, "scene", previewUnconnected);
   }
 
   async buildInteractiveStoryPlatformWeb(

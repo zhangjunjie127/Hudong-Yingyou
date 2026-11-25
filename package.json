@@ -67,6 +67,7 @@
     "@types/yazl": "3.3.0",
     "@vitejs/plugin-react": "5.2.0",
     "@xyflow/react": "12.11.3",
+    "@zip.js/zip.js": "2.25.0",
     "concurrently": "10.0.4",
     "happy-dom": "20.14.6",
     "i18next": "26.4.2",

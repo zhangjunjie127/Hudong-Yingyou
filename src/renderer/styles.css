@@ -4076,7 +4076,8 @@ button.home-nav-item-active:hover {
   cursor: pointer;
   font-family: inherit;
 }
-.project-settings-browser {
+.project-settings-browser,
+.project-settings-browser-preview {
   display: inline-flex;
   width: fit-content;
   height: 30px;
@@ -4186,7 +4187,8 @@ button.home-nav-item-active:hover {
   font-weight: 400;
   line-height: 1.45;
 }
-.project-settings-browser:hover:not(:disabled) {
+.project-settings-browser:hover:not(:disabled),
+.project-settings-browser-preview:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text);
 }

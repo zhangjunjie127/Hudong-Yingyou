@@ -1,5 +1,4 @@
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCompiledNodeGraph } from "../shared/playable-compiled.js";
 import { isNodeGraph } from "../shared/playable-graph-validation.js";
 import { PlayableStateHistory, playableDebugRecord } from "../shared/playable-debug.js";
@@ -10,7 +9,7 @@ import { NodePlayer } from "./playable-player.js";
 import { t } from "./i18n.js";
 import "./playable-player.css";
 
-function PublishedPlayer() {
+export function PublishedPlayer() {
   const [manifest, setManifest] = useState<PublishedNodeManifest>();
   const [error, setError] = useState<string>();
 
@@ -32,7 +31,15 @@ function PublishedPlayer() {
   return <PublishedNodePlayer manifest={manifest} />;
 }
 
-function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) {
+export type ReadPublishedFile = (path: string, maxBytes: number) => Promise<ArrayBuffer>;
+export interface EmbeddedPublishedPlayer {
+  readFile: ReadPublishedFile;
+  storage: Storage;
+  frameUrl: string;
+  onTitle: (title: string) => void;
+}
+
+export function PublishedNodePlayer({ manifest, embedded }: { manifest: PublishedNodeManifest; embedded?: EmbeddedPublishedPlayer }) {
   const [state, setState] = useState<
     | { loading: true }
     | { loading: false; definition: NodePlayerDefinition; assets: Record<string, Blob> }
@@ -43,12 +50,12 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
     const entries = await mapConcurrent(ids, 4, async (id) => {
       const asset = manifest.assets[id];
       if (!asset) throw new Error(t("publishedPlayer.definitionMismatch"));
-      const bytes = await fetchVerified(asset.path, asset.integrity, t("publishedPlayer.asset", { id }));
+      const bytes = await fetchVerified(asset.path, asset.integrity, t("publishedPlayer.asset", { id }), asset.size, embedded?.readFile);
       if (bytes.byteLength !== asset.size) throw new Error(t("publishedPlayer.invalidAssetSize", { id }));
       return [id, new Blob([bytes], { type: asset.contentType })] as const;
     });
     return Object.fromEntries(entries);
-  }, [manifest]);
+  }, [manifest, embedded]);
 
   useEffect(() => {
     let disposed = false;
@@ -57,6 +64,7 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
         manifest.definition.path,
         manifest.definition.integrity,
         t("publishedPlayer.definition"),
+        64 * 1024 * 1024, embedded?.readFile,
       )
         .then((bytes) => JSON.parse(new TextDecoder().decode(bytes)) as unknown),
       manifest.mediaLoading === "scene" ? {} : loadAssets(Object.keys(manifest.assets)),
@@ -65,17 +73,18 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
       if (!isPublishedNodeDefinition(definition, manifest)) {
         throw new Error(t("publishedPlayer.definitionMismatch"));
       }
-      document.title = definition.graph.title;
+      if (embedded) embedded.onTitle(definition.graph.title);
+      else document.title = definition.graph.title;
       setState({ loading: false, definition, assets });
     }).catch((cause) => {
       if (!disposed) setState({ loading: false, error: errorMessage(cause) });
     });
     return () => { disposed = true; };
-  }, [manifest, loadAssets]);
+  }, [manifest, loadAssets, embedded]);
 
   const saveKey = `ohmygame:playable:${manifest.scope}`;
   const [session, setSession] = useState(0);
-  const onSnapshot = usePlaytestBridge(manifest, state.loading || "error" in state ? undefined : state.definition, () => {
+  const onSnapshot = usePlaytestBridge(embedded ? undefined : manifest, state.loading || "error" in state ? undefined : state.definition, () => {
     window.localStorage.removeItem(saveKey);
     setSession((value) => value + 1);
   });
@@ -88,6 +97,8 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
     assets={state.assets}
     onLoadAssets={manifest.mediaLoading === "scene" ? loadAssets : undefined}
     saveKey={saveKey}
+    storage={embedded?.storage}
+    frameUrl={embedded?.frameUrl}
     showPauseMenu
     showPlaybackControls
     onSnapshot={onSnapshot}
@@ -101,11 +112,11 @@ function PublishedNodePlayer({ manifest }: { manifest: PublishedNodeManifest }) 
  * game without the save. An exported game never exposes it.
  */
 function usePlaytestBridge(
-  manifest: PublishedNodeManifest,
+  manifest: PublishedNodeManifest | undefined,
   definition: NodePlayerDefinition | undefined,
   reset: () => void,
 ): ((snapshot: NodeRuntimeSnapshot) => void) | undefined {
-  const enabled = useMemo(() => manifest.scope.startsWith(PLAYTEST_SCOPE_PREFIX)
+  const enabled = useMemo(() => manifest?.scope.startsWith(PLAYTEST_SCOPE_PREFIX)
     && new URLSearchParams(window.location.search).get("ohmygamePlaytest") === "1", [manifest]);
   const latest = useRef<NodeRuntimeSnapshot | undefined>(undefined);
   const history = useRef(new PlayableStateHistory());
@@ -152,7 +163,7 @@ function isPublishedNodeDefinition(
   ));
 }
 
-async function fetchVerified(url: string, integrity: string, label: string): Promise<ArrayBuffer> {
+async function fetchPublishedFile(url: string, label: string): Promise<ArrayBuffer> {
   const response = await fetch(url);
   if (!response.ok)
     throw new Error(
@@ -161,7 +172,12 @@ async function fetchVerified(url: string, integrity: string, label: string): Pro
         status: response.status,
       }),
     );
-  const bytes = await response.arrayBuffer();
+  return response.arrayBuffer();
+}
+
+async function fetchVerified(url: string, integrity: string, label: string, maxBytes: number, read?: ReadPublishedFile): Promise<ArrayBuffer> {
+  if (!globalThis.crypto?.subtle) throw new Error(t("publishedPlayer.secureOrigin"));
+  const bytes = await (read ? read(url, maxBytes) : fetchPublishedFile(url, label));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const actual = `sha256-${bytesToBase64(new Uint8Array(digest))}`;
   if (actual !== integrity)
@@ -195,19 +211,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function PublishedState({ error }: { error?: string }) {
+export function PublishedState({ error }: { error?: string }) {
   return <main className="playable-player-page">
     <div className="playable-player-page-state" role={error ? "alert" : undefined}>{error ?? t("publishedPlayer.loading")}</div>
   </main>;
-}
-
-async function requireJson(response: Response): Promise<unknown> {
-  if (!response.ok) throw new Error(t("publishedPlayer.loadFailed"));
-  return response.json();
 }
 
 function errorMessage(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><PublishedPlayer /></StrictMode>);
+async function requireJson(response: Response): Promise<unknown> {
+  if (!response.ok) throw new Error(t("publishedPlayer.loadFailed"));
+  return response.json();
+}

@@ -47,6 +47,7 @@ Projects URL preserves its type filter, search (`q`), and name sorting
 [Git changes in Code](workspace-git.md) covers the read-only project changes
 view, its comparison baseline and refresh behavior.
 
+[Douyin web preview](douyin-web-preview.md) describes previewing the current export and opening an existing package locally in the browser.
 [Platform export research](platform-export-research.md) compares domestic and
 international game, interactive-video, and short-drama delivery formats, SDKs,
 developer tools, and the limits of the current exporters.

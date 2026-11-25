@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import brandMark from "../shared/assets/ohmygame-mark-v2.svg";
+import { LOCAL_TENANT_LOGIN_MAX, LOCAL_TENANT_PASSWORD_MAX, LOCAL_TENANT_PASSWORD_MIN, LOCAL_TENANT_USERNAME_MAX, LOCAL_TENANT_USERNAME_MIN } from "../shared/local-tenant.js";
 import { ArrowLeft, LoaderCircle } from "./icons.js";
 import { ProviderButton, type SignInProvider } from "./sign-in-dialog.js";
 import { t } from "./i18n.js";
@@ -10,12 +11,13 @@ interface SignInPageProps {
   mode: SignInPageMode;
   configured: boolean;
   localDebug: boolean;
+  localAccount?: boolean;
   busy: boolean;
   error?: string;
   notice?: string;
   pendingProvider?: SignInProvider;
   onModeChange: (mode: SignInPageMode) => void;
-  onSubmit: (email: string, password: string, confirmation?: string) => Promise<void>;
+  onSubmit: (identifier: string, password: string, confirmation?: string) => Promise<void>;
   onLocalSignIn: () => void;
   onSignIn: (provider: SignInProvider) => void;
   onCancelProvider: () => void;
@@ -26,6 +28,7 @@ export function SignInPage({
   mode,
   configured,
   localDebug,
+  localAccount = false,
   busy,
   error,
   notice,
@@ -37,15 +40,16 @@ export function SignInPage({
   onCancelProvider,
   onCancelRecovery,
 }: SignInPageProps) {
-  const emailId = useId();
+  const identifierId = useId();
   const passwordId = useId();
   const confirmationId = useId();
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const isLoading = mode === "loading";
   const needsPassword = mode === "sign-in" || mode === "sign-up" || mode === "recovery";
   const needsConfirmation = mode === "sign-up" || mode === "recovery";
+  const passwordMinimum = localAccount ? LOCAL_TENANT_PASSWORD_MIN : 8;
   const title = mode === "sign-up"
     ? t("signIn.createAccount")
     : mode === "reset"
@@ -61,16 +65,16 @@ export function SignInPage({
         ? t("signIn.savePassword")
         : t("signIn.continue");
   const pageDescription = mode === "sign-up"
-    ? t("signIn.createDescription")
+    ? t(localAccount ? "signIn.localCreateDescription" : "signIn.createDescription")
     : mode === "reset"
       ? t("signIn.resetDescription")
       : mode === "recovery"
         ? t("signIn.newPasswordDescription")
-        : t("signIn.loginDescription");
+        : t(localAccount ? "signIn.localLoginDescription" : "signIn.loginDescription");
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    void onSubmit(email.trim(), password, confirmation);
+    void onSubmit(identifier.trim(), password, confirmation);
   }
 
   function changeMode(nextMode: SignInPageMode): void {
@@ -114,15 +118,19 @@ export function SignInPage({
                 <form className="sign-in-form" onSubmit={submit}>
                   {mode !== "recovery" ? (
                     <>
-                      <label htmlFor={emailId}>{t("signIn.email")}</label>
+                      <label htmlFor={identifierId}>{t(localAccount ? "signIn.username" : "signIn.email")}</label>
                       <input
-                        id={emailId}
-                        name="email"
-                        type="email"
-                        autoComplete="email"
+                        id={identifierId}
+                        name={localAccount ? "username" : "email"}
+                        type={localAccount ? "text" : "email"}
+                        autoComplete={localAccount ? "username" : "email"}
+                        autoCapitalize={localAccount ? "none" : undefined}
+                        spellCheck={localAccount ? false : undefined}
+                        minLength={localAccount && mode === "sign-up" ? LOCAL_TENANT_USERNAME_MIN : undefined}
+                        maxLength={localAccount ? (mode === "sign-up" ? LOCAL_TENANT_USERNAME_MAX : LOCAL_TENANT_LOGIN_MAX) : undefined}
                         required
-                        value={email}
-                        onChange={(event) => setEmail(event.currentTarget.value)}
+                        value={identifier}
+                        onChange={(event) => setIdentifier(event.currentTarget.value)}
                         disabled={busy}
                       />
                     </>
@@ -135,7 +143,8 @@ export function SignInPage({
                         name={mode === "recovery" ? "new-password" : "password"}
                         type="password"
                         autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
-                        minLength={mode === "sign-in" ? undefined : 8}
+                        minLength={mode === "sign-in" ? undefined : passwordMinimum}
+                        maxLength={localAccount ? LOCAL_TENANT_PASSWORD_MAX : undefined}
                         required
                         value={password}
                         onChange={(event) => setPassword(event.currentTarget.value)}
@@ -151,7 +160,8 @@ export function SignInPage({
                         name="confirm-password"
                         type="password"
                         autoComplete="new-password"
-                        minLength={8}
+                        minLength={passwordMinimum}
+                        maxLength={localAccount ? LOCAL_TENANT_PASSWORD_MAX : undefined}
                         required
                         value={confirmation}
                         onChange={(event) => setConfirmation(event.currentTarget.value)}
@@ -159,8 +169,8 @@ export function SignInPage({
                       />
                     </>
                   ) : null}
-                  {mode === "sign-in" ? (
-                  <button className="sign-in-text-action" type="button" onClick={() => changeMode("reset")}>
+                  {mode === "sign-in" && !localAccount ? (
+                    <button className="sign-in-text-action" type="button" onClick={() => changeMode("reset")}>
                       {t("signIn.forgotPassword")}
                     </button>
                   ) : null}
@@ -172,7 +182,7 @@ export function SignInPage({
                   </button>
                 </form>
 
-                {mode === "sign-in" ? (
+                {mode === "sign-in" && !localAccount ? (
                   <>
                     <div className="sign-in-divider"><span>{t("signIn.or")}</span></div>
                     <div className="sign-in-actions">
@@ -189,7 +199,7 @@ export function SignInPage({
                 {mode === "sign-in" || mode === "sign-up" ? (
                   <p className="sign-in-switch">
                     {mode === "sign-in" ? t("signIn.noAccount") : t("signIn.haveAccount")}
-                    <button type="button" onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")}>
+                    <button type="button" disabled={localAccount && busy} onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")}>
                       {mode === "sign-in" ? t("signIn.signUpAction") : t("signIn.signInAction")}
                     </button>
                   </p>

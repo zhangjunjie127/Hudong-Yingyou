@@ -1,4 +1,5 @@
 import type { PluginMention, PromptContext, PromptReference } from "../shared/contracts.js";
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import type { ChatReference } from "./chat-reference.js";
 import type { ComposerAttachment } from "./composer-attachments.js";
 import { extractLeadingPluginMention, parseSkillInvocation } from "./composer-mentions.js";
@@ -138,7 +139,7 @@ export function createComposerDraftStore(storage?: DraftStorage) {
 }
 
 function projectPrefix(projectId: string): string {
-  return `${STORAGE_PREFIX}${encodeURIComponent(projectId)}:`;
+  return workspaceStorageKey(`${STORAGE_PREFIX}${encodeURIComponent(projectId)}:`);
 }
 
 function sameMessage(left: SavedComposerDraft, right: SavedComposerDraft): boolean {

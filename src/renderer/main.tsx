@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./app.js";
-import { AuthProvider } from "./auth.js";
+import { AuthProvider, LocalTenantAuthProvider } from "./auth.js";
+import { localTenantMode } from "./local-tenant-session.js";
 import { PlaytestPage } from "./playtest.js";
 import { NodeThumbnailPage } from "./node-thumbnail.js";
 import { parseAppRoute } from "./routes.js";
@@ -18,31 +19,21 @@ installInsecureContextFallbacks();
 const root = document.getElementById("root");
 if (!root) throw new Error("Renderer root was not found");
 const route = parseAppRoute(window.location.hash);
-initializeAnalytics();
+if (!localTenantMode) initializeAnalytics();
 applyAppearance(readAppearance());
 await initializeRuntimeConnection();
-const content = (
-  <>
-    <ErrorBoundary
-      label={t("errorBoundary.label.application")}
-      onHome={
-        route.page === "playtest" || route.page === "thumbnail"
-          ? undefined
-          : () => {
-              window.location.hash = "#/projects";
-            }
-      }
-    >
-      {route.page === "thumbnail" ? (
-        <NodeThumbnailPage projectId={route.projectId} nodeId={route.nodeId} />
-      ) : route.page === "playtest" ? (
-        <PlaytestPage projectId={route.projectId} />
-      ) : (
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      )}
-    </ErrorBoundary>
-  </>
+const page = route.page === "thumbnail" ? (
+  <NodeThumbnailPage projectId={route.projectId} nodeId={route.nodeId} />
+) : route.page === "playtest" ? (
+  <PlaytestPage projectId={route.projectId} />
+) : null;
+createRoot(root).render(
+  <ErrorBoundary
+    label={t("errorBoundary.label.application")}
+    onHome={page ? undefined : () => { window.location.hash = "#/projects"; }}
+  >
+    {localTenantMode ? (
+      <LocalTenantAuthProvider>{page ?? <App />}</LocalTenantAuthProvider>
+    ) : page ?? <AuthProvider><App /></AuthProvider>}
+  </ErrorBoundary>,
 );
-createRoot(root).render(content);

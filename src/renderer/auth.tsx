@@ -4,6 +4,8 @@ import { SignInPage, type SignInPageMode } from "./sign-in-page.js";
 import type { SignInProvider } from "./sign-in-dialog.js";
 import { useReadyRuntimeGeneration } from "./runtime-connection.js";
 import { isLocalDebugEnabled, isLocalDebugHost, LOCAL_DEBUG_ACCESS_TOKEN, LOCAL_DEBUG_USER } from "../shared/local-debug.js";
+import { LOCAL_TENANT_API } from "../shared/local-tenant.js";
+import { bindLocalTenantAccount, localTenantAccountId, localTenantMode } from "./local-tenant-session.js";
 import { t } from "./i18n.js";
 
 export type AuthState =
@@ -26,11 +28,11 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-const supabase = createSupabaseClient();
+const supabase = localTenantMode ? undefined : createSupabaseClient();
 // A production build can serve the app for a small team too, where the daemon
 // still runs in development mode and has no product auth configured.
 const localDebugBuild = import.meta.env.DEV || import.meta.env.VITE_LOCAL_DEBUG === "1";
-export const localDebug = isLocalDebugEnabled(
+export const localDebug = !localTenantMode && isLocalDebugEnabled(
   localDebugBuild && typeof window !== "undefined" &&
     isLocalDebugHost(window.location.hostname, import.meta.env.VITE_LOCAL_DEBUG_HOSTS),
   import.meta.env.VITE_SUPABASE_URL,
@@ -265,6 +267,153 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ) : null}
     </AuthContext.Provider>
   );
+}
+
+export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>({ status: "loading" });
+  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const channel = useRef<BroadcastChannel | undefined>(undefined);
+  const sessionRevision = useRef(0);
+  const changing = useRef(false);
+
+  useEffect(() => {
+    async function restore(): Promise<void> {
+      if (changing.current) return;
+      const revision = ++sessionRevision.current;
+      try {
+        const user = await localTenantAuth("session");
+        if (revision !== sessionRevision.current) return;
+        const boundAccount = localTenantAccountId();
+        if (boundAccount && boundAccount !== user?.id) {
+          setState({ status: "loading" });
+          reloadTenantProjects();
+        } else if (!boundAccount) {
+          if (user) bindLocalTenantAccount(user.id);
+          setState(tenantState(user));
+        }
+      } catch {
+        if (revision !== sessionRevision.current || localTenantAccountId()) return;
+        setError(t("signIn.unavailable"));
+        setState({ status: "signed-out" });
+      }
+    }
+    void restore();
+    if (typeof BroadcastChannel === "function") {
+      channel.current = new BroadcastChannel("hudong-local-tenant-auth");
+      channel.current.onmessage = () => void restore();
+    }
+    window.addEventListener("focus", restore);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      ++sessionRevision.current;
+      window.removeEventListener("focus", restore);
+      window.removeEventListener("pageshow", restore);
+      channel.current?.close();
+      channel.current = undefined;
+    };
+  }, []);
+
+  async function submit(username: string, password: string, confirmation?: string): Promise<void> {
+    if (changing.current) return;
+    if (mode === "sign-up" && password !== confirmation) {
+      setError(t("signIn.passwordMismatch"));
+      return;
+    }
+    changing.current = true;
+    ++sessionRevision.current;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const user = await localTenantAuth(mode, { username, password });
+      if (!user) throw new Error(t("signIn.unavailable"));
+      if (!window.location.hash || window.location.hash === "#/") {
+        window.history.replaceState({}, "", "#/projects");
+      }
+      channel.current?.postMessage("session-changed");
+      window.location.reload();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      changing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function leave(): Promise<void> {
+    if (changing.current) return;
+    changing.current = true;
+    ++sessionRevision.current;
+    try {
+      await localTenantAuth("sign-out");
+      channel.current?.postMessage("session-changed");
+      setState({ status: "loading" });
+      reloadTenantProjects();
+    } finally {
+      changing.current = false;
+    }
+  }
+
+  return (
+    <AuthContext.Provider value={{
+      state,
+      openSignIn: () => setError(undefined),
+      requestAccessToken: async () => undefined,
+      signOut: leave,
+    }}>
+      {state.status === "signed-in" ? (
+        <div className="auth-app-content" key={state.user.id}>{children}</div>
+      ) : (
+        <SignInPage
+          mode={state.status === "loading" ? "loading" : mode}
+          configured
+          localAccount
+          localDebug={false}
+          busy={busy}
+          error={error}
+          onSubmit={submit}
+          onModeChange={(target) => {
+            if (target !== "sign-in" && target !== "sign-up") return;
+            setError(undefined);
+            setMode(target);
+          }}
+          onLocalSignIn={() => {}}
+          onSignIn={() => {}}
+          onCancelProvider={() => {}}
+          onCancelRecovery={() => {}}
+        />
+      )}
+    </AuthContext.Provider>
+  );
+}
+
+function reloadTenantProjects(): void {
+  window.history.replaceState({}, "", "#/projects");
+  window.location.reload();
+}
+
+function tenantState(user: AuthUser | null): AuthState {
+  return user ? { status: "signed-in", user } : { status: "signed-out" };
+}
+
+async function localTenantAuth(action: "session" | "sign-in" | "sign-up" | "sign-out", credentials?: { username: string; password: string }): Promise<AuthUser | null> {
+  const response = await fetch(LOCAL_TENANT_API + "/" + action, {
+    credentials: "same-origin",
+    method: action === "session" ? "GET" : "POST",
+    ...(credentials ? { headers: { "content-type": "application/json" }, body: JSON.stringify(credentials) } : {}),
+  }).catch(() => { throw new Error(t("signIn.unavailable")); });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (body?.code === "invalid_credentials") throw new Error(t("signIn.invalidLocalCredentials"));
+    if (body?.code === "rate_limited") throw new Error(t("signIn.tooManyLocalAttempts"));
+    if (body?.code === "invalid_username") throw new Error(t("signIn.invalidLocalUsername"));
+    if (body?.code === "invalid_password") throw new Error(t("signIn.invalidLocalPassword"));
+    if (body?.code === "username_taken") throw new Error(t("signIn.localUsernameTaken"));
+    if (body?.code === "account_limit") throw new Error(t("signIn.localAccountLimit"));
+    throw new Error(t("signIn.unavailable"));
+  }
+  return (await response.json() as { user: AuthUser | null }).user;
 }
 
 export function useAuth(): AuthContextValue {

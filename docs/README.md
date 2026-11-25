@@ -4,6 +4,8 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for your first contribution.
 The [中文快速指引](contributing.zh-CN.md) summarizes the same workflow in Chinese.
 [maintaining.md](maintaining.md) covers triage, review, the `dev`/`main` transition,
 and release preparation.
+[Public registration](public-accounts.md) covers the live account service and recovery.
+[本机多账号开发](local-tenant-development.md) explains local accounts and workspace isolation.
 
 Product usage and project development workflows are described in the root-level
 [user manual](../使用者使用手册.md) and

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, Bot, Check, ExternalLink, Globe2, InfoCircle, Package, Palette, Plug, UserRound, Wifi } from "./icons.js";
 import { useAuth } from "./auth.js";
+import { localTenantMode } from "./local-tenant-session.js";
+import { LocalTenantEmailSettings } from "./local-tenant-email-settings.js";
 import { readSidebarWidth } from "./app-sidebar.js";
 import { ModelsSettings, type ModelsView } from "./models-settings.js";
 import { AgentsSettings, type AgentsView } from "./agents-settings.js";
@@ -228,7 +230,7 @@ function AccountSettings() {
             <span className="settings-account-copy">
               <small>{t("settings.account.signedInAs")}</small>
               <strong>{auth.state.user.name}</strong>
-              {auth.state.user.email ? <span>{auth.state.user.email}</span> : null}
+              {!localTenantMode && auth.state.user.email ? <span>{auth.state.user.email}</span> : null}
             </span>
           </div>
           <button className="settings-danger-button" type="button" onClick={() => void auth.signOut().catch((cause) => setError(errorMessage(cause)))}>{t("common.signOut")}</button>
@@ -237,6 +239,7 @@ function AccountSettings() {
         <button className="settings-primary-button" type="button" onClick={auth.openSignIn}>{t("common.signIn")}</button>
       )}
       {error ? <p className="settings-error" role="alert">{error}</p> : null}
+      {localTenantMode && auth.state.status === "signed-in" ? <LocalTenantEmailSettings key={auth.state.user.id} /> : null}
     </section>
   );
 }

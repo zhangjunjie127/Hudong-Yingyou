@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { build as buildWithEsbuild } from "esbuild";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { parseChangelog } from "./src/shared/changelog.js";
+import { LOCAL_TENANT_MODE, LOCAL_TENANT_TURNSTILE_ORIGIN } from "./src/shared/local-tenant.js";
 
 const packageJson = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -19,7 +20,11 @@ export default defineConfig(({ mode }) => {
       __APP_VERSION__: JSON.stringify(packageJson.version),
       __APP_CHANGELOG__: JSON.stringify(parseChangelog(readFileSync(new URL("./CHANGELOG.md", import.meta.url), "utf8"))),
     },
-    plugins: [playableSandboxDevPlugin(), react()],
+    plugins: [
+      playableSandboxDevPlugin(),
+      react(),
+      ...(mode === LOCAL_TENANT_MODE ? [localTenantTurnstileCsp()] : []),
+    ],
     build: {
       outDir: "dist/renderer",
       emptyOutDir: true,
@@ -53,6 +58,21 @@ export default defineConfig(({ mode }) => {
     },
   };
 });
+
+function localTenantTurnstileCsp(): Plugin {
+  const index = path.resolve(import.meta.dirname, "index.html");
+  return {
+    name: "local-tenant-turnstile-csp",
+    transformIndexHtml(html, { filename }) {
+      if (filename !== index) return html;
+      // The existing frame-src already allows HTTPS frames.
+      return html.replace(
+        /\bscript-src ([^;]+);/,
+        `script-src $1 ${LOCAL_TENANT_TURNSTILE_ORIGIN};`,
+      );
+    },
+  };
+}
 
 function playableSandboxDevPlugin(): Plugin {
   const html = readFileSync(

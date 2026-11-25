@@ -1,3 +1,4 @@
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import { assertWorkspaceVersion, workspaceVersion } from "./workspace-version.js";
 import {
   isCanvasTable,
@@ -65,8 +66,8 @@ export class CanvasTableStorage {
     },
   ) {
     this.#version = workspaceVersion(projectId);
-    this.#recoveryKey = `canvas-tables:${projectId}${this.#version === "0" ? "" : `:${this.#version}`}`;
-    this.#generationKey = `canvas-table-generations:${projectId}`;
+    this.#recoveryKey = workspaceStorageKey(`canvas-tables:${projectId}${this.#version === "0" ? "" : `:${this.#version}`}`);
+    this.#generationKey = workspaceStorageKey(`canvas-table-generations:${projectId}`);
     this.generations = readTableGenerations(this.#generationKey);
     try {
       const stored = JSON.parse(

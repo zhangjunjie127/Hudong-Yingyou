@@ -1,3 +1,4 @@
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import { extractFontFamilies } from "../shared/playable-fonts.js";
 
 interface BrowserFileHandle {
@@ -157,7 +158,7 @@ function withStore<T>(
   operation: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
+    const request = indexedDB.open(workspaceStorageKey(DATABASE), 1);
     request.onupgradeneeded = () =>
       request.result.createObjectStore(STORE);
     request.onerror = () =>

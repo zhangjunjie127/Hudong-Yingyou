@@ -1,0 +1,8 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Ubuntu restricts unprivileged user namespaces. Grant the standard rootless
+# sandbox permission only to the root-owned, group-executable service copy.
+profile hudong-public-bwrap /opt/hudong-public/bin/bwrap flags=(unconfined) {
+  userns,
+}

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 import {
+  legacyTenantProvider,
   loadLocalModelUpstream,
   startLocalModelRelay,
   startWorkspaceModelBridge,
@@ -77,7 +78,7 @@ test.skipIf(process.platform === "win32")(
       expect(JSON.stringify(upstream.manifest)).not.toContain(key);
 
       const socket = path.join(directory, "model.sock");
-      host = await startLocalModelRelay(socket, upstream);
+      host = await startLocalModelRelay(socket, legacyTenantProvider(upstream));
       bridge = await startWorkspaceModelBridge(socket);
       expect((await fetch(bridge.baseUrl + "/models")).status).toBe(404);
       const send = (model: string) =>

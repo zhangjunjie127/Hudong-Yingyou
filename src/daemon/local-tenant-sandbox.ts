@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import type { LocalTenantAccount } from "./local-tenant-accounts.js";
 import {
-  LOCAL_MODEL_SOCKET,
+  tenantModelSocket,
   startLocalModelRelay,
-  type LocalModelUpstream,
+  type TenantProvider,
 } from "./local-tenant-model.js";
 
 export interface LocalTenantWorker {
@@ -30,7 +30,7 @@ export async function startLocalTenantWorker(
   root: string,
   repository: string,
   account: LocalTenantAccount,
-  model?: LocalModelUpstream,
+  providers: readonly TenantProvider[] = [],
 ): Promise<LocalTenantWorker> {
   if (process.platform !== "linux")
     throw new Error("Run local tenants on Linux or WSL with Bubblewrap.");
@@ -42,15 +42,21 @@ export async function startLocalTenantWorker(
   // account's persistent data is stored. Only this worker sees its socket mount.
   const socketDirectory = await mkdtemp("/tmp/hudong-tenant-");
   const socketPath = path.join(socketDirectory, SOCKET_FILE);
-  const modelRelay = model
-    ? await startLocalModelRelay(
-        path.join(socketDirectory, LOCAL_MODEL_SOCKET),
-        model,
-      ).catch(async (error) => {
-        await rm(socketDirectory, { force: true, recursive: true });
-        throw error;
-      })
-    : undefined;
+  const relays: Awaited<ReturnType<typeof startLocalModelRelay>>[] = [];
+  try {
+    for (const [index, provider] of providers.entries()) {
+      relays.push(
+        await startLocalModelRelay(
+          path.join(socketDirectory, tenantModelSocket(index)),
+          provider,
+        ),
+      );
+    }
+  } catch (error) {
+    for (const relay of relays) relay.close();
+    await rm(socketDirectory, { force: true, recursive: true });
+    throw error;
+  }
   const args = [
     ["--unshare-user", "--unshare-all", "--disable-userns"],
     ["--die-with-parent", "--new-session", "--clearenv"],
@@ -75,8 +81,14 @@ export async function startLocalTenantWorker(
     ["--setenv", "PATH", "/tools:/usr/bin"],
     ["--setenv", "LANG", "C.UTF-8"],
     ["--setenv", "OHMYGAME_TENANT_SOCKET", `${SOCKET_MOUNT}/${SOCKET_FILE}`],
-    ...(model
-      ? [["--setenv", "OHMYGAME_TENANT_MODEL", JSON.stringify(model.manifest)]]
+    ...(providers.length
+      ? [
+          [
+            "--setenv",
+            "OHMYGAME_TENANT_MODELS",
+            JSON.stringify(providers.map((provider) => provider.manifest)),
+          ],
+        ]
       : []),
     ["--chdir", TENANT],
     ["--", "/tools/node", `${APP}/dist/daemon/local-tenant-worker.js`],
@@ -84,7 +96,7 @@ export async function startLocalTenantWorker(
   const child = spawn("bwrap", args, { stdio: ["ignore", "pipe", "pipe"] });
   const closed = new Promise<void>((resolve) => {
     child.once("close", () => {
-      modelRelay?.close();
+      for (const relay of relays) relay.close();
       void rm(socketDirectory, { force: true, recursive: true })
         .catch(() => {})
         .finally(resolve);

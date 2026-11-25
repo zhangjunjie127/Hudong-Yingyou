@@ -11,7 +11,7 @@ import { createLocalTenantServer } from "./local-tenant-http.js";
 import { loadEnvironmentFiles } from "./environment.js";
 import { LocalTenantEmailVerification } from "./local-tenant-email-verification.js";
 import { loadLocalTenantEmailSender } from "./local-tenant-mail.js";
-import { loadLocalModelUpstream } from "./local-tenant-model.js";
+import { loadTenantModelAccess } from "./local-tenant-model-access.js";
 import {
   startLocalTenantWorker,
   type LocalTenantWorker,
@@ -55,11 +55,11 @@ async function serve(root: string): Promise<void> {
     accountMode === "verified"
       ? loadLocalTenantTurnstile(process.env)
       : undefined;
-  const model = await loadLocalModelUpstream(process.env).catch(() => {
+  const modelsFor = await loadTenantModelAccess(process.env).catch(() => {
     console.warn(
-      "The shared local model could not be loaded. Check the local model configuration.",
+      "The shared model configuration could not be loaded; no shared model access was granted.",
     );
-    return undefined;
+    return () => [];
   });
   const workers = new Map<string, Promise<LocalTenantWorker>>();
   let stopping = false;
@@ -69,7 +69,12 @@ async function serve(root: string): Promise<void> {
       return Promise.reject(new Error("The local workspace is shutting down."));
     const current = workers.get(account.id);
     if (current) return current;
-    const started = startLocalTenantWorker(root, repository, account, model);
+    const started = startLocalTenantWorker(
+      root,
+      repository,
+      account,
+      modelsFor(account.id),
+    );
     workers.set(account.id, started);
     void started
       .then(

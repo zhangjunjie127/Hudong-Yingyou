@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buffer } from "node:stream/consumers";
@@ -318,7 +318,8 @@ describe("Interactive Story export", () => {
     delete graph.assets.theme;
     for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
     await writePlayableFixtureWorkspace(workspace, graph);
-    const archive = await new ArtifactBuilder(library, await playerFixture()).prepareStoryDownload(project(workspace), "douyin-mini-app", {
+    const builder = new ArtifactBuilder(library, await playerFixture());
+    const archive = await builder.prepareStoryDownload(project(workspace), "douyin-mini-app", {
       appId: "tt12345678", playerUrl: "https://story.example.org/film/",
     });
     try {
@@ -336,6 +337,12 @@ describe("Interactive Story export", () => {
       expect(json("web/playable.json").graph.edges).toEqual(graph.edges);
       const manifest = json("web/manifest.json");
       expect(manifest.mediaLoading).toBe("scene");
+      const snapshot = await builder.prepareDouyinPlayer(project(workspace));
+      try {
+        for (const file of ["manifest.json", "playable.json", manifest.assets.background.path.slice(2)]) {
+          expect(await readFile(path.join(snapshot, file))).toEqual(files.get("web/" + file));
+        }
+      } finally { await rm(snapshot, { recursive: true, force: true }); }
       expect(files.get("web/" + manifest.assets.background.path.slice(2))?.toString()).toBe("fixture");
     } finally { await archive.dispose(); }
   });

@@ -464,6 +464,12 @@ export async function prepareStoryDownload(projectId: string, format: StoryDownl
   return apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`);
 }
 
+export async function readStoryPreviewFile(location: string, path: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch(apiUrl(location + "/file?" + new URLSearchParams({ path })), { headers: runtimeHeaders(), signal });
+  if (!response.ok) throw await responseError(response);
+  return response.arrayBuffer();
+}
+
 export async function waitForRuntime(timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

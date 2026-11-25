@@ -3106,6 +3106,7 @@ export function PlayableEditorWorkspace({
             }
           }}
           onExport={exportGame}
+          beforeWebPreview={() => save(codebase)}
           onClose={() => setProjectSettingsOpen(false)}
         />
       ) : null}

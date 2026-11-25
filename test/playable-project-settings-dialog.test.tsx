@@ -34,6 +34,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -54,6 +55,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -99,6 +101,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -127,6 +130,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -148,6 +152,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}

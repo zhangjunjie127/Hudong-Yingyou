@@ -14,7 +14,7 @@ import {
   renameProject,
   waitForRuntime,
 } from "./api.js";
-import { Plus, RefreshCw } from "./icons.js";
+import { Eye, Plus, RefreshCw } from "./icons.js";
 import { AppSidebar } from "./app-sidebar.js";
 import { ProjectCard } from "./project-card.js";
 import { ProjectCreateDialog } from "./project-create-dialog.js";
@@ -129,6 +129,7 @@ export function GameStudioHome({
         >
           <div className="studio-section-heading">
             <h2 id="studio-projects-heading">{t("projects.recent")}</h2>
+            {projectType === "interactive-story" && <a className="studio-text-link" href="./douyin-preview.html" target="_blank" rel="noopener noreferrer"><Eye size={14} aria-hidden="true" />{t("storyPreview.zipViewer")}</a>}
             {phase === "error" ? (
               <button
                 className="studio-text-link"

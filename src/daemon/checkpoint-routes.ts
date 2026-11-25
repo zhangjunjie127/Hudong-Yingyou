@@ -100,7 +100,7 @@ export function registerCheckpointRoutes(
       }
       // Wait before entering the drain set: a closing turn's snapshot needs
       // this set empty, while artifact builds need that snapshot to finish.
-      if (/\/interactive-story\/build(?:\?|$)/.test(request.url))
+      if (request.method === "POST" && /\/interactive-story\/(?:build|douyin-previews)(?:\?|$)/.test(request.url))
         await agents.turnsClosed(id);
       const read = request.method === "GET" || request.method === "HEAD";
       writes.track(

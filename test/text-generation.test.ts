@@ -620,6 +620,40 @@ describe("text generation", () => {
     await expect(generateCreativeText(truncated.runtime, model, "Analyze", undefined, [], 8_000))
       .rejects.toThrow("output limit");
   });
+  it("sends a full multilingual analysis prompt instead of truncating it at 12,000 bytes", async () => {
+    const { runtime, completeSimple } = fixture(assistant("Complete JSON"));
+    const instruction = `${"剧本内容".repeat(1_200)}\n</screenplay>`;
+    expect(Buffer.byteLength(instruction)).toBeGreaterThan(12_000);
+    await generateCreativeText(runtime, model, instruction, "off", [], 8_000);
+    expect(completeSimple.mock.calls[0]![1].messages[0]!.content).toBe(instruction);
+    await expect(generateCreativeText(runtime, model, "剧".repeat(10_001), "off", [], 8_000))
+      .rejects.toThrow("analysis input is too long");
+  });
+  it("distinguishes model failures from a successful empty response", async () => {
+    const limited = fixture({ ...assistant(""), stopReason: "error", errorMessage: "429: rate limit exceeded" });
+    await expect(generateCreativeText(limited.runtime, model, "Analyze", "off", [], 8_000))
+      .rejects.toThrow("rate-limited");
+    const interrupted = fixture({ ...assistant(""), stopReason: "aborted" });
+    await expect(generateCreativeText(interrupted.runtime, model, "Analyze", "off", [], 8_000))
+      .rejects.toThrow("interrupted");
+    const empty = fixture(assistant(""));
+    await expect(generateCreativeText(empty.runtime, model, "Analyze", "off", [], 8_000)).resolves.toBeUndefined();
+  });
+  it("reports an expired analysis deadline as a timeout", async () => {
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const completeSimple = vi.fn<ModelRuntime["completeSimple"]>().mockImplementation(async () => {
+      controller.abort();
+      return { ...assistant(""), stopReason: "aborted" };
+    });
+    try {
+      await expect(generateCreativeText({ completeSimple } as unknown as ModelRuntime, model, "Analyze", "off", [], 8_000))
+        .rejects.toThrow("request timed out");
+      expect(timeout).toHaveBeenCalledWith(120_000);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
   it("removes leaked thinking from generated canvas text", async () => {
     const { runtime } = fixture(assistant("<thinking>private</thinking>A polished image prompt."));
     await expect(generateCreativeText(runtime, model, "Write a prompt")).resolves.toBe("A polished image prompt.");

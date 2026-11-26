@@ -1,0 +1,40 @@
+[Unit]
+Description=Hudong public account and workspace gateway
+After=network.target apparmor.service
+RequiresMountsFor=/var/lib/hudongpublic
+ConditionPathIsMountPoint=/var/lib/hudongpublic
+
+[Service]
+Type=simple
+User=hudong-public
+Group=hudong-public
+WorkingDirectory=/opt/hudong-public/current
+ExecStart=/opt/node-v26.7.0-linux-x64/bin/node /opt/hudong-public/current/dist/daemon/local-tenant-server.js
+Environment=NODE_ENV=production
+RuntimeDirectory=hudong-public
+RuntimeDirectoryMode=0700
+Environment=HUDONG_TENANT_ACCOUNT_MODE=manual
+Environment=HUDONG_TENANT_ADMIN_SOCKET=/run/hudong-public/provision.sock
+Environment=HUDONG_TENANT_PUBLIC_ORIGIN=https://hudong.putongputong.cfd
+Environment=HUDONG_TENANT_STATE=/var/lib/hudongpublic
+Environment=HUDONG_TENANT_PORT=43130
+Environment=PATH=/opt/hudong-public/bin:/usr/bin:/bin
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillMode=control-group
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hudongpublic
+NoNewPrivileges=true
+CPUQuota=200%
+MemoryHigh=3G
+MemoryMax=4G
+TasksMax=512
+LimitNOFILE=8192
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

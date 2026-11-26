@@ -5,15 +5,16 @@ import type { PlayableDebugRecord } from "../shared/playable-debug.js";
 import { playableNodeById } from "../shared/playable-graph.js";
 import type { PlaytestStart } from "./playable-node-workbench.js";
 import { translateText } from "./i18n.js";
+import { workspaceStorageKey } from "./local-tenant-session.js";
 
 export type { PlaytestStart };
 
 const RECENT_LIMIT = 8;
 
 /** Where Playtest keeps the project's saved game. */
-export const playtestSaveKey = (projectId: string) => `putenggame:playable:project:${projectId}`;
+export const playtestSaveKey = (projectId: string) => workspaceStorageKey(`putenggame:playable:project:${projectId}`);
 
-const startKey = (projectId: string) => `putenggame:playtest:start:${projectId}`;
+const startKey = (projectId: string) => workspaceStorageKey(`putenggame:playtest:start:${projectId}`);
 
 /**
  * Asks the Playtest window to start at a Scene ("Play from here"). The window
@@ -52,7 +53,7 @@ export function usePlaytestStartRequests(projectId: string, onStart: (start: Pla
   }, [projectId]);
 }
 
-const askKey = (projectId: string) => `putenggame:playtest:ask:${projectId}`;
+const askKey = (projectId: string) => workspaceStorageKey(`putenggame:playtest:ask:${projectId}`);
 
 /** Hands a request from the Playtest window to the editor's chat, which may be in another window. */
 export function requestAskAgent(projectId: string, text: string): void {

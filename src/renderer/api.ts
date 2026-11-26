@@ -1,5 +1,6 @@
 import type { DouyinMiniAppOptions, StoryDownloadFormat } from "../shared/story-download-formats.js";
 import { runtimeConnection } from "./runtime-connection.js";
+import { localTenantApiBase, localTenantMode } from "./local-tenant-session.js";
 import { assertWorkspaceVersion, observeWorkspaceVersion, workspaceVersion, type WorkspaceRequestInit } from "./workspace-version.js";
 import {
   RUNTIME_EVENT_TYPES,
@@ -462,6 +463,12 @@ export async function prepareStoryDownload(projectId: string, format: StoryDownl
   const base = `/projects/${encodeURIComponent(projectId)}/interactive-story`;
   const { downloadId } = await request<{ downloadId: string }>(`${base}/build?format=${format}&delivery=download`, { method: "POST", ...(options ? { body: JSON.stringify(options) } : {}) });
   return apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`);
+}
+
+export async function readStoryPreviewFile(location: string, path: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch(apiUrl(location + "/file?" + new URLSearchParams({ path })), { headers: runtimeHeaders(), signal });
+  if (!response.ok) throw await responseError(response);
+  return response.arrayBuffer();
 }
 
 export async function waitForRuntime(timeoutMs = 10_000): Promise<void> {
@@ -1272,7 +1279,7 @@ export function playableSandboxUrl(): string {
 }
 
 export function apiUrl(path: string): string {
-  return `${API_BASE}${path}`;
+  return `${localTenantMode ? localTenantApiBase() : API_BASE}${path}`;
 }
 
 function projectRuntimeHeaders(projectId: string, version = workspaceVersion(projectId)): HeadersInit {

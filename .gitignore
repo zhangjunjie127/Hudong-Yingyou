@@ -20,3 +20,7 @@ coverage/
 
 # Local TLS certificates for the HTTPS development proxy.
 .certs/
+
+# Generated trusted player files used by the Windows workbench.
+desktop/douyin-workbench/player/*
+!desktop/douyin-workbench/player/placeholder.txt

@@ -1,3 +1,4 @@
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import { assertWorkspaceVersion, workspaceVersion } from "./workspace-version.js";
 import type { AssetCanvasDocument, ToolJob } from "../shared/contracts.js";
 import { isAssetCanvasDocument, withoutContentNodeSizes } from "../shared/asset-canvas.js";
@@ -33,7 +34,7 @@ export function createCanvasBoardStorage({ projectId, boardId, onConflict, flush
   let operations = Promise.resolve<unknown>(undefined);
   let conflicting: (CanvasBoardConflict & { base: AssetCanvasDocument }) | undefined;
   const version = workspaceVersion(projectId);
-  const recoveryKey = `canvas-board:${projectId}:${boardId}${version === "0" ? "" : `:${version}`}`;
+  const recoveryKey = workspaceStorageKey(`canvas-board:${projectId}:${boardId}${version === "0" ? "" : `:${version}`}`);
   const assertWritable = (local?: AssetCanvasDocument) => {
     assertWorkspaceVersion(projectId, version);
     if (!conflicting) return;

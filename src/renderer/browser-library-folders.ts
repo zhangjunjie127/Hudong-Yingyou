@@ -1,6 +1,7 @@
 import type { LibrarySourceFolderCategory, LibrarySourceFolders, LibraryUploadMediaType } from "../shared/contracts.js";
 import { librarySourceFolderMatchesMediaType } from "../shared/library-source-folders.js";
 import { reconcileBrowserLibraryFolder, uploadLibraryAsset } from "./api.js";
+import { workspaceStorageKey } from "./local-tenant-session.js";
 
 interface BrowserDirectoryHandle {
   name: string;
@@ -170,7 +171,7 @@ async function readFolders(): Promise<StoredFolder[]> {
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
+    const request = indexedDB.open(workspaceStorageKey(DATABASE), 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "category" });
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Could not open browser folder storage"));

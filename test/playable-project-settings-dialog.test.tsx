@@ -1,20 +1,38 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import path from "node:path";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/renderer/api.js";
-import { PlayableProjectSettingsDialog } from "../src/renderer/playable-project-settings-dialog.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 
 vi.hoisted(() => {
   localStorage.setItem("ohmygame:language", "zh-CN");
 });
 
+const openProjectPreview = vi.fn<typeof import("../src/renderer/douyin-preview-source.js").openProjectPreview>();
+vi.doMock(path.resolve("src/renderer/douyin-preview-source.ts"), () => ({ openProjectPreview }));
+vi.doMock(path.resolve("src/renderer/published-player.tsx"), () => ({
+  PublishedNodePlayer() {
+    const [scene, setScene] = useState(1);
+    return <button type="button" onClick={() => setScene(scene + 1)}>Scene {scene}</button>;
+  },
+}));
+
+const { PlayableProjectSettingsDialog } = await import("../src/renderer/playable-project-settings-dialog.js");
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
+function button(text: string): HTMLButtonElement {
+  const match = Array.from(container.querySelectorAll("button")).find((el) => el.textContent === text);
+  if (!match) throw new Error(`Missing button: ${text}`);
+  return match;
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  openProjectPreview.mockReset().mockRejectedValue(new Error("No preview fixture"));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -34,6 +52,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -54,6 +73,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -88,7 +108,7 @@ describe("Playable project settings dialog", () => {
       container.querySelector(".playable-settings-export-scroll > footer"),
     ).toBeNull();
     expect(
-      container.querySelector(".playable-project-settings-form > footer"),
+      container.querySelector(".is-playable-project-settings > footer"),
     ).not.toBeNull();
   });
 
@@ -99,6 +119,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -127,6 +148,7 @@ describe("Playable project settings dialog", () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -142,12 +164,13 @@ describe("Playable project settings dialog", () => {
     ]);
   });
 
-  it("keeps Douyin preview opt-in and uses the same download flow", async () => {
+  it("keeps the export of unconnected exits opt-in and uses the same download flow", async () => {
     const onExport = vi.fn(async () => {});
     onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
+          beforeWebPreview={vi.fn(async () => {})}
           project={{ name: "Test project" } as never}
           graph={createNodeGraphFixture()}
           exporting={false}
@@ -161,18 +184,113 @@ describe("Playable project settings dialog", () => {
     await act(async () => {
       container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click();
     });
-    const download = container.querySelector<HTMLButtonElement>(".project-settings-browser")!;
+    const download = button("导出小程序 ZIP");
     expect(container.textContent).toContain("抖音小程序 AppID");
     expect(container.querySelectorAll(".project-settings-browser")).toHaveLength(1);
 
     await act(async () => download.click());
     expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {});
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("没有下一场景");
+    expect(container.querySelector('form [role="alert"]')?.textContent).toContain("没有下一场景");
 
-    const preview = Array.from(container.querySelectorAll<HTMLButtonElement>(".project-settings-browser"))[1]!;
-    expect(preview.textContent).toContain("导出预览工程");
-    await act(async () => preview.click());
+    await act(async () => button("导出预览工程（保留未连接的出口）").click());
     expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", { previewUnconnected: true });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("浏览器的下载列表");
+    expect(container.querySelector('footer [role="status"]')?.textContent).toContain("浏览器的下载列表");
+  });
+
+  it("exports the current Douyin project as a Windows EXE from the same simulator", async () => {
+    const onExport=vi.fn(async()=>{});
+    await act(async()=>root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
+    await act(async()=>container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
+    await act(async()=>button("导出一键导入 EXE").click());
+    expect(onExport).toHaveBeenCalledWith("douyin-mini-app",{},undefined,"windows-exe");
+    expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
+  });
+
+  it("exports a local playable EXE without a URL or AppID and keeps that choice when retrying an unfinished story", async () => {
+    const onExport = vi.fn(async () => {});
+    onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));
+    await act(async () => root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
+    await act(async () => button("导出本机试玩 EXE").click());
+    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, undefined, "windows-preview-exe");
+    await act(async () => button("导出预览工程（保留未连接的出口）").click());
+    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", {previewUnconnected:true}, undefined, "windows-preview-exe");
+    expect(container.textContent).toContain("双击 EXE 即可在手机画面中试玩");
+  });
+
+  it("opens the phone automatically, keeps the same story playable through export and releases it when switching formats", async () => {
+    const close = vi.fn(async () => {});
+    openProjectPreview.mockResolvedValue({
+      manifest: {
+        version: 1,
+        runtime: "playable-nodes",
+        scope: "test",
+        graphSignature: "0".repeat(64),
+        definition: { path: "./playable.json", integrity: "" },
+        assets: {},
+      },
+      readFile: vi.fn(),
+      close,
+    });
+    const onExport = vi.fn(async () => {});
+    const props = {
+      project: { id: "story-id", name: "Test story" } as never,
+      graph: createNodeGraphFixture(),
+      onSave: vi.fn(async () => {}),
+      onExport,
+      onClose: vi.fn(),
+    };
+    const render = (exporting: boolean) =>
+      root.render(
+        <PlayableProjectSettingsDialog
+          {...props}
+          beforeWebPreview={async () => {}}
+          canExport={!exporting}
+          exporting={exporting}
+        />,
+      );
+    await act(async () => render(false));
+    expect(container.querySelector("aside")).toBeNull();
+    await act(async () => {
+      container
+        .querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!
+        .click();
+      await vi.dynamicImportSettled();
+    });
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(
+      container
+        .querySelector('aside[aria-label="手机模拟器"]')
+        ?.contains(button("Scene 1")),
+    ).toBe(true);
+    await act(async () => button("Scene 1").click());
+    const appId = container.querySelector<HTMLInputElement>(
+      'input[placeholder="tt…"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(appId, "tt12345678");
+      appId.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("导出小程序 ZIP").click());
+    expect(onExport).toHaveBeenCalledWith("douyin-mini-app", {
+      appId: "tt12345678",
+    });
+    await act(async () => render(true));
+    expect(button("正在准备项目文件…").disabled).toBe(true);
+    await act(async () => button("Scene 2").click());
+    await act(async () => render(false));
+    expect(button("Scene 3")).toBeDefined();
+    expect(openProjectPreview).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+    await act(async () =>
+      container
+        .querySelector<HTMLInputElement>('input[value="all-assets"]')!
+        .click(),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("aside")).toBeNull();
   });
 });

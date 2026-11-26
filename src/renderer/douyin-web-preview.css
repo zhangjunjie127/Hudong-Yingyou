@@ -1,0 +1,273 @@
+.douyin-preview-standalone {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(100%, 1120px);
+  height: 100dvh;
+  margin: auto;
+  padding: clamp(12px, 3vw, 32px);
+  color: var(--text);
+  background: var(--surface);
+}
+.douyin-preview-standalone h1 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.douyin-preview-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+}
+.douyin-preview-toolbar,
+.douyin-preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.douyin-preview-toolbar {
+  justify-content: space-between;
+}
+.douyin-preview-toolbar button,
+.douyin-preview-message button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--control-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.douyin-preview-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.douyin-preview-stage {
+  container-type: size;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #14212a;
+}
+.douyin-preview-standalone .douyin-preview-stage {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+}
+.douyin-preview-device {
+  position: relative;
+  container-type: inline-size;
+  width: min(calc(100cqw - 28px), calc((100cqh - 18px) * 393 / 852));
+  aspect-ratio: 393 / 852;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #101416;
+  color: #172027;
+  border: 5px solid #191d22;
+  border-radius: 30px;
+  box-shadow:
+    0 0 0 1px #78818b,
+    inset 0 0 0 1px #343b43,
+    0 6px 16px #0005;
+}
+.douyin-preview-device[data-landscape="true"] {
+  width: min(calc(100cqw - 24px), calc((100cqh - 18px) * 852 / 393));
+  aspect-ratio: 852 / 393;
+  border-radius: 22px;
+}
+.douyin-device-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  flex: none;
+  height: clamp(18px, 8cqw, 32px);
+  padding: 1px 8% 0;
+  background: #fafafa;
+  color: #172027;
+  font:
+    600 clamp(8px, 3cqw, 12px)/1 system-ui,
+    sans-serif;
+}
+.douyin-device-speaker {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20%;
+  height: 58%;
+  border-radius: 20px;
+  background: #101416;
+}
+.douyin-device-battery {
+  width: 15px;
+  height: 8px;
+  position: relative;
+  border: 1px solid #73818a;
+  border-radius: 2px;
+}
+.douyin-device-battery::before {
+  content: "";
+  position: absolute;
+  inset: 1px 2px 1px 1px;
+  border-radius: 1px;
+  background: #172027;
+}
+.douyin-device-battery::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 1px;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: #73818a;
+}
+.douyin-preview-navigation {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: clamp(21px, 9cqw, 38px);
+  padding: 0 clamp(43px, 20cqw, 75px);
+  border-bottom: 1px solid #e5e8e9;
+  color: #1c2428;
+  background: #fafafa;
+  font:
+    600 clamp(10px, 3.5cqw, 15px)/1.25 system-ui,
+    sans-serif;
+}
+.douyin-preview-navigation > span:first-child {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.douyin-preview-capsule {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  height: clamp(16px, 6cqw, 24px);
+  border: 1px solid #d8dcde;
+  border-radius: 30px;
+  color: #222a2e;
+  background: #fafafa;
+  font: 600 clamp(8px, 3.2cqw, 12px)/1 system-ui, sans-serif;
+}
+.douyin-preview-capsule i {
+  padding: 0 clamp(4px, 2cqw, 7px);
+  font-style: normal;
+}
+.douyin-preview-capsule i + i {
+  border-left: 1px solid #d8dcde;
+}
+.douyin-device-home {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: clamp(8px, 3.5cqw, 15px);
+  background: #0a0c0e;
+}
+.douyin-device-home > i {
+  width: 28%;
+  max-width: 95px;
+  height: 3px;
+  border-radius: 4px;
+  background: #c7cacc;
+}
+.douyin-preview-device[data-landscape="true"] .douyin-device-status {
+  display: none;
+}
+.douyin-preview-device[data-landscape="true"] .douyin-preview-navigation {
+  height: 23px;
+  font-size: 11px;
+}
+.douyin-preview-device[data-landscape="true"] .douyin-device-home {
+  height: 7px;
+}
+.douyin-preview-screen {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.douyin-preview-screen .playable-player-page {
+  width: 100%;
+  height: 100%;
+}
+.douyin-preview-message {
+  max-width: 35em;
+  padding: 24px;
+  text-align: center;
+  color: #edf2f4;
+}
+.douyin-preview-message h2 {
+  margin: 12px 0 6px;
+  font-size: 18px;
+}
+.douyin-preview-message p {
+  margin: 10px 0 16px;
+}
+.douyin-preview-caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.douyin-preview-screen:has(> .douyin-preview-message) {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+.douyin-preview-screen .douyin-preview-message {
+  padding: 12px;
+  font-size: 13px;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-screen {
+  background: #f8fafb;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-message {
+  max-width: 260px;
+  color: #202e34;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-message svg {
+  color: #4d7774;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-message button {
+  border-color: #0f5d55;
+  color: #fff;
+  background: #0f5d55;
+}
+.playable-export-simulator .douyin-preview-toolbar button {
+  padding: 4px 8px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.playable-export-simulator .douyin-preview-caption {
+  font-size: 11px;
+}
+
+@media (max-width: 550px) {
+  .douyin-preview-toolbar {
+    gap: 5px;
+  }
+  .douyin-preview-tools {
+    gap: 5px;
+  }
+  .douyin-preview-toolbar button {
+    padding: 5px 7px;
+  }
+}

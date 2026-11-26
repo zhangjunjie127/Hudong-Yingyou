@@ -71,6 +71,11 @@ app and work on its interface or run the public checks. Development on
 localhost uses a local debug account when either Supabase value is missing.
 Click **Sign in** to use it.
 
+To develop with separate accounts and workspaces on Linux or WSL, use
+[`bun run dev:tenants`](docs/local-tenant-development.md). It serves its own
+sign-in page at <http://127.0.0.1:43130/>. The default manual mode uses accounts
+issued by the operator; verified email registration is a separate opt-in mode.
+
 New installations show a two-step welcome and model connection flow. Click
 **Start creating** on the provider screen after connecting a language model,
 or **Skip and start** to enter without setup. Connect a language model there or via
@@ -132,6 +137,8 @@ The [CI workflow](.github/workflows/ci.yml) runs on PRs and pushes to `dev` and
 types, tests, the renderer build, and the Node daemon/player build and startup.
 `test:node-runtime` builds the host and player before checking Node startup, so
 this sequence covers the full application build without building them twice.
+
+Windows workbench downloads are cross-built with Go 1.22 or newer during the renderer build. Run `go test ./...` in `desktop/douyin-workbench/` for the archive and native tool handoff checks. See [Windows workbench](docs/douyin-windows-workbench.md).
 
 ## Formatting
 

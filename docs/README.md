@@ -1,9 +1,14 @@
 # Documentation
 
+[Windows Douyin workbench](douyin-windows-workbench.md) covers the EXE export, local phone preview and Codex-assisted official IDE tests.
+
+
 Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for your first contribution.
 The [中文快速指引](contributing.zh-CN.md) summarizes the same workflow in Chinese.
 [maintaining.md](maintaining.md) covers triage, review, the `dev`/`main` transition,
 and release preparation.
+[Public account access](public-accounts.md) covers the live account service and recovery.
+[本机多账号开发](local-tenant-development.md) explains local accounts and workspace isolation.
 
 Product usage and project development workflows are described in the root-level
 [user manual](../使用者使用手册.md) and
@@ -45,6 +50,7 @@ Projects URL preserves its type filter, search (`q`), and name sorting
 [Git changes in Code](workspace-git.md) covers the read-only project changes
 view, its comparison baseline and refresh behavior.
 
+[Douyin web preview](douyin-web-preview.md) describes previewing the current export and opening an existing package locally in the browser.
 [Platform export research](platform-export-research.md) compares domestic and
 international game, interactive-video, and short-drama delivery formats, SDKs,
 developer tools, and the limits of the current exporters.

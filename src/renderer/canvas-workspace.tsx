@@ -1,3 +1,4 @@
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import { workspaceVersion } from "./workspace-version.js";
 import { useCanvasTables } from "./use-canvas-tables.js";
 import { Equal } from "typebox/value";
@@ -56,7 +57,7 @@ export function CanvasWorkspace({ project, headerActionsTarget = null, onLeaveRe
   const [expandedTable, setExpandedTable] = useState<{ id: string; mode: "edit" | "preview" }>();
   const assetPaths = useMemo(() => canvasAssetSources(project.id, workspace?.assets ?? [], workspace?.unavailableAssets), [project.id, workspace?.assets, workspace?.unavailableAssets]);
   const docsRef = useRef(docs); docsRef.current = docs;
-  const [activeId, setActiveId] = useState<string | undefined>(() => { try { return localStorage.getItem(`canvas-active:${project.id}`) ?? undefined; } catch { return undefined; } });
+  const [activeId, setActiveId] = useState<string | undefined>(() => { try { return localStorage.getItem(workspaceStorageKey(`canvas-active:${project.id}`)) ?? undefined; } catch { return undefined; } });
   const [selectedNodes, setSelectedNodes] = useState<AssetCanvasNode[]>([]);
   const [boardConflict, setBoardConflict] = useState<CanvasBoardConflict>();
   const [boardOptions, setBoardOptions] = useState<{ id: string; x: number; y: number }>();
@@ -112,7 +113,7 @@ export function CanvasWorkspace({ project, headerActionsTarget = null, onLeaveRe
   useEffect(() => { onLeaveReady?.(leave); return () => onLeaveReady?.(undefined); }, [leave, onLeaveReady]);
   useEffect(() => { onSaveReady?.(flush); return () => onSaveReady?.(undefined); }, [flush, onSaveReady]);
   useEffect(() => { if (workspace && (singleBoard || !workspace.boards.some((board) => board.id === activeId))) setActiveId(workspace.boards[0]?.id); }, [workspace, activeId, singleBoard]);
-  useEffect(() => { if (activeId) { try { localStorage.setItem(`canvas-active:${project.id}`, activeId); } catch { /* Board selection remains usable without storage. */ } } }, [project.id, activeId]);
+  useEffect(() => { if (activeId) { try { localStorage.setItem(workspaceStorageKey(`canvas-active:${project.id}`), activeId); } catch { /* Board selection remains usable without storage. */ } } }, [project.id, activeId]);
   const boardName = workspace?.boards.find((board) => board.id === activeId)?.name;
   const selectionContext = JSON.stringify({ total: selectedNodes.length, nodes: selectedNodes.slice(0, 25).map((node) => ({ id: node.id, name: canvasNodeTitle(node, workspace?.documents, workspace?.assets, tableContents).slice(0, 80), type: node.type, ...(node.type === "document" ? { source: canvasDocumentPath(node.data.documentId) } : node.type === "table" ? { source: canvasTablePath(node.data.tableId) } : {}) })) });
   useEffect(() => {

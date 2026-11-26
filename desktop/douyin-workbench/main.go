@@ -441,20 +441,17 @@ func launch() error {
 		return e
 	}
 	base := filepath.Join(cache, "Puteng", "DouyinWorkbench")
-	s, close, e := newStudio(filepath.Join(base, "projects"), exe)
-	if e != nil {
-		return e
-	}
-	defer close()
 	f, e := os.Open(exe)
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	start, size, e := readOverlay(f)
+	start, size, mode, e := readOverlay(f)
 	if e != nil {
 		return e
 	}
+	projects := filepath.Join(base, "projects")
+	var loaded *project
 	if len(os.Args) == 2 && strings.HasSuffix(strings.ToLower(os.Args[1]), ".zip") {
 		z, e := os.Open(os.Args[1])
 		if e != nil {
@@ -465,19 +462,39 @@ func launch() error {
 		if e != nil {
 			return e
 		}
-		p, e := importZIP(z, st.Size(), s.projects, exe)
+		p, e := importZIP(z, st.Size(), projects, exe)
 		if e != nil {
 			return e
 		}
-		s.setProject(p)
+		loaded = &p
 	} else if size > 0 {
-		p, e := importZIP(io.NewSectionReader(f, start, size), size, s.projects, exe)
+		p, e := importZIP(io.NewSectionReader(f, start, size), size, projects, exe)
 		if e != nil {
 			return e
 		}
-		s.setProject(p)
+		if mode == ideFooterMagic && len(os.Args) == 1 {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			receipt := importInOfficialIDE(ctx, p)
+			if receipt.Status != "opened" {
+				showImportReceipt(receipt)
+			}
+			return nil
+		}
+		loaded = &p
 	}
-	return showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview"))
+	s, close, e := newStudio(projects, exe)
+	if e != nil {
+		return e
+	}
+	defer close()
+	if loaded != nil {
+		s.setProject(*loaded)
+	}
+	if e := showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview")); e != nil {
+		return fmt.Errorf("无法打开手机工作台，请确认已安装 Microsoft Edge WebView2 运行时：%w", e)
+	}
+	return nil
 }
 func main() {
 	if len(os.Args) > 1 {
@@ -513,7 +530,7 @@ func main() {
 		}
 	}
 	if e := launch(); e != nil {
-		notifyError("工作台未能打开：" + e.Error() + "。请确认已安装 Microsoft Edge WebView2 运行时。")
+		notifyError(e.Error())
 		os.Exit(1)
 	}
 }

@@ -26,7 +26,7 @@ export function wrapWindowsStory(
         }
         if (!size) throw new Error(t("storyPreview.windowsEmpty"));
         const tail = new Uint8Array(16);
-        tail.set(new TextEncoder().encode("HDWBPK01"));
+        tail.set(new TextEncoder().encode("HDIDE001"));
         new DataView(tail.buffer).setBigUint64(8, BigInt(size), true);
         c.enqueue(tail);
         c.close();
@@ -55,7 +55,7 @@ export async function windowsStoryDownload(
   const pe =
     b.byteLength >= 64 ? new DataView(b.buffer).getUint32(60, true) : 0;
   if (
-    meta.format !== "HDWBPK01" ||
+    meta.format !== "HDIDE001" ||
     b.length !== meta.bytes ||
     b.length < 256 ||
     b.length > 64 * 1024 ** 2 ||

@@ -81,6 +81,14 @@ func notifyError(s string) {
 	title, _ := syscall.UTF16PtrFromString("互动影游 · 抖音工作台")
 	d.Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10)
 }
+func showImportReceipt(r openReceipt) {
+	msg, _ := syscall.UTF16PtrFromString(r.Detail + "\n\n已准备好小程序工程：\n" + r.Target + "\n\n要打开这个文件夹吗？")
+	title, _ := syscall.UTF16PtrFromString("互动影游 · 导入抖音开发者工具")
+	choice, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x40|0x4|0x100)
+	if choice == 6 {
+		_ = openFolder(r.Target)
+	}
+}
 func showWindow(url, cache string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

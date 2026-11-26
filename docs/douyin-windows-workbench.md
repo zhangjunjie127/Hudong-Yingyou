@@ -1,6 +1,10 @@
 # Windows 抖音工作台
 
-在互动影游的「项目设置 → 导出抖音小程序」点「导出 Windows EXE」。作品和播放器随 EXE 一起下载。桌面工作台使用 Windows 10/11 x64 和 Microsoft Edge WebView2；本机试玩不需要 AppID、Codex、抖音登录或联网。「互动影游」首页另有不带作品的工作台，可导入本编辑器以前导出的完整 ZIP。
+在互动影游的「项目设置 → 导出抖音小程序」点「导出一键导入 EXE」。在 Windows 10/11 x64 双击下载的文件，会自动解包当前作品，并用抖音开发者工具打开里面的 `miniapp`，不需要手动选目录、安装 Codex 或运行 npm。先安装 Windows 版抖音开发者工具 4.5.7 或更高版本；首次运行时，若官方工具要求授权 `HudongWorkbench` 或信任工程，请在官方提示中自行决定。重复打开保留本机对工程的修改。导入不会上传、生成预览码或发布。
+
+一键导入只打开工程，不宣称编译或真机测试通过。成功时直接进入官方窗口；未能确认时，程序会说明原因，并可打开已经准备好的工程目录。可在工程旁的 `.hudong/last-open.json` 查看目标路径、请求状态和核实到的窗口 ID。仅安装旧版官方 tma 时，导入回执只能确认已发出打开请求。
+
+「互动影游」首页另有不带作品的 Windows 手机工作台，可导入以前导出的完整 ZIP。本机试玩使用 Microsoft Edge WebView2，不需要 AppID、Codex、抖音登录或联网。
 
 - 左侧为可交互的本机手机画面，可以旋转、播放和走剧情分支。
 - 「在抖音工具打开」直接请求打开当前工程；「仅运行本机检查」在本机校验剧情与媒体、检查包体积，用 Windows 抖音开发者工具 4.5.7+ 的 `douyinide` 按绝对路径锁定 `miniapp` 窗口、发起编译、核对入口页面并保存截图。官方弹出授权、信任或登录时，需要在官方工具中完成；只有打开请求，没有运行时证据时会显示待确认。
@@ -11,6 +15,6 @@
 
 项目保存在 `%LOCALAPPDATA%\Puteng\DouyinWorkbench\projects\`。重复导入相同 ZIP 保留已经修改的作品文件；「工程目录」打开 `miniapp/`、`web/` 和 `.hudong/last-test.json`。导入不会运行 ZIP 所带的命令脚本。本机预览使用工作台内置的成品播放器；官方 IDE 中的 web-view 读取工程配置的作品网址，域名过不了抖音校验时两者表现可能不同。
 
-构建：在仓库根目录运行 `node scripts/build-douyin-workbench.mjs`（需要 Bun 和 Go 1.22+）。通用程序在 `.runtime/windows-workbench/`。网页构建自动生成 `downloads/DouyinWorkbench.exe` 和校验信息；导出时把当前项目的 ZIP 追加到 PE，并在尾部写入八字节 `HDWBPK01` 和八字节小端 ZIP 长度。私有作品不放在公用下载目录。
+构建：在仓库根目录运行 `node scripts/build-douyin-workbench.mjs`（需要 Bun 和 Go 1.22+）。通用程序在 `.runtime/windows-workbench/`。网页构建自动生成 `downloads/DouyinWorkbench.exe` 和校验信息；导出时把当前项目的 ZIP 追加到 PE，并在尾部写入八字节 `HDIDE001` 和八字节小端 ZIP 长度。旧的 `HDWBPK01` 包仍会打开内置手机工作台。私有作品不放在公用下载目录。
 
 [抖音开发者工具官方 Skill](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/dev-tools/developer-instrument/ai/ide-skill) · [Codex 项目技能](https://developers.openai.com/codex/skills/) · [Codex 非交互运行](https://developers.openai.com/codex/noninteractive/)

@@ -138,8 +138,8 @@ func TestPortableProjectAndBoundaries(t *testing.T) {
 	os.WriteFile(overlay, packed.Bytes(), 0600)
 	f, _ := os.Open(overlay)
 	defer f.Close()
-	start, n, e := readOverlay(f)
-	if e != nil || start != 13 || n != int64(len(z)) {
+	start, n, mode, e := readOverlay(f)
+	if e != nil || mode != footerMagic || start != 13 || n != int64(len(z)) {
 		t.Fatalf("overlay %d %d %v", start, n, e)
 	}
 	s, close, e := newStudio(home, exe)
@@ -199,5 +199,39 @@ func TestOfficialEvidenceBoundToWindow(t *testing.T) {
 	file := officialTest(context.Background(), project{Root: root}, fake, func(n, s, d string) { steps = append(steps, step{n, s, d}) })
 	if file == "" || !validPNG(file) || len(steps) < 4 || strings.Contains(strings.Join(calls, ","), "open-project-window") {
 		t.Fatal(steps, calls)
+	}
+}
+
+func TestOneClickImportStaysInTargetAndSeparatesAuthorization(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "miniapp")
+	checkTarget := func(verb string, args ...string) {
+		t.Helper()
+		if verb != "open-project-window" || strings.Join(args, "|") != "--path|"+target+"|--type|app|--mode|lite" {
+			t.Fatalf("unexpected import: %s %v", verb, args)
+		}
+	}
+	calls := 0
+	r := openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			checkTarget(verb, args...)
+			return map[string]any{"ok": true}, nil
+		}
+		if verb != "get-project-windows-info" {
+			t.Fatalf("unexpected action: %s", verb)
+		}
+		return map[string]any{"codeWindows": []any{map[string]any{"id": "other", "path": filepath.Dir(target)}, map[string]any{"id": "mine", "path": target}}}, nil
+	})
+	if r.Status != "opened" || r.Window != "mine" || calls != 2 {
+		t.Fatalf("did not verify exact project: %+v", r)
+	}
+	calls = 0
+	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		checkTarget(verb, args...)
+		return nil, fmt.Errorf("authorization pending")
+	})
+	if calls != 1 || r.Status != "needs-attention" || r.Window != "" {
+		t.Fatalf("authorization was not respected: %+v", r)
 	}
 }

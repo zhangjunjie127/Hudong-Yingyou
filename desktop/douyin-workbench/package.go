@@ -18,6 +18,7 @@ import (
 )
 
 const footerMagic = "HDWBPK01"
+const ideFooterMagic = "HDIDE001"
 const maxBundle int64 = 4 << 30
 const maxEntry uint64 = 512 << 20
 
@@ -77,27 +78,28 @@ func portablePath(n string) bool {
 	}
 	return len(n) < 2048
 }
-func readOverlay(f *os.File) (start, size int64, err error) {
+func readOverlay(f *os.File) (start, size int64, mode string, err error) {
 	st, e := f.Stat()
 	if e != nil {
-		return 0, 0, e
+		return 0, 0, "", e
 	}
 	end := st.Size()
 	if end < 16 {
-		return end, 0, nil
+		return end, 0, "", nil
 	}
 	var footer [16]byte
 	if _, e = f.ReadAt(footer[:], end-16); e != nil {
-		return 0, 0, e
+		return 0, 0, "", e
 	}
-	if string(footer[:8]) != footerMagic {
-		return end, 0, nil
+	mode = string(footer[:8])
+	if mode != footerMagic && mode != ideFooterMagic {
+		return end, 0, "", nil
 	}
 	n := binary.LittleEndian.Uint64(footer[8:])
 	if n == 0 || n > uint64(maxBundle) || n > uint64(end-16) {
-		return 0, 0, errors.New("EXE 附带的作品不完整，请重新下载")
+		return 0, 0, "", errors.New("EXE 附带的作品不完整，请重新下载")
 	}
-	return end - 16 - int64(n), int64(n), nil
+	return end - 16 - int64(n), int64(n), mode, nil
 }
 func safeFile(root, rel string) (string, error) {
 	if !portablePath(rel) {
@@ -347,7 +349,7 @@ func installTools(root, exe string) error {
 		return e
 	}
 	defer self.Close()
-	length, _, e := readOverlay(self)
+	length, _, _, e := readOverlay(self)
 	if e != nil {
 		return e
 	}

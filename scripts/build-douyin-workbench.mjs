@@ -61,7 +61,7 @@ if (
   throw Error("Invalid Windows executable");
 const meta =
   JSON.stringify({
-    format: "HDWBPK01",
+    format: "HDIDE001",
     bytes: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   }) + "\n";

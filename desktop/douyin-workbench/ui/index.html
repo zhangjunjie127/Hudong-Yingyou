@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>互动影游 · 抖音工作台</title>
+    <link rel="stylesheet" href="/studio.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <i>影</i>
+        <div>抖音工作台<small>互动影游</small></div>
+      </div>
+      <span class="divider"></span><button id="import">导入 ZIP</button
+      ><button id="import-test">导入并用 Codex 测试</button
+      ><input
+        id="file"
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+      /><button data-act="open-ide" class="strong">在抖音工具打开</button
+      ><button data-act="qr" title="将工程交给抖音生成真机预览码">
+        生成真机码</button
+      ><span class="spacer"></span><button data-act="folder">工程目录</button>
+    </header>
+    <main>
+      <section class="stage">
+        <div class="bar">
+          <span class="led"></span><b>手机模拟器</b
+          ><span class="tag">本机画面</span><span class="spacer"></span
+          ><button id="rotate">切换横屏</button
+          ><button id="restart">从头播放</button>
+        </div>
+        <div class="arena">
+          <div id="phone" class="phone">
+            <div class="screen">
+              <div class="status">9:41 <i></i><span>▰</span></div>
+              <div class="nav">
+                <span id="title">互动影游</span
+                ><span class="capsule">••• │ ◉</span>
+              </div>
+              <div id="empty">
+                <span>影</span><b>把作品放进手机</b>
+                <p>导入完整的抖音小程序 ZIP<br />或双击从项目导出的 EXE</p>
+                <button id="pick">选择作品</button>
+              </div>
+              <iframe
+                id="frame"
+                sandbox="allow-scripts allow-same-origin"
+                allow="autoplay"
+                title="互动影游播放器"
+                hidden
+              ></iframe>
+              <div class="home"><i></i></div>
+            </div>
+          </div>
+        </div>
+        <footer><span id="meta">尚未导入作品</span></footer>
+      </section>
+      <aside>
+        <div class="bar">
+          <span class="spark">✧</span><b>Codex 联调</b
+          ><span class="tag">Windows</span>
+        </div>
+        <div class="side">
+          <h2 id="name">测试工作区</h2>
+          <p class="hint">
+            左侧试玩作品；工作台调用官方工具测试，Codex
+            根据真实回执分析。也可以直接交给桌面 Codex。
+          </p>
+          <div class="actions">
+            <button data-act="codex" class="primary">
+              本机联调 + Codex 分析</button
+            ><button data-act="desktop">打开桌面 Codex</button
+            ><button data-act="test">仅运行本机检查</button>
+          </div>
+          <label for="note">测试重点 <small>可选</small></label
+          ><textarea
+            id="note"
+            maxlength="500"
+            placeholder="例如：检查视频和剧情分支"
+          ></textarea>
+          <div class="separate"></div>
+          <h3>运行回执</h3>
+          <div id="message" aria-live="polite"></div>
+          <ol id="checks"></ol>
+          <pre id="ai"></pre>
+          <figure id="evidence" hidden>
+            <figcaption>本轮官方模拟器截图</figcaption>
+            <img id="official" alt="抖音开发者工具实际模拟器画面" />
+          </figure>
+          <img id="qr" alt="抖音真机预览码" hidden />
+          <p class="hint" id="skillhint">
+            桌面 Codex 可在这个工程中使用 <code>$douyin-workbench</code>。
+          </p>
+        </div>
+      </aside>
+    </main>
+    <script src="/studio.js"></script>
+  </body>
+</html>

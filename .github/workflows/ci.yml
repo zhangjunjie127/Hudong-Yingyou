@@ -22,6 +22,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.2"
+          cache-dependency-path: desktop/douyin-workbench/go.sum
+      - run: go test ./...
+        working-directory: desktop/douyin-workbench
       - run: bun install --frozen-lockfile
       - run: bun run changelog:check
       - run: bun run prepare:preinstalled-plugins

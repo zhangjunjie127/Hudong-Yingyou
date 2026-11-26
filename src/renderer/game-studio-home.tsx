@@ -129,7 +129,10 @@ export function GameStudioHome({
         >
           <div className="studio-section-heading">
             <h2 id="studio-projects-heading">{t("projects.recent")}</h2>
-            {projectType === "interactive-story" && <a className="studio-text-link" href="./douyin-preview.html" target="_blank" rel="noopener noreferrer"><Eye size={14} aria-hidden="true" />{t("storyPreview.zipViewer")}</a>}
+            {projectType === "interactive-story" && <>
+              <a className="studio-text-link" href="./downloads/DouyinWorkbench.exe" download="DouyinWorkbench.exe">{t("storyPreview.windowsStudio")}</a>
+              <a className="studio-text-link" href="./douyin-preview.html" target="_blank" rel="noopener noreferrer"><Eye size={14} aria-hidden="true" />{t("storyPreview.zipViewer")}</a>
+            </>}
             {phase === "error" ? (
               <button
                 className="studio-text-link"

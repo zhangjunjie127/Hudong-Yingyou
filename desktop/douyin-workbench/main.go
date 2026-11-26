@@ -1,0 +1,460 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime"
+	"net"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+type appState struct {
+	Project *project `json:"project"`
+	Preview string   `json:"preview"`
+	Busy    string   `json:"busy"`
+	Report  *report  `json:"report"`
+	Message string   `json:"message"`
+	Error   string   `json:"error"`
+	Codex   string   `json:"codex"`
+	QR      bool     `json:"qr"`
+}
+type studio struct {
+	mu                                                                   sync.Mutex
+	state                                                                appState
+	token, mediaToken, controlHost, origin, mediaHost, projects, exe, qr string
+	ctx                                                                  context.Context
+}
+
+func newStudio(home, exe string) (*studio, func(), error) {
+	a, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		return nil, nil, e
+	}
+	b, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		a.Close()
+		return nil, nil, e
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &studio{ctx: ctx, projects: home, exe: exe, controlHost: a.Addr().String(), origin: "http://" + a.Addr().String(), mediaHost: b.Addr().String(), token: nonce(), mediaToken: nonce()}
+	srv := &http.Server{Handler: http.HandlerFunc(s.control), ReadHeaderTimeout: 5 * time.Second}
+	media := &http.Server{Handler: http.HandlerFunc(s.media), ReadHeaderTimeout: 5 * time.Second}
+	go srv.Serve(a)
+	go media.Serve(b)
+	return s, func() { cancel(); _ = srv.Close(); _ = media.Close() }, nil
+}
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func (s *studio) setProject(p project) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mediaToken = nonce()
+	s.qr = ""
+	s.state = appState{Project: &p, Preview: "http://" + s.mediaHost + "/" + s.mediaToken + "/index.html"}
+	var r report
+	if jsonFile(filepath.Join(p.Root, ".hudong", "last-test.json"), 1<<20, &r) == nil && r.Root == p.Root {
+		s.state.Report = &r
+	}
+}
+func (s *studio) copyState() appState { s.mu.Lock(); defer s.mu.Unlock(); return s.state }
+func (s *studio) start(action string) (*project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Busy != "" {
+		return nil, errors.New("请等待当前操作结束")
+	}
+	if s.state.Project == nil && action != "import" {
+		return nil, errors.New("请先导入一个抖音小程序 ZIP")
+	}
+	s.state.Busy = action
+	s.state.Message = ""
+	s.state.Error = ""
+	if action == "codex" {
+		s.state.Codex = ""
+	}
+	if action == "qr" {
+		s.qr = ""
+		s.state.QR = false
+	}
+	return s.state.Project, nil
+}
+func (s *studio) control(w http.ResponseWriter, r *http.Request) {
+	if r.Host != s.controlHost {
+		http.Error(w, "invalid host", 403)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		if r.Method != "GET" && r.Method != "HEAD" {
+			w.WriteHeader(405)
+			return
+		}
+		n := strings.TrimPrefix(r.URL.Path, "/")
+		if n == "" {
+			n = "index.html"
+		}
+		if n != "index.html" && n != "studio.css" && n != "studio.js" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src http://"+s.mediaHost+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		b, _ := resources.ReadFile("ui/" + n)
+		w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(n)))
+		w.Write(b)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Workbench-Session")), []byte(s.token)) != 1 || (r.Method != "GET" && r.Header.Get("Origin") != s.origin) {
+		w.WriteHeader(403)
+		return
+	}
+	switch r.URL.Path {
+	case "/api/state":
+		if r.Method != "GET" {
+			w.WriteHeader(405)
+			return
+		}
+		writeJSON(w, 200, s.copyState())
+	case "/api/evidence":
+		if r.Method != "GET" {
+			w.WriteHeader(405)
+			return
+		}
+		state := s.copyState()
+		if state.Project == nil || state.Report == nil {
+			http.NotFound(w, r)
+			return
+		}
+		f := state.Report.Screenshot
+		if filepath.Dir(f) != filepath.Join(state.Project.Root, ".hudong") || !regexp.MustCompile(`^ide-[a-f0-9]{40}\.png$`).MatchString(filepath.Base(f)) || !validPNG(f) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		http.ServeFile(w, r, f)
+	case "/api/qr":
+		if r.Method != "GET" {
+			w.WriteHeader(405)
+			return
+		}
+		s.mu.Lock()
+		q := s.qr
+		s.mu.Unlock()
+		if q == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		http.ServeFile(w, r, q)
+	case "/api/import":
+		if r.Method != "POST" {
+			w.WriteHeader(405)
+			return
+		}
+		if _, e := s.start("import"); e != nil {
+			writeJSON(w, 409, e.Error())
+			return
+		}
+		defer func() { s.mu.Lock(); s.state.Busy = ""; s.mu.Unlock() }()
+		tmp, e := os.CreateTemp("", "douyin-import-*.zip")
+		if e != nil {
+			writeJSON(w, 500, "无法创建临时文件")
+			return
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		n, e := io.Copy(tmp, http.MaxBytesReader(w, r.Body, maxBundle))
+		if e != nil {
+			writeJSON(w, 400, "ZIP 不完整或超过 4 GiB")
+			return
+		}
+		p, e := importZIP(tmp, n, s.projects, s.exe)
+		if e != nil {
+			writeJSON(w, 400, e.Error())
+			return
+		}
+		s.setProject(p)
+		writeJSON(w, 200, s.copyState())
+	case "/api/action":
+		if r.Method != "POST" {
+			w.WriteHeader(405)
+			return
+		}
+		var q struct {
+			Action string
+			Note   string
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil || len([]rune(q.Note)) > 500 {
+			w.WriteHeader(400)
+			return
+		}
+		switch q.Action {
+		case "test", "open-ide", "codex", "desktop", "folder", "qr":
+		default:
+			w.WriteHeader(400)
+			return
+		}
+		p, e := s.start(q.Action)
+		if e != nil {
+			writeJSON(w, 409, e.Error())
+			return
+		}
+		go s.action(*p, q.Action, q.Note)
+		writeJSON(w, 202, s.copyState())
+	default:
+		http.NotFound(w, r)
+	}
+}
+func (s *studio) action(p project, action, note string) {
+	ctx, cancel := context.WithTimeout(s.ctx, 4*time.Minute)
+	defer cancel()
+	var rep *report
+	var msg, reason, agent, qr string
+	switch action {
+	case "open-ide":
+		node, tool := douyinTools()
+		if node != "" && tool != "" {
+			_, e := tma(ctx, p, "open", "")
+			if e != nil {
+				reason = e.Error()
+			} else {
+				msg = "已通过官方 tma 请求打开当前 miniapp；请在官方窗口确认信任和编译状态。"
+			}
+		} else if ideShim() != "" {
+			_, e := callIDE(ctx, "open-project-window", "--path", filepath.Join(p.Root, "miniapp"), "--type", "app", "--mode", "full")
+			if e != nil {
+				reason = e.Error()
+			} else {
+				msg = "已向抖音开发者工具发送打开当前工程的请求。"
+			}
+		} else {
+			reason = "未找到 Windows 抖音开发者工具，请先安装。"
+		}
+	case "test":
+		v := localTest(ctx, p, "")
+		rep = &v
+		if testFailed(v) {
+			reason = "部分本机检查未通过，请查看回执。"
+		} else {
+			msg = "本次本机检查已有回执；待确认项请在抖音工具中查看。"
+			if v.Screenshot != "" {
+				msg = "已确认官方模拟器的入口页面，并保存本轮截图。"
+			}
+		}
+	case "codex":
+		v := codexTest(ctx, p, note)
+		rep = v.Report
+		agent = v.Text
+		reason = v.Error
+	case "desktop":
+		cli := codexCLI()
+		if cli == "" {
+			reason = "未检测到 Windows 版 Codex CLI。"
+		} else if _, e := run(ctx, p.Root, "", cli, "app", p.Root); e != nil {
+			reason = "未能打开桌面 Codex，请在桌面应用中手动打开工程目录。"
+		} else {
+			if e := openCodexDraft(p.Root); e == nil {
+				msg = "桌面 Codex 已打开工程并收到预填的技能指令。请在桌面会话中点「发送」。"
+			} else {
+				msg = "已请求桌面 Codex 打开工程；在新会话中输入 $douyin-workbench 测试这个项目。"
+			}
+		}
+	case "folder":
+		if e := openFolder(p.Root); e != nil {
+			reason = e.Error()
+		} else {
+			msg = "已打开本机工程目录。"
+		}
+	case "qr":
+		q, e := runQR(ctx, p)
+		if e != nil {
+			reason = e.Error()
+		} else {
+			qr = q
+			msg = "真机预览码已生成，可使用抖音扫码。"
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rep != nil {
+		s.state.Report = rep
+	}
+	if action == "codex" {
+		s.state.Codex = agent
+	}
+	if qr != "" {
+		s.qr = qr
+		s.state.QR = true
+	}
+	s.state.Message = msg
+	s.state.Error = reason
+	s.state.Busy = ""
+}
+func (s *studio) media(w http.ResponseWriter, r *http.Request) {
+	if r.Host != s.mediaHost || (r.Method != "GET" && r.Method != "HEAD") {
+		w.WriteHeader(403)
+		return
+	}
+	s.mu.Lock()
+	prefix := "/" + s.mediaToken + "/"
+	p := s.state.Project
+	s.mu.Unlock()
+	if p == nil || !strings.HasPrefix(r.URL.Path, prefix) {
+		http.NotFound(w, r)
+		return
+	}
+	n := strings.TrimPrefix(r.URL.Path, prefix)
+	if !portablePath(n) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Permissions-Policy", "clipboard-read=(), clipboard-write=(), camera=(), microphone=(), geolocation=()")
+	w.Header().Set("Cache-Control", "no-store")
+	if n == "restart.html" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'")
+		io.WriteString(w, `<!doctype html><meta charset="utf-8"><script src="./restart.js"></script>`)
+		return
+	}
+	if n == "restart.js" {
+		w.Header().Set("Content-Type", "text/javascript")
+		io.WriteString(w, `fetch('./manifest.json').then(r=>r.json()).then(m=>{localStorage.removeItem('ohmygame:playable:'+m.scope);location.replace('./index.html')}).catch(()=>location.replace('./index.html'));`)
+		return
+	}
+	// Only the published definition and media come from the import. Never serve its HTML or executable scripts.
+	if n == "manifest.json" || n == "playable.json" || strings.HasPrefix(n, "assets/media/") {
+		if strings.HasPrefix(n, "assets/media/") {
+			if !regexp.MustCompile(`^assets/media/[a-zA-Z0-9_-]+\.(mp4|webm|mov|m4v|png|jpe?g|webp|gif|avif|mp3|wav|ogg|m4a|aac|woff2?|ttf|glb|bin)$`).MatchString(n) {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		f, e := safeFile(filepath.Join(p.Root, "web"), n)
+		if e != nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, f)
+		return
+	}
+	player, _ := fs.Sub(resources, "player")
+	f, e := player.Open(n)
+	if e != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	st, e := f.Stat()
+	if e != nil || st.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' blob:; connect-src 'self' blob:; media-src 'self' data: blob:; img-src 'self' data: blob:; font-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(n)))
+	_, _ = io.Copy(w, f)
+}
+func launch() error {
+	exe, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	cache, e := os.UserCacheDir()
+	if e != nil {
+		return e
+	}
+	base := filepath.Join(cache, "Puteng", "DouyinWorkbench")
+	s, close, e := newStudio(filepath.Join(base, "projects"), exe)
+	if e != nil {
+		return e
+	}
+	defer close()
+	f, e := os.Open(exe)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	start, size, e := readOverlay(f)
+	if e != nil {
+		return e
+	}
+	if len(os.Args) == 2 && strings.HasSuffix(strings.ToLower(os.Args[1]), ".zip") {
+		z, e := os.Open(os.Args[1])
+		if e != nil {
+			return e
+		}
+		defer z.Close()
+		st, e := z.Stat()
+		if e != nil {
+			return e
+		}
+		p, e := importZIP(z, st.Size(), s.projects, exe)
+		if e != nil {
+			return e
+		}
+		s.setProject(p)
+	} else if size > 0 {
+		p, e := importZIP(io.NewSectionReader(f, start, size), size, s.projects, exe)
+		if e != nil {
+			return e
+		}
+		s.setProject(p)
+	}
+	return showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview"))
+}
+func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "test", "codex-test":
+			p, e := helperRoot()
+			if e != nil {
+				fmt.Fprintln(os.Stderr, e)
+				os.Exit(2)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+			defer cancel()
+			if os.Args[1] == "codex-test" {
+				r := codexTest(ctx, p, "")
+				_ = json.NewEncoder(os.Stdout).Encode(r)
+				if r.Error != "" || r.Report == nil || testFailed(*r.Report) {
+					os.Exit(1)
+				}
+				if r.Report.Screenshot == "" {
+					os.Exit(2)
+				}
+				return
+			}
+			r := localTest(ctx, p, "")
+			_ = json.NewEncoder(os.Stdout).Encode(r)
+			if testFailed(r) {
+				os.Exit(1)
+			}
+			if r.Screenshot == "" {
+				os.Exit(2)
+			}
+			return
+		}
+	}
+	if e := launch(); e != nil {
+		notifyError("工作台未能打开：" + e.Error() + "。请确认已安装 Microsoft Edge WebView2 运行时。")
+		os.Exit(1)
+	}
+}

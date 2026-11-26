@@ -1,0 +1,156 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"fmt"
+	webview "github.com/jchv/go-webview2"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+func quietCommand(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func file(p string) bool         { s, e := os.Stat(p); return e == nil && !s.IsDir() }
+
+var located string
+var cliOnce sync.Once
+
+func codexCLI() string {
+	cliOnce.Do(func() {
+		pf := os.Getenv("SystemRoot")
+		ps := filepath.Join(pf, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if o, e := run(ctx, pf, "", ps, "-NoProfile", "-NoLogo", "-NonInteractive", "-Command", `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $p=Get-AppxPackage OpenAI.Codex | Select-Object -First 1; if($p){[Console]::Write((Join-Path $p.InstallLocation 'app\resources\codex.exe'))}`); e == nil {
+			v := strings.TrimSpace(o)
+			if filepath.IsAbs(v) && file(v) {
+				located = v
+				return
+			}
+		}
+		if v, e := exec.LookPath("codex.exe"); e == nil && filepath.IsAbs(v) {
+			located = v
+			return
+		}
+		vs, _ := filepath.Glob(filepath.Join(os.Getenv("LOCALAPPDATA"), "OpenAI", "Codex", "bin", "*", "codex.exe"))
+		var newest time.Time
+		for _, v := range vs {
+			if s, e := os.Stat(v); e == nil && s.ModTime().After(newest) {
+				newest = s.ModTime()
+				located = v
+			}
+		}
+		if located == "" {
+			v := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "codex", "codex.exe")
+			if file(v) {
+				located = v
+			}
+		}
+	})
+	return located
+}
+func douyinTools() (string, string) {
+	node, e := exec.LookPath("node.exe")
+	if e != nil || !filepath.IsAbs(node) {
+		return "", ""
+	}
+	roots := []string{filepath.Join(os.Getenv("APPDATA"), "npm")}
+	if p, e := exec.LookPath("tma.cmd"); e == nil && filepath.IsAbs(p) {
+		roots = append([]string{filepath.Dir(p)}, roots...)
+	}
+	for _, r := range roots {
+		m := filepath.Join(r, "node_modules", "tt-ide-cli")
+		if file(filepath.Join(m, "bin", "tma.js")) {
+			return node, m
+		}
+	}
+	return "", ""
+}
+func notifyError(s string) {
+	d := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW")
+	msg, _ := syscall.UTF16PtrFromString(s)
+	title, _ := syscall.UTF16PtrFromString("互动影游 · 抖音工作台")
+	d.Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10)
+}
+func showImportReceipt(r openReceipt) {
+	msg, _ := syscall.UTF16PtrFromString(r.Detail + "\n\n已准备好小程序工程：\n" + r.Target + "\n\n要打开这个文件夹吗？")
+	title, _ := syscall.UTF16PtrFromString("互动影游 · 导入抖音开发者工具")
+	choice, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x40|0x4|0x100)
+	if choice == 6 {
+		_ = openFolder(r.Target)
+	}
+}
+func showWindow(url, cache string) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	v := webview.NewWithOptions(webview.WebViewOptions{DataPath: cache, AutoFocus: true, WindowOptions: webview.WindowOptions{Title: "互动影游 · 抖音工作台", Width: 1320, Height: 850, Center: true}})
+	if v == nil {
+		return os.ErrNotExist
+	}
+	defer v.Destroy()
+	v.Navigate(url)
+	v.Run()
+	return nil
+}
+func openFolder(p string) error {
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), p)
+	return cmd.Start()
+}
+
+// Call the documented WindowsApps shim. Only fixed verbs, validated IDs and local,
+// generated paths are used. No archive text is ever interpolated by cmd.exe.
+func ideShim() string {
+	if v, e := exec.LookPath("douyinide.cmd"); e == nil && filepath.IsAbs(v) {
+		return v
+	}
+	v := filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "douyinide.cmd")
+	if file(v) {
+		return v
+	}
+	return ""
+}
+func officialOutput(ctx context.Context, shim string, args ...string) (string, error) {
+	parts := []string{shim}
+	parts = append(parts, args...)
+	for i, v := range parts {
+		if strings.ContainsAny(v, "\x22%\r\n!^") {
+			return "", fmt.Errorf("命令路径含有不受支持的字符")
+		}
+		parts[i] = "\"" + v + "\""
+	}
+	sys := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	cmd := exec.CommandContext(ctx, sys)
+	cmd.Dir = os.Getenv("SystemRoot")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CmdLine: "cmd.exe /d /v:off /s /c \"" + strings.Join(parts, " ") + "\""}
+	var o capped
+	cmd.Stdout = &o
+	cmd.Stderr = &o
+	cmd.WaitDelay = 2 * time.Second
+	e := cmd.Run()
+	if ctx.Err() != nil {
+		e = ctx.Err()
+	}
+	return o.b.String(), e
+}
+
+func openCodexDraft(root string) error {
+	draft := "$douyin-workbench 测试这个抖音小程序。核对官方窗口和模拟器回执；只测试，不上传或发布。"
+	link := "codex://threads/new?" + url.Values{"path": []string{root}, "prompt": []string{draft}}.Encode()
+	// Use percent-encoded spaces instead of form encoding for desktop URL handlers.
+	ptr, _ := syscall.UTF16PtrFromString(strings.ReplaceAll(link, "+", "%20"))
+	verb, _ := syscall.UTF16PtrFromString("open")
+	code, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(ptr)), 0, 0, 1)
+	if code <= 32 {
+		return fmt.Errorf("桌面应用未注册链接")
+	}
+	return nil
+}

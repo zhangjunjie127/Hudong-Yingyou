@@ -21,7 +21,9 @@
 
 前三种包的 `resources.json` 记录文件名和剧情引用，同名文件不互相覆盖。抖音小程序使用官方 [web-view 组件](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/component/open-capacity/web-view)：将 `web/` 单独部署到自己的 HTTPS 站点，在开放平台[验证业务域名](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/basic-ability/web-view-component)，并在开发者工具中选择自己的小程序 AppID。网址和 AppID 可在导出时填好，也可以解压后配置。此入口不生成小游戏工程，也不执行平台上传或审核。
 
-若正式校验仅发现剧情出口未连接，界面会列出出口并提供「导出预览工程」。预览包的文件名、工程标题和说明都标明预览，保留原图且不会自动补线；文件缺失、脚本编译错误等其他问题仍须修复。
+Windows 用户完整解压后可双击 `open-douyin.cmd`，也可直接在 IDE 中导入 `miniapp/`。包内 `douyin.cjs` 调用作者在 Windows 本机全局安装的官方 [tt-ide-cli](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/dev-tools/developer-instrument/development-assistance/ide-cli)：`size` 输出小程序体积，`preview` 成功后将本次二维码写在工程外的 `qr.png`，`upload "更新说明"` 上传开发版本。预览和上传先查体积；账号登录或 AppID token 均由本机官方工具管理。编辑器和 WSL 只负责生成 ZIP。按官方 web-view 文档，个人类型小程序暂不支持此播放器。
+
+若正式校验仅发现剧情出口未连接，界面会列出出口并提供「导出预览工程」。预览包的文件名、工程标题和说明都标明预览，保留原图且不会自动补线；其 Windows 助手也会拒绝上传。文件缺失、脚本编译错误等其他问题仍须修复。
 
 | 平台                                                | 官方交付形态                                                        | 当前工具能否直接导出可上架包                                                        |
 | --------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |

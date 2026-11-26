@@ -138,6 +138,8 @@ types, tests, the renderer build, and the Node daemon/player build and startup.
 `test:node-runtime` builds the host and player before checking Node startup, so
 this sequence covers the full application build without building them twice.
 
+Windows workbench downloads are cross-built with Go 1.22 or newer during the renderer build. Run `go test ./...` in `desktop/douyin-workbench/` for the archive and native tool handoff checks. See [Windows workbench](docs/douyin-windows-workbench.md).
+
 ## Formatting
 
 Match the surrounding style when editing an existing file and keep formatting

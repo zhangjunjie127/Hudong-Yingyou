@@ -25,6 +25,7 @@ it("requests write permission and exports into the chosen folder", async () => {
   const onExport = vi.fn(async () => {});
   try {
     await act(async () => root.render(<PlayableProjectSettingsDialog
+      beforeWebPreview={vi.fn(async () => {})}
       project={{ name: "test" } as never} graph={createNodeGraphFixture()}
       exporting={false} canExport onSave={vi.fn(async () => {})}
       onExport={onExport} onClose={vi.fn()} />));

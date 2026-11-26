@@ -215,8 +215,14 @@ function PreviewPanel({
       </div>
     );
   }
-  const content = input ? (
-    <div className="douyin-preview-device" data-landscape={landscape}>
+  const content = (
+    <div
+      className="douyin-preview-device"
+      data-landscape={landscape}
+      data-empty={!input}
+      role="region"
+      aria-label={t("storyPreview.simulator")}
+    >
       <div className="douyin-device-status" aria-hidden="true">
         <span>9:41</span>
         <i className="douyin-device-speaker" />
@@ -224,14 +230,15 @@ function PreviewPanel({
       </div>
       <div className="douyin-preview-navigation">
         <span>{title || projectName || t("storyPreview.title")}</span>
+        <span className="douyin-preview-capsule" aria-hidden="true">
+          <i>•••</i><i>◉</i>
+        </span>
       </div>
       <div className="douyin-preview-screen">{screen}</div>
       <div className="douyin-device-home" aria-hidden="true">
         <i />
       </div>
     </div>
-  ) : (
-    screen
   );
   return (
     <div className="douyin-preview-body">

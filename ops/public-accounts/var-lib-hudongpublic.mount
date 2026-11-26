@@ -1,0 +1,11 @@
+[Unit]
+Description=Bounded storage for public Hudong workspaces
+
+[Mount]
+What=/var/lib/hudong-public-volume/workspaces.ext4
+Where=/var/lib/hudongpublic
+Type=ext4
+Options=loop,nosuid,nodev,noexec
+
+[Install]
+WantedBy=multi-user.target

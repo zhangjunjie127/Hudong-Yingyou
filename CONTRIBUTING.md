@@ -71,6 +71,11 @@ app and work on its interface or run the public checks. Development on
 localhost uses a local debug account when either Supabase value is missing.
 Click **Sign in** to use it.
 
+To develop with separate accounts and workspaces on Linux or WSL, use
+[`bun run dev:tenants`](docs/local-tenant-development.md). It serves its own
+sign-in page at <http://127.0.0.1:43130/>. The default manual mode uses accounts
+issued by the operator; verified email registration is a separate opt-in mode.
+
 New installations show a two-step welcome and model connection flow. Click
 **Start creating** on the provider screen after connecting a language model,
 or **Skip and start** to enter without setup. Connect a language model there or via

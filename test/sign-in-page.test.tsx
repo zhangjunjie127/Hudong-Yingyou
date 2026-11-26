@@ -61,6 +61,15 @@ describe("Sign-in page", () => {
     expect(container.querySelector('input[name="confirm-password"]')).not.toBeNull();
   });
 
+  it("shows only assigned username and password controls when accounts are managed manually", async () => {
+    await act(async () => root.render(<SignInPage {...props({localAccount:true,manualAccounts:true})} />));
+    expect(container.querySelector('input[name="username"]')).not.toBeNull();
+    expect(container.querySelector('input[name="password"]')).not.toBeNull();
+    expect(container.querySelector('.sign-in-switch')).toBeNull();
+    expect(container.querySelector('input[type="email"]')).toBeNull();
+    expect(container.textContent).toContain(t("signIn.manualLoginDescription"));
+  });
+
   it("lets the user cancel an external provider sign-in", async () => {
     const view = props({ pendingProvider: "google" });
     await act(async () => root.render(<SignInPage {...view} />));

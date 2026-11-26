@@ -1,4 +1,5 @@
 import type { PluginMention } from "../shared/contracts.js";
+import { workspaceStorageKey } from "./local-tenant-session.js";
 
 export interface PromptHistory {
   entries: string[];
@@ -57,7 +58,7 @@ const HOME_PROMPT_HISTORY_LIMIT = 50;
 /** Prompts submitted from the home composers, oldest first. Each one starts a new project, so they have no conversation to come from. */
 export function loadHomePromptHistory(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): StoredPrompt[] {
   try {
-    const parsed: unknown = JSON.parse(storage?.getItem(HOME_PROMPT_HISTORY_KEY) ?? "[]");
+    const parsed: unknown = JSON.parse(storage?.getItem(workspaceStorageKey(HOME_PROMPT_HISTORY_KEY)) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((entry): entry is StoredPrompt => typeof entry?.prompt === "string" && Array.isArray(entry.mentions));
   } catch {
@@ -70,7 +71,7 @@ export function saveHomePrompt(entry: StoredPrompt, storage: Pick<Storage, "getI
   if (!prompt || !storage) return;
   const entries = [...loadHomePromptHistory(storage).filter((item) => item.prompt !== prompt), { prompt, mentions: entry.mentions }];
   try {
-    storage.setItem(HOME_PROMPT_HISTORY_KEY, JSON.stringify(entries.slice(-HOME_PROMPT_HISTORY_LIMIT)));
+    storage.setItem(workspaceStorageKey(HOME_PROMPT_HISTORY_KEY), JSON.stringify(entries.slice(-HOME_PROMPT_HISTORY_LIMIT)));
   } catch {
     // History is a convenience; a full or unavailable storage must not block project creation.
   }

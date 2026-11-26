@@ -1,5 +1,6 @@
 import type { DouyinMiniAppOptions, StoryDownloadFormat } from "../shared/story-download-formats.js";
 import { runtimeConnection } from "./runtime-connection.js";
+import { localTenantApiBase, localTenantMode } from "./local-tenant-session.js";
 import { assertWorkspaceVersion, observeWorkspaceVersion, workspaceVersion, type WorkspaceRequestInit } from "./workspace-version.js";
 import {
   RUNTIME_EVENT_TYPES,
@@ -1272,7 +1273,7 @@ export function playableSandboxUrl(): string {
 }
 
 export function apiUrl(path: string): string {
-  return `${API_BASE}${path}`;
+  return `${localTenantMode ? localTenantApiBase() : API_BASE}${path}`;
 }
 
 function projectRuntimeHeaders(projectId: string, version = workspaceVersion(projectId)): HeadersInit {

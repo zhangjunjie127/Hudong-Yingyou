@@ -8,6 +8,7 @@ import {
 } from "../shared/playable-screenplay-translation.js";
 import { translatePlayableScreenplay } from "./api.js";
 import { t } from "./i18n.js";
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import { Maximize, X } from "./icons.js";
 import { PanelResizeHandle } from "./panel-resize-handle.js";
 import { previewScreenplayEdit, type ScreenplayEditPreview } from "./screenplay-edit.js";
@@ -40,7 +41,7 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
   onDraftChange?: (draft: Draft) => void;
   onCommit: (tree: PlayableStoryTree, revision: string) => Promise<string | undefined>;
 }) {
-  const key = `screenplay-editor-draft:${projectId}`;
+  const key = workspaceStorageKey(`screenplay-editor-draft:${projectId}`);
   const source = tree.source?.screenplayText ?? formatPlayableScreenplayText(tree);
   const [draft, setDraft] = useState<Draft>(() => readDraft(key) ?? { revision, text: source });
   const previousSource = useRef({ key, revision, source });

@@ -1,3 +1,4 @@
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import { workspaceVersion } from "./workspace-version.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AGENT_REASONING_LEVELS, type AgentModelRef, type AgentReasoningLevel, type AssetCanvasTextGenerationSource } from "../shared/contracts.js";
@@ -54,8 +55,8 @@ export function useCanvasDocuments(projectId: string) {
   const mounted = useRef(true);
   const refreshCounter = useRef(0);
   const [version] = useState(() => workspaceVersion(projectId));
-  const recoveryKey = `canvas-documents:${projectId}${version === "0" ? "" : `:${version}`}`;
-  const generationKey = `canvas-document-generations:${projectId}`;
+  const recoveryKey = workspaceStorageKey(`canvas-documents:${projectId}${version === "0" ? "" : `:${version}`}`);
+  const generationKey = workspaceStorageKey(`canvas-document-generations:${projectId}`);
   const [generations, setGenerations] = useState<
     Record<string, DocumentGenerationState>
   >(() => readDocumentGenerations(generationKey));

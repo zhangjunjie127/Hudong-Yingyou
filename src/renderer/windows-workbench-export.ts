@@ -1,9 +1,11 @@
 import { t } from "./i18n.js";
 const BASE = "./downloads/DouyinWorkbench";
 const MAX_ZIP = 4 * 1024 ** 3;
+export type WindowsStoryContainer = "windows-exe" | "windows-preview-exe";
 export function wrapWindowsStory(
   launcher: Uint8Array,
   zip: ReadableStream<Uint8Array>,
+  container: WindowsStoryContainer = "windows-exe",
 ): ReadableStream<Uint8Array> {
   const reader = zip.getReader();
   let header = true,
@@ -26,7 +28,9 @@ export function wrapWindowsStory(
         }
         if (!size) throw new Error(t("storyPreview.windowsEmpty"));
         const tail = new Uint8Array(16);
-        tail.set(new TextEncoder().encode("HDIDE001"));
+        tail.set(new TextEncoder().encode(
+          container === "windows-preview-exe" ? "HDWBPK01" : "HDIDE001",
+        ));
         new DataView(tail.buffer).setBigUint64(8, BigInt(size), true);
         c.enqueue(tail);
         c.close();
@@ -43,6 +47,7 @@ export function wrapWindowsStory(
 }
 export async function windowsStoryDownload(
   downloadUrl: string,
+  container: WindowsStoryContainer = "windows-exe",
 ): Promise<ReadableStream<Uint8Array>> {
   const [info, template] = await Promise.all([
     fetch(BASE + ".json", { cache: "no-cache" }),
@@ -78,5 +83,5 @@ export async function windowsStoryDownload(
     !archive.headers.get("content-type")?.includes("application/zip")
   )
     throw new Error(t("storyPreview.windowsZipFailed"));
-  return wrapWindowsStory(b, archive.body);
+  return wrapWindowsStory(b, archive.body, container);
 }

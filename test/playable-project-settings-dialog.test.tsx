@@ -206,6 +206,18 @@ describe("Playable project settings dialog", () => {
     expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
   });
 
+  it("exports a local playable EXE without a URL or AppID and keeps that choice when retrying an unfinished story", async () => {
+    const onExport = vi.fn(async () => {});
+    onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));
+    await act(async () => root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
+    await act(async () => button("导出本机试玩 EXE").click());
+    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, undefined, "windows-preview-exe");
+    await act(async () => button("导出预览工程（保留未连接的出口）").click());
+    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", {previewUnconnected:true}, undefined, "windows-preview-exe");
+    expect(container.textContent).toContain("双击 EXE 即可在手机画面中试玩");
+  });
+
   it("opens the phone automatically, keeps the same story playable through export and releases it when switching formats", async () => {
     const close = vi.fn(async () => {});
     openProjectPreview.mockResolvedValue({

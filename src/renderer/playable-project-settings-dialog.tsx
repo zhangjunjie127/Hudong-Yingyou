@@ -21,6 +21,7 @@ import { Download, FolderOpen, LoaderCircle, Smartphone } from "./icons.js";
 import { chooseExportFolder, rememberedExportFolder, supportsExportFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
 import { t, translateText } from "./i18n.js";
+import type { WindowsStoryContainer } from "./windows-workbench-export.js";
 
 const exportCopy = {
   "video-assets": ["storySettings.exportVideos", "storySettings.exportVideosHint"],
@@ -47,7 +48,7 @@ export function PlayableProjectSettingsDialog({
   exporting: boolean;
   canExport: boolean;
   onSave: (viewport: Viewport) => Promise<void>;
-  onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory, container?: "windows-exe") => Promise<void>;
+  onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory, container?: WindowsStoryContainer) => Promise<void>;
   beforeWebPreview: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -78,7 +79,7 @@ export function PlayableProjectSettingsDialog({
   const [appId, setAppId] = useState("");
   const [canPreviewUnconnected, setCanPreviewUnconnected] = useState(false);
   const [exportFormat, setExportFormat] = useState<StoryExportFormat>(STORY_EXPORT_FORMATS[0]);
-  const [windowsExe, setWindowsExe] = useState(false);
+  const [windowsMode, setWindowsMode] = useState<WindowsStoryContainer>();
   const withSimulator = exportFormat === "douyin-mini-app";
   const viewport = selection ? canvasFormatPreset(selection).viewport : graph.viewport;
   const changed = viewport.width !== graph.viewport.width || viewport.height !== graph.viewport.height;
@@ -106,9 +107,9 @@ export function PlayableProjectSettingsDialog({
     }
   }
 
-  async function exportProject(previewUnconnected = false, exe = false): Promise<void> {
+  async function exportProject(previewUnconnected = false, container?: WindowsStoryContainer): Promise<void> {
     if (exportDisabled) return;
-    setWindowsExe(exe);
+    setWindowsMode(container);
     setError(undefined);
     setRequestedFormat(undefined);
     setCanPreviewUnconnected(false);
@@ -118,8 +119,8 @@ export function PlayableProjectSettingsDialog({
         return;
       }
       if (exportFormat === "douyin-mini-app") {
-        const url = playerUrl.trim();
-        const id = appId.trim();
+        const url = container === "windows-preview-exe" ? "" : playerUrl.trim();
+        const id = container === "windows-preview-exe" ? "" : appId.trim();
         if (url && !validDouyinPlayerUrl(url)) {
           setError(t("storySettings.invalidPlayerUrl"));
           return;
@@ -133,7 +134,7 @@ export function PlayableProjectSettingsDialog({
           ...(id ? { appId: id } : {}),
           ...(previewUnconnected ? { previewUnconnected: true } : {}),
         };
-        if (exe) await onExport(exportFormat, options, exportFolder, "windows-exe");
+        if (container) await onExport(exportFormat, options, exportFolder, container);
         else if (exportFolder) await onExport(exportFormat, options, exportFolder);
         else await onExport(exportFormat, options);
       } else {
@@ -206,7 +207,9 @@ export function PlayableProjectSettingsDialog({
       {exportFolder
         ? t("storySettings.exportFolderSaved", { name: exportFolder.name })
         : t("storySettings.downloadRequested")}
-      {withSimulator && windowsExe ? " " + t("storyPreview.windowsAfterDownload") : ""}
+      {withSimulator && windowsMode
+        ? " " + t(windowsMode === "windows-preview-exe" ? "storyPreview.windowsLocalAfterDownload" : "storyPreview.windowsAfterDownload")
+        : ""}
     </p>
   );
   return (
@@ -351,6 +354,9 @@ export function PlayableProjectSettingsDialog({
                   <p className="project-settings-hint">
                     {t("storySettings.miniAppSetup")}
                   </p>
+                  <p className="project-settings-hint">
+                    {t("storyPreview.windowsLocalExportHint")}
+                  </p>
                   <a
                     className="studio-text-link"
                     href="./douyin-preview.html"
@@ -387,7 +393,7 @@ export function PlayableProjectSettingsDialog({
                 type="button"
                 className="project-settings-browser"
                 disabled={exportDisabled}
-                onClick={() => void exportProject(true, windowsExe)}
+                onClick={() => void exportProject(true, windowsMode)}
               >
                 {t("storySettings.exportPreviewProject")}
               </button>
@@ -414,8 +420,11 @@ export function PlayableProjectSettingsDialog({
           </button>
         )}
         {withSimulator && downloadAction}
-        {withSimulator && <button type="button" className="project-settings-submit" disabled={exportDisabled} onClick={() => void exportProject(false, true)} title={t("storyPreview.windowsExportHint")}>
-          <Download size={14} />{t(exporting && windowsExe ? "storyPreview.windowsPacking" : "storyPreview.windowsExport")}
+        {withSimulator && <button type="button" disabled={exportDisabled} onClick={() => void exportProject(false, "windows-exe")} title={t("storyPreview.windowsExportHint")}>
+          <Download size={14} />{t(exporting && windowsMode === "windows-exe" ? "storyPreview.windowsPacking" : "storyPreview.windowsExport")}
+        </button>}
+        {withSimulator && <button type="button" className="project-settings-submit" disabled={exportDisabled} onClick={() => void exportProject(false, "windows-preview-exe")} title={t("storyPreview.windowsLocalExportHint")}>
+          <Download size={14} />{t(exporting && windowsMode === "windows-preview-exe" ? "storyPreview.windowsPacking" : "storyPreview.windowsLocalExport")}
         </button>}
       </footer>
     </ProjectSettingsDialogFrame>

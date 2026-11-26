@@ -13,10 +13,11 @@ const STORY_WIDTH_STORAGE_KEY = "ohmygame-story-panel-width";
 const MIN_STORY_WIDTH = 420;
 
 /** Shared chrome and layout for game and plugin workspaces. */
-export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = false, onHome, onExpandAgent, homeLabel = t("sidebar.home"), homeIcon = House, className = "", agent, children, agentSidePanel, agentSidePanelVisible = true }: {
+export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = false, agentOnly = false, onHome, onExpandAgent, homeLabel = t("sidebar.home"), homeIcon = House, className = "", agent, children, agentSidePanel, agentSidePanelVisible = true }: {
   chatLayout: ChatLayout;
   agentCollapsed: boolean;
   viewerCollapsed?: boolean;
+  agentOnly?: boolean;
   onHome: () => void;
   onExpandAgent: () => void;
   homeLabel?: string;
@@ -106,6 +107,8 @@ export function WorkspaceShell({ chatLayout, agentCollapsed, viewerCollapsed = f
     setAgentWidth(widthRef.current);
     saveWidth(widthRef.current);
   }
+
+  if (agentOnly) return <div className="playtest-agent-only">{agent}</div>;
 
   return <main ref={shell} className={`workspace-shell workspace-shell-chat-${chatLayout}${agentSidePanel !== undefined ? " workspace-shell-has-agent-side-panel" : ""}${sidePanelCollapsed ? " workspace-shell-story-panel-collapsed" : ""}${agentCollapsed ? " workspace-shell-agent-collapsed" : ""}${viewerCollapsed ? " workspace-shell-viewer-collapsed" : ""}${resizingAgent ? " workspace-shell-resizing" : ""} ${className}`}
     style={{ "--agent-width": `${agentWidth}px`, "--story-panel-width": `${sidePanelWidth}px` } as CSSProperties}>

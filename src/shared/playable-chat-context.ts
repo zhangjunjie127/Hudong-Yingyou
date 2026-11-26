@@ -8,7 +8,7 @@ import type { PlayablePickResult } from "./playable-picker.js";
  * its sources are, and the parts of it graph.json owns, so "this" in a
  * message needs no lookup.
  */
-export function playableNodeContext(graph: NodeGraph, nodeId: string): PromptContext | undefined {
+export function playableNodeContext(graph: NodeGraph, nodeId: string, location: "editor" | "playtest" = "editor"): PromptContext | undefined {
   const node = graph.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) return undefined;
   const signals = node.signals.map((signal) => {
@@ -20,7 +20,7 @@ export function playableNodeContext(graph: NodeGraph, nodeId: string): PromptCon
     kind: "playable-node",
     label: node.title,
     text: [
-      `The user has Node "${node.id}" (${node.title}) open in the Playable editor.${graph.entryNodeId === node.id ? " It is the Entry Node." : ""}`,
+      `The user has Node "${node.id}" (${node.title}) ${location === "playtest" ? "open in the Playtest preview" : "open in the Playable editor"}.${graph.entryNodeId === node.id ? " It is the Entry Node." : ""}`,
       `Sources: ${sourceFiles(node.source).join(", ")}`,
       signals.length ? `Signals:\n${signals.join("\n")}` : "Signals: none",
       `Assets: ${assetList(graph, node.assets)}`,

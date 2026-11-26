@@ -729,8 +729,14 @@ available through the game's Continue action, or from a chosen Scene with a
 new game (**Play from here** in a Workbench). A chosen start runs without
 saving, so the saved game is untouched.
 
-The Playtest window shows only the game. The author plays it as a player;
-reading the game's inner state is the Agent's work, not theirs. The editor's
+The Playtest window places an interactive phone preview beside the project's
+conversation. The current Scene is included as removable context when sending
+a message, and the same conversation and available model choices are used as in
+the editor. Rotate the phone to inspect a different orientation; the game keeps
+its own aspect ratio. After an Agent changes files, choose **Update preview** to
+load the new version. Updating restarts the current Playtest while retaining the
+saved game; an update that cannot load leaves the existing preview in place.
+The editor's
 Playtest arrow menu holds **Replay Playtest**, which restarts the Playtest window
 from the session's starting Scene with a new game. For a regular Playtest from
 the project's Start Scene, this clears the saved game. A chosen start made with
@@ -740,7 +746,7 @@ same save behavior. The Workbench's separate **Replay** button only restarts
 that Scene's local preview. These controls stay outside the game; desktop
 window controls and dragging use a native title bar outside the game surface.
 When something breaks, a short note says so and offers **Ask AI to fix**, which
-brings the editor forward on that Scene and fills the chat with where the player was,
+fills the adjacent chat with where the player was,
 the Exits they took, and the errors, ready to send.
 
 The [Story map](#story-map) shows which Scenes and Exits the author has

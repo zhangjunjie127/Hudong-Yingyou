@@ -28,7 +28,7 @@ export type AppRoute =
   | ({ page: "projects" } & ProjectListFilters)
   | { page: "settings"; section: SettingsSection; pluginId?: string }
   | { page: "plugin-builder"; sessionId: string }
-  | { page: "playtest"; projectId: string }
+  | { page: "playtest"; projectId: string; conversationId?: string }
   | { page: "thumbnail"; projectId: string; nodeId: string }
   | { page: "project"; projectId: string; conversationId?: string; view?: "design" };
 
@@ -64,10 +64,10 @@ export function parseAppRoute(hash: string): AppRoute {
   if (sidebarMatch?.[1] && SIDEBAR_PAGES.has(sidebarMatch[1] as SidebarRoutePage)) {
     return { page: sidebarMatch[1] as SidebarRoutePage };
   }
-  const playtestMatch = /^#\/playtest\/([^/]+)$/.exec(hash);
+  const playtestMatch = /^#\/playtest\/([^/]+)(?:\/conversations\/([^/]+))?$/.exec(hash);
   if (playtestMatch?.[1]) {
     try {
-      return { page: "playtest", projectId: decodeURIComponent(playtestMatch[1]) };
+      return { page: "playtest", projectId: decodeURIComponent(playtestMatch[1]), ...(playtestMatch[2] ? { conversationId: decodeURIComponent(playtestMatch[2]) } : {}) };
     } catch {
       return { page: "home" };
     }
@@ -135,6 +135,6 @@ export function conversationHash(projectId: string, conversationId: string, view
   return `${projectHash(projectId)}/conversations/${encodeURIComponent(conversationId)}${view ? "/design" : ""}`;
 }
 
-export function playtestHash(projectId: string): string {
-  return `#/playtest/${encodeURIComponent(projectId)}`;
+export function playtestHash(projectId: string, conversationId?: string): string {
+  return `#/playtest/${encodeURIComponent(projectId)}${conversationId ? `/conversations/${encodeURIComponent(conversationId)}` : ""}`;
 }

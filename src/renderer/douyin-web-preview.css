@@ -59,6 +59,10 @@
   border: 1px solid var(--border);
   background: #14212a;
 }
+.douyin-preview-standalone .douyin-preview-stage {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+}
 .douyin-preview-device {
   position: relative;
   container-type: inline-size;
@@ -132,11 +136,12 @@
   background: #73818a;
 }
 .douyin-preview-navigation {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
   height: clamp(21px, 9cqw, 38px);
-  padding: 0 12px;
+  padding: 0 clamp(43px, 20cqw, 75px);
   border-bottom: 1px solid #e5e8e9;
   color: #1c2428;
   background: #fafafa;
@@ -144,11 +149,32 @@
     600 clamp(10px, 3.5cqw, 15px)/1.25 system-ui,
     sans-serif;
 }
-.douyin-preview-navigation > span {
+.douyin-preview-navigation > span:first-child {
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.douyin-preview-capsule {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  height: clamp(16px, 6cqw, 24px);
+  border: 1px solid #d8dcde;
+  border-radius: 30px;
+  color: #222a2e;
+  background: #fafafa;
+  font: 600 clamp(8px, 3.2cqw, 12px)/1 system-ui, sans-serif;
+}
+.douyin-preview-capsule i {
+  padding: 0 clamp(4px, 2cqw, 7px);
+  font-style: normal;
+}
+.douyin-preview-capsule i + i {
+  border-left: 1px solid #d8dcde;
 }
 .douyin-device-home {
   display: grid;
@@ -209,6 +235,21 @@
 .douyin-preview-screen .douyin-preview-message {
   padding: 12px;
   font-size: 13px;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-screen {
+  background: #f8fafb;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-message {
+  max-width: 260px;
+  color: #202e34;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-message svg {
+  color: #4d7774;
+}
+.douyin-preview-device[data-empty="true"] .douyin-preview-message button {
+  border-color: #0f5d55;
+  color: #fff;
+  background: #0f5d55;
 }
 .playable-export-simulator .douyin-preview-toolbar button {
   padding: 4px 8px;

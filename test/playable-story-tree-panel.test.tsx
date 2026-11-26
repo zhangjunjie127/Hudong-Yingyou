@@ -100,7 +100,7 @@ const { tree } = vi.hoisted(() => {
 });
 
 import { PlayableStoryTreePanel } from "../src/renderer/playable-story-tree-panel.js";
-import { screenplayOverviewFingerprint } from "../src/renderer/screenplay-overview.js";
+import { parseScreenplayOverview, screenplayOverviewChunks, screenplayOverviewFingerprint } from "../src/renderer/screenplay-overview.js";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -213,9 +213,119 @@ it("automatically analyzes a saved screenplay and saves verifiable evidence by t
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(generate).toHaveBeenCalledWith("project-1", expect.any(String), { provider: "test", id: "model" }, undefined, undefined, undefined, 8_000);
+  expect(generate).toHaveBeenCalledWith("project-1", expect.any(String), { provider: "test", id: "model" }, "off", undefined, undefined, 8_000);
   expect(save.mock.calls[0]![1].overview?.evidence).toEqual([expect.objectContaining({ theme: "world", matched: true, quote: "城门每晚十点关闭" })]);
   expect(host.querySelector(".story-tree-screenplay-analysis")?.textContent).toContain("原文摘录");
+});
+
+it("resumes a failed screenplay analysis from revision-checked saved parts", async () => {
+  const source = structuredClone(tree) as PlayableStoryTree;
+  const sections = playableStoryTreeSections(source);
+  sections.forEach((section, index) => { section.scriptText = `测试场景${index + 1}的原始内容。`; });
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const valid = JSON.stringify({ world: "", outline: "场景概述", characters: [], props: [] });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText")
+    .mockResolvedValueOnce({ model: { provider: "test", id: "model" }, text: valid })
+    .mockRejectedValueOnce(new Error("The model reached the output limit. Try a shorter excerpt or another model."))
+    .mockRejectedValueOnce(new Error("The model reached the output limit. Try a shorter excerpt or another model."))
+    .mockResolvedValue({ model: { provider: "test", id: "model" }, text: valid });
+  let savedRevision = 1;
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree, revision) => {
+    expect(revision).toBe(`revision-${savedRevision}`);
+    savedRevision += 1;
+    return { tree: structuredClone(nextTree), revision: `revision-${savedRevision}` };
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const failed = save.mock.calls.at(-1)![1];
+  expect(failed.overviewDraft).toMatchObject({ status: "failed", parts: [{ id: expect.stringContaining("scene-1:") }] });
+  expect(failed.overview).toBeUndefined();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("模型输出达到长度上限");
+  await act(async () => {
+    [...host!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("AI 分析剧本"))?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const final = save.mock.calls.at(-1)![1];
+  expect(final.overview).toBeDefined();
+  expect(final.overviewDraft).toBeUndefined();
+  expect(playableStoryTreeSections(final).map((section) => section.scriptText)).toEqual(sections.map((section) => section.scriptText));
+  expect(generate.mock.calls.filter((call) => call[1].includes("测试场景1的原始内容"))).toHaveLength(1);
+  expect(generate.mock.calls.filter((call) => call[1].includes("测试场景2的原始内容"))).toHaveLength(3);
+});
+
+it("retries malformed fast analysis with the model's normal reasoning setting", async () => {
+  const source = structuredClone(tree) as PlayableStoryTree;
+  source.chapters[0]!.episodes[0]!.sections = [source.chapters[0]!.episodes[0]!.sections[0]!];
+  source.chapters[0]!.episodes = [source.chapters[0]!.episodes[0]!];
+  source.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "主角发现一封信。";
+  source.links = [];
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText")
+    .mockResolvedValueOnce({ model: { provider: "test", id: "model" }, text: "{invalid" })
+    .mockResolvedValueOnce({ model: { provider: "test", id: "model" }, text: JSON.stringify({ world: "", outline: "来信", characters: [], props: [] }) });
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(generate.mock.calls.map((call) => call[3])).toEqual(["off", undefined]);
+  expect(save.mock.calls.at(-1)![1].overview?.outline).toContain("来信");
+});
+
+it("does not reuse analysis parts from a different model", async () => {
+  const source = structuredClone(tree) as PlayableStoryTree;
+  source.chapters[0]!.episodes[0]!.sections = [source.chapters[0]!.episodes[0]!.sections[0]!];
+  source.chapters[0]!.episodes = [source.chapters[0]!.episodes[0]!];
+  source.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "主角发现一封信。";
+  source.links = [];
+  const sourceFingerprint = screenplayOverviewFingerprint(source);
+  const chunk = screenplayOverviewChunks(source)[0]!;
+  source.overviewDraft = {
+    sourceFingerprint, model: { provider: "test", id: "old-model" }, status: "failed",
+    parts: [{ id: chunk.id, label: chunk.label, overview: parseScreenplayOverview(JSON.stringify({ world: "", outline: "旧结果", characters: [], props: [] }), sourceFingerprint), evidence: [] }],
+  };
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText").mockResolvedValue({
+    model: { provider: "test", id: "new-model" }, text: JSON.stringify({ world: "", outline: "新结果", characters: [], props: [] }),
+  });
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "new-model" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(save.mock.calls.at(-1)![1].overview?.outline).toContain("新结果");
+});
+
+it("stops analysis if another tab changes the story before a progress save", async () => {
+  const source = structuredClone(tree) as PlayableStoryTree;
+  playableStoryTreeSections(source).slice(0, 2).forEach((section) => { section.scriptText = "原始场景。"; });
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText").mockResolvedValue({
+    model: { provider: "test", id: "model" }, text: JSON.stringify({ world: "", outline: "概述", characters: [], props: [] }),
+  });
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockRejectedValue(new Error("The story tree changed. Reload and try again."));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("The story tree changed");
 });
 
 it("continues three episodes after the existing screenplay without replacing it", async () => {

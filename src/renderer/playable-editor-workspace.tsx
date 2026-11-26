@@ -69,6 +69,7 @@ import {
   PLAYABLE_BUTTON_ASSET_SCALE_MIN,
   PLAYABLE_BUTTON_PRESET_STYLE,
   PLAYABLE_MOTION_ATTRIBUTES,
+  clearPlayableButtonImages,
   playableNoInputMode,
   removePlayableSignalAttributes,
   setPlayableNoInputMode,
@@ -104,9 +105,12 @@ import {
   replacePlayableElementText,
 } from "../shared/playable-text-edit.js";
 import {
+  annotatePlayableSourceLocations,
+  PLAYABLE_SOURCE_ATTRIBUTE,
+} from "../shared/playable-source-locations.js";
+import {
   clearPlayableBackdrop,
   playableBackdrop,
-  playableBackdropAsset,
   setPlayableBackdrop,
 } from "../shared/playable-backdrop.js";
 import {
@@ -171,6 +175,7 @@ import {
   PlayableCanvasContext,
 } from "./playable-node-card.js";
 import { getPlayableNodeButtonPreviews } from "./playable-node-button-preview.js";
+import { playableNodeCoverAsset } from "./playable-node-cover.js";
 import { routePlayableClipboardShortcut } from "./playable-editor-shortcuts.js";
 import {
   PlayableAddControl,
@@ -202,6 +207,36 @@ function sourceLocationForPick(
     pick.tag,
   );
   return current ? { ...original, ...current } : undefined;
+}
+
+/** Resolve the current selected button without relying on stale source offsets. */
+function sourceLocationForButtonReset(
+  html: string,
+  pick: PlayablePickResult,
+): ReturnType<typeof parsePlayableSourceLocation> {
+  const source = pick.source
+    ? parsePlayableSourceLocation(pick.source)
+    : undefined;
+  if (!source || pick.tag.toLowerCase() !== "button") return undefined;
+  try {
+    const annotated = annotatePlayableSourceLocations(html, source.file);
+    const document = new DOMParser().parseFromString(annotated, "text/html");
+    const matches = document.querySelectorAll(pick.cssPath);
+    if (matches.length !== 1 || matches[0]!.tagName.toLowerCase() !== "button")
+      return undefined;
+    const button = matches[0]!;
+    if (
+      (button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) || undefined) !==
+        pick.buttonAssetId ||
+      (button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset) || undefined) !==
+        pick.buttonPressedAssetId
+    ) return undefined;
+    const current = button.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE);
+    const location = current ? parsePlayableSourceLocation(current) : undefined;
+    return location?.file === source.file ? location : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A step to undo or redo: the codebase, and the source files as they were, when the step wrote any. */
@@ -1291,12 +1326,15 @@ export function PlayableEditorWorkspace({
       return false;
     const file = await getWorkspaceFile(projectId, location.file);
     const before = file.truncated ? undefined : file.content;
+    const currentLocation = before === undefined
+      ? undefined
+      : sourceLocationForPick(before, edit.pick);
     const html =
-      before === undefined
+      before === undefined || !currentLocation
         ? undefined
         : replacePlayableElementText(
             before,
-            location,
+            currentLocation,
             edit.sourceBefore ?? edit.before,
             edit.after,
           );
@@ -1458,7 +1496,9 @@ export function PlayableEditorWorkspace({
     const file = await getWorkspaceFile(projectId, location.file);
     const before = file.truncated ? undefined : file.content;
     if (before === undefined) return false;
-    const html = setPlayableElementAttributes(before, location, pick.tag, {
+    const currentLocation = sourceLocationForPick(before, pick);
+    if (!currentLocation) return false;
+    const html = setPlayableElementAttributes(before, currentLocation, pick.tag, {
       [PLAYABLE_MOTION_ATTRIBUTES.kind]: config?.kind,
       [PLAYABLE_MOTION_ATTRIBUTES.mode]: config?.mode,
       [PLAYABLE_MOTION_ATTRIBUTES.duration]:
@@ -1502,6 +1542,12 @@ export function PlayableEditorWorkspace({
       [PLAYABLE_MOTION_ATTRIBUTES.ringRotation]: config?.ringRotation,
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]: config?.buttonShape,
+      ...(config?.buttonTheme !== undefined
+        ? { [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: config.buttonTheme }
+        : {}),
+      ...(applyButtonPreset && pick.tag.toLowerCase() === "button"
+        ? { "data-putenggame-system-art": config?.buttonTheme === "system" ? "" : undefined }
+        : {}),
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: assetId ?? pick.buttonAssetId,
     });
     if (html === undefined) return false;
@@ -1539,7 +1585,7 @@ export function PlayableEditorWorkspace({
       for (const [property, value] of styles) {
         const styled = setPlayableElementStyle(
           updatedHtml,
-          location,
+          currentLocation,
           pick.tag,
           property,
           value,
@@ -1663,22 +1709,13 @@ export function PlayableEditorWorkspace({
     const file = await getWorkspaceFile(projectId, location.file);
     const before = file.truncated ? undefined : file.content;
     if (before === undefined) return undefined;
+    const currentLocation = sourceLocationForPick(before, pick);
+    if (!currentLocation) return undefined;
     const withAsset = addPlayableNodeAsset(graph, node.id, asset);
-    let html = setPlayableElementAttributes(before, location, pick.tag, {
+    const html = setPlayableElementAttributes(before, currentLocation, pick.tag, {
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: withAsset.assetId,
     });
     if (html === undefined) return undefined;
-    for (const [property, value] of [["background", "transparent"]] as const) {
-      const updated = setPlayableElementStyle(
-        html,
-        location,
-        pick.tag,
-        property,
-        value,
-      );
-      if (updated === undefined) return undefined;
-      html = updated;
-    }
     await writeSources(
       withAsset.graph,
       { [location.file]: html },
@@ -1721,6 +1758,29 @@ export function PlayableEditorWorkspace({
       t("playableWorkbench.historySetPressedState"),
     );
     return declared.assetId;
+  }
+
+  /** Remove custom images from this button only, preserving its other settings. */
+  async function resetButtonImages(pick: PlayablePickResult): Promise<boolean> {
+    const graph = (latestCodebase.current ?? codebase)?.graph;
+    const source = pick.source ? parsePlayableSourceLocation(pick.source) : undefined;
+    const node = graph?.nodes.find((candidate) => candidate.id === pick.nodeId);
+    if (!graph || !source || !node || node.source.html !== source.file) return false;
+    const file = await getWorkspaceFile(projectId, source.file);
+    const before = file.truncated ? undefined : file.content;
+    if (before === undefined) return false;
+    const location = sourceLocationForButtonReset(before, pick);
+    const html = location ? clearPlayableButtonImages(before, location) : undefined;
+    if (html === undefined) return false;
+    if (html !== before) {
+      await writeSources(
+        graph,
+        { [source.file]: html },
+        { [source.file]: before },
+        t("playableWorkbench.historyResetButtonImages"),
+      );
+    }
+    return true;
   }
 
   async function addButtonPreset(
@@ -2658,15 +2718,13 @@ export function PlayableEditorWorkspace({
       if (issue.phase === "compiler") failed.add(owner);
     }
     return nodes.map((node): PlayableFlowNode => {
-      const runtimeBackdrop = builtDefinition?.compiled.nodes[node.id]?.html
-        ? playableBackdropAsset(builtDefinition.compiled.nodes[node.id].html)
+      const coverAsset = graphMeta
+        ? playableNodeCoverAsset(
+            builtDefinition?.compiled.nodes[node.id]?.html,
+            node.data.node.assets,
+            graphMeta.assets,
+          )
         : undefined;
-      const coverAssetId =
-        runtimeBackdrop?.assetId ??
-        node.data.node.assets.find((id) => {
-          const type = graphMeta?.assets[id]?.type;
-          return type === "image" || type === "video";
-        });
       return {
         ...node,
         data: {
@@ -2682,9 +2740,7 @@ export function PlayableEditorWorkspace({
             : node.data.node.storyTreeDetached
               ? { storyTreeStatus: "detached" as const }
               : {}),
-          ...(coverAssetId
-            ? { coverAsset: graphMeta!.assets[coverAssetId] }
-            : {}),
+          ...(coverAsset ? { coverAsset } : {}),
           buttonPreviews: buttonPreviewsByNode.get(node.id) ?? [],
         },
       };
@@ -3025,9 +3081,7 @@ export function PlayableEditorWorkspace({
           {...(onSendToAgent ? { onSendToAgent } : {})}
           onWriteText={(edit) => trackSceneWrite(writeText(edit))}
           onWriteElementCopies={writeElementCopies}
-          onHistoryCommand={async (command) => {
-            await sceneHistoryCommand(command);
-          }}
+          onHistoryCommand={sceneHistoryCommand}
           elementClipboardCommand={elementClipboardCommand}
           onElementClipboardCommandApplied={(sequence) =>
             setElementClipboardCommand((current) =>
@@ -3039,6 +3093,7 @@ export function PlayableEditorWorkspace({
           onApplyButtonAppearance={writeButtonAppearance}
           onReplaceButtonAsset={replaceButtonAsset}
           onSetButtonPressedAsset={setButtonPressedAsset}
+          onResetButtonImages={(pick) => trackSceneWrite(resetButtonImages(pick))}
           onAddButtonPreset={(
             config,
             assetId,

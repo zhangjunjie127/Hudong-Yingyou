@@ -1116,6 +1116,10 @@ export function isPlayableFrameMessage(
       typeof value.edit.transform.scale === "number" &&
       Number.isFinite(value.edit.transform.scale) &&
       value.edit.transform.scale > 0 &&
+      [value.edit.transform.scaleX, value.edit.transform.scaleY].every(
+        (axis) => axis === undefined ||
+          (typeof axis === "number" && Number.isFinite(axis) && axis > 0),
+      ) &&
       typeof value.edit.transform.rotation === "number" &&
       Number.isFinite(value.edit.transform.rotation) &&
       (value.edit.transform.originX === undefined ||

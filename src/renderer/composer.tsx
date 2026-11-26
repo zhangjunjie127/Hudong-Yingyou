@@ -13,15 +13,14 @@ import { formatChatPrompt, PromptContextIcon, type ChatContextChip } from "./cha
 import { useComposerContextMenu } from "./composer-context-menu.js";
 import { activePluginMentions, extractLeadingPluginMention, formatComposerInvocation, formatSkillInvocation, insertMention, parseSkillInvocation, toPluginMention, type ComposerMention, type ComposerMentionQuery } from "./composer-mentions.js";
 import { ComposerCapabilityReferences } from "./composer-capability-references.js";
-import { generateCanvasText, getCanvasDocument } from "./canvas-api.js";
+import { getCanvasDocument } from "./canvas-api.js";
 import { canvasDocumentPath } from "../shared/canvas-document.js";
 import { composerDrafts, type ComposerDraft } from "./composer-drafts.js";
 import { t } from "./i18n.js";
 import type { AgentContextUsage } from "../shared/contracts.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import { PlayableBriefGuide } from "./playable-brief-guide.js";
-import { confirmedWritingPrompt, createWritingGuideDraft, writingGuideErrorMessage, type WritingGuideDraft } from "./writing-guide.js";
-import { WritingGuidePanel } from "./writing-guide-panel.js";
+import { writingGuideChatPrompt } from "./writing-guide.js";
 
 export type { ComposerDraft } from "./composer-drafts.js";
 
@@ -105,13 +104,6 @@ export function Composer({
   const draft = useSyncExternalStore(draftSession.subscribe, draftSession.getSnapshot, draftSession.getSnapshot);
   const { prompt, selectedSkill, selectedPlugin, mentions: pluginMentions, attachments, designReference, reference, planning, writingGuide, submitting } = draft;
   const updateDraft = draftSession.update;
-  const [writingGuideOpen, setWritingGuideOpen] = useState(() => {
-    const saved = draftSession.getSnapshot().writingGuide;
-    return Boolean(saved && !saved.submitted);
-  });
-  const [writingGuideRefining, setWritingGuideRefining] = useState(false);
-  const [writingGuideError, setWritingGuideError] = useState<string>();
-  const writingGuidePanel = useRef<HTMLDivElement>(null);
   const [referencingDesign, setReferencingDesign] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [history, setHistory] = useState(() => createPromptHistory(promptHistory.map((entry) => entry.prompt)));
@@ -133,7 +125,6 @@ export function Composer({
   }, []);
 
   async function submit(promptOverride?: string): Promise<boolean> {
-    if (writingGuideOpen && promptOverride === undefined) return false;
     const promptText = promptOverride?.trim() || prompt.trim();
     const value = formatComposerPrompt(selectedSkill, selectedPlugin, promptText);
     if (!conversationReady || (!value && attachments.length === 0) || stopping || draftSession.getSnapshot().submitting || !projectId) return false;
@@ -170,51 +161,24 @@ export function Composer({
     }
   }
 
-  function toggleWritingGuide(): void {
-    if (writingGuideOpen) {
-      setWritingGuideOpen(false);
-      return;
-    }
-    const current = draftSession.getSnapshot().writingGuide;
-    if (!current || current.submitted) updateDraft({ writingGuide: createWritingGuideDraft() });
-    setWritingGuideError(undefined);
-    setWritingGuideOpen(true);
-    requestAnimationFrame(() => writingGuidePanel.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
-  }
-
-  async function refineWritingGuide(instruction: string): Promise<string> {
-    if (!projectId) throw new Error(t("composer.writingGuide.projectUnavailable"));
-    const selectedTextModel = model && !isAgentRuntimeId(model.provider)
-      ? model
-      : models.find((candidate) => !isAgentRuntimeId(candidate.provider));
-    if (!selectedTextModel) throw new Error(t("composer.writingGuide.modelUnavailable"));
-    setWritingGuideRefining(true);
-    setWritingGuideError(undefined);
-    try {
-      const result = await generateCanvasText(projectId, instruction, selectedTextModel);
-      return result.text;
-    } catch (cause) {
-      setWritingGuideError(writingGuideErrorMessage(cause));
-      throw cause;
-    } finally {
-      setWritingGuideRefining(false);
-    }
-  }
-
-  async function confirmWritingGuide(brief: string): Promise<void> {
+  async function startWritingGuide(): Promise<void> {
+    if (!projectId || !conversationReady || running || stopping || draftSession.getSnapshot().submitting) return;
+    setAttachmentError(undefined);
     try {
       if (draftSession.getSnapshot().planning) {
         await togglePlanning(false);
         if (draftSession.getSnapshot().planning) return;
       }
-      const submitted = await submit(confirmedWritingPrompt(brief, draftSession.getSnapshot().prompt));
-      if (!submitted) return;
-      const current = draftSession.getSnapshot().writingGuide;
-      if (current) updateDraft({ writingGuide: { ...current, submitted: true } });
-      setWritingGuideOpen(false);
-      setWritingGuideError(undefined);
+      const guide = draftSession.getSnapshot().writingGuide;
+      updateDraft({ submitting: true });
+      const sent = await onSubmit(writingGuideChatPrompt(guide), [], [], "normal", [], [], []);
+      if (sent && guide && !guide.submitted) {
+        updateDraft((current) => current.writingGuide === guide ? { writingGuide: undefined } : {});
+      }
     } catch (cause) {
-      setWritingGuideError(cause instanceof Error ? cause.message : String(cause));
+      setAttachmentError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      updateDraft({ submitting: false });
     }
   }
 
@@ -465,25 +429,6 @@ export function Composer({
         onEdit={(item) => { void editPending(item); }}
       />
       {notice || attachmentError ? <p className="composer-error" role="alert">{attachmentError ?? notice}</p> : null}
-      {writingGuide && writingGuideOpen ? (
-        <div className="writing-guide-composer-entry" ref={writingGuidePanel}>
-          <WritingGuidePanel
-            value={writingGuide}
-            additionalPrompt={prompt}
-            disabled={!conversationReady || running || stopping || submitting}
-            refining={writingGuideRefining}
-            error={writingGuideError}
-            onChange={(value: WritingGuideDraft) => {
-              updateDraft({ writingGuide: value });
-              setWritingGuideError(undefined);
-            }}
-            onAdditionalPromptChange={changePrompt}
-            onRefine={refineWritingGuide}
-            onConfirm={(brief) => { void confirmWritingGuide(brief); }}
-            onClose={() => setWritingGuideOpen(false)}
-          />
-        </div>
-      ) : null}
       <PromptBox
         actions={<ComposerActions
           models={models} status={modelStatus} value={model} reasoningLevel={reasoningLevel}
@@ -491,7 +436,7 @@ export function Composer({
           disabled={!conversationReady || running || stopping || modelChanging}
           onChange={onModelChange} onReasoningChange={onReasoningChange}
           showStop={showStop} stopping={stopping} onStop={onStop}
-          sendDisabled={inputDisabled || writingGuideOpen || (!selectedSkill && !selectedPlugin && !prompt.trim() && attachments.length === 0) || stopping}
+          sendDisabled={inputDisabled || (!selectedSkill && !selectedPlugin && !prompt.trim() && attachments.length === 0) || stopping}
           sendLabel={running ? t("composer.queue") : t("composer.send")}
         />}
         content={<>
@@ -536,16 +481,15 @@ export function Composer({
           <>
             {contextMenu.button}
             <button
-              className={`composer-writing-guide-trigger${writingGuide ? " is-active" : ""}`}
+              className={`composer-writing-guide-trigger${writingGuide && !writingGuide.submitted ? " is-active" : ""}`}
               type="button"
               title={t("composer.writingGuide.welcome")}
-              aria-label={t(writingGuideOpen ? "composer.writingGuide.collapse" : "composer.writingGuide.trigger")}
-              aria-expanded={writingGuideOpen}
-              disabled={inputDisabled || stopping || Boolean(selectedSkill || selectedPlugin)}
-              onClick={toggleWritingGuide}
+              aria-label={t("composer.writingGuide.trigger")}
+              disabled={inputDisabled || running || stopping || Boolean(selectedSkill || selectedPlugin)}
+              onClick={() => { void startWritingGuide(); }}
             >
               <Sparkles size={14} aria-hidden="true" />
-              <span>{t(writingGuideOpen ? "composer.writingGuide.collapse" : "composer.writingGuide.trigger")}</span>
+              <span>{t("composer.writingGuide.trigger")}</span>
             </button>
             <button
               className="composer-brief-guide brief-guide-entry"

@@ -25,11 +25,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function renderComposer() {
+function renderComposer(projectId = crypto.randomUUID(), initialPrompt = "") {
   return root.render(
     <Composer
-      projectId={crypto.randomUUID()}
+      projectId={projectId}
       conversationId="novel-conversation"
+      initialDraft={{ prompt: initialPrompt, mentions: [] }}
       conversationReady
       running={false}
       stopping={false}
@@ -78,5 +79,42 @@ describe("removed novel writing guide entry", () => {
     expect(onSubmit.mock.calls[0]?.[0]).toBe("普通聊天内容");
     expect(onSubmit.mock.calls[0]?.[6]).toEqual([]);
     expect(container.querySelector(".composer-novel-guide")).toBeNull();
+  });
+
+  it("starts the guide in the regular conversation without consuming the unsent draft", async () => {
+    await act(async () => renderComposer(undefined, "尚未发送的想法"));
+    await act(async () => container.querySelector<HTMLButtonElement>(".composer-writing-guide-trigger")!.click());
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]?.[0]).toContain("自然对话");
+    expect(onSubmit.mock.calls[0]?.[0]).toContain("可以点击的参考选项");
+    expect(onSubmit.mock.calls[0]?.[0]).toContain("两到三个");
+    expect(onSubmit.mock.calls[0]?.[0]).toContain("等我明确确认后再开始创作");
+    expect(onSubmit.mock.calls[0]?.slice(1)).toEqual([[], [], "normal", [], [], []]);
+    expect(container.querySelector(".writing-guide-options")).toBeNull();
+    expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("尚未发送的想法");
+  });
+
+  it("carries an unfinished guide into chat and retains it when sending fails", async () => {
+    const projectId = crypto.randomUUID();
+    const storageKey = `ohmygame:composer-draft:v1:${projectId}:novel-conversation`;
+    localStorage.setItem(storageKey, JSON.stringify({
+      version: 1, prompt: "", mentions: [], planning: false,
+      writingGuide: { stage: "questions", step: 1, answers: { genre: "suspense" }, revision: "背景设在海边", orderVersion: 3 },
+    }));
+    onSubmit.mockResolvedValueOnce(false);
+    try {
+      await act(async () => renderComposer(projectId));
+      const start = container.querySelector<HTMLButtonElement>(".composer-writing-guide-trigger")!;
+      await act(async () => start.click());
+      expect(onSubmit.mock.calls[0]?.[0]).toContain("悬疑推理");
+      expect(onSubmit.mock.calls[0]?.[0]).toContain("背景设在海边");
+      expect(JSON.parse(localStorage.getItem(storageKey)!).writingGuide).toBeDefined();
+      await act(async () => start.click());
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}").writingGuide).toBeUndefined();
+    } finally {
+      localStorage.removeItem(storageKey);
+    }
   });
 });

@@ -40,12 +40,6 @@ export function PlayableStoryTreeOutline({
       sectionById.has(link.fromSectionId) &&
       sectionById.has(link.toSectionId),
   );
-  const sectionsWithIncomingRoute = new Set(
-    activeLinks.map((link) => link.toSectionId),
-  );
-  const sectionsWithOutgoingRoute = new Set(
-    activeLinks.map((link) => link.fromSectionId),
-  );
   const canvasEndingNodeIdSet = new Set(canvasEndingNodeIds ?? []);
   const [collapsedEpisodes, setCollapsedEpisodes] = useState<Set<string>>(
     () => new Set(),
@@ -158,22 +152,6 @@ export function PlayableStoryTreeOutline({
                                         section.id === selectedSectionId
                                       }
                                       onSelectSection={onSelectSection}
-                                      missingIncoming={
-                                        section.id !== sections[0]?.id &&
-                                        !sectionsWithIncomingRoute.has(
-                                          section.id,
-                                        )
-                                      }
-                                      missingOutgoing={
-                                        !playableStoryTreeSectionIsEnding(
-                                          section,
-                                          canvasEndingNodeIdSet,
-                                          finalActiveSectionId,
-                                        ) &&
-                                        !sectionsWithOutgoingRoute.has(
-                                          section.id,
-                                        )
-                                      }
                                       ending={playableStoryTreeSectionIsEnding(
                                         section,
                                         canvasEndingNodeIdSet,
@@ -197,22 +175,6 @@ export function PlayableStoryTreeOutline({
                                 group.section.id === selectedSectionId
                               }
                               onSelectSection={onSelectSection}
-                              missingIncoming={
-                                group.section.id !== sections[0]?.id &&
-                                !sectionsWithIncomingRoute.has(
-                                  group.section.id,
-                                )
-                              }
-                              missingOutgoing={
-                                !playableStoryTreeSectionIsEnding(
-                                  group.section,
-                                  canvasEndingNodeIdSet,
-                                  finalActiveSectionId,
-                                ) &&
-                                !sectionsWithOutgoingRoute.has(
-                                  group.section.id,
-                                )
-                              }
                               ending={playableStoryTreeSectionIsEnding(
                                 group.section,
                                 canvasEndingNodeIdSet,
@@ -281,8 +243,6 @@ function StoryTreeOutlineSection({
   links,
   selected,
   onSelectSection,
-  missingIncoming,
-  missingOutgoing,
   ending,
 }: {
   section: PlayableStoryTreeSection;
@@ -290,8 +250,6 @@ function StoryTreeOutlineSection({
   links: PlayableStoryTree["links"];
   selected: boolean;
   onSelectSection: (sectionId: string) => void;
-  missingIncoming: boolean;
-  missingOutgoing: boolean;
   ending: boolean;
 }) {
   const hasDetails =
@@ -335,16 +293,6 @@ function StoryTreeOutlineSection({
         {section.sourcePending ? (
           <small className="story-tree-outline-review">
             {t("storyTree.needsReview")}
-          </small>
-        ) : null}
-        {missingIncoming ? (
-          <small className="story-tree-route-missing">
-            {t("storyTree.missingIncomingRoute")}
-          </small>
-        ) : null}
-        {missingOutgoing ? (
-          <small className="story-tree-route-missing">
-            {t("storyTree.missingOutgoingRoute")}
           </small>
         ) : null}
       </div>

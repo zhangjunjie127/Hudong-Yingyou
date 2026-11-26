@@ -69,9 +69,11 @@ export function QuestionnaireCard({ request, onSubmit, onSkip }: QuestionnaireCa
       <header>
         <strong>{question.prompt}</strong>
         <div className="questionnaire-navigation">
-          <button type="button" onClick={() => move(index - 1)} disabled={submitting || index === 0} aria-label={t("questionnaire.previous")}><ArrowLeft size={14} /></button>
-          <span>{t("questionnaire.position", { current: index + 1, total: request.questions.length })}</span>
-          <button type="button" onClick={() => move(index + 1)} disabled={submitting || index === request.questions.length - 1} aria-label={t("questionnaire.next")}><ArrowRight size={14} /></button>
+          {request.questions.length > 1 ? <>
+            <button type="button" onClick={() => move(index - 1)} disabled={submitting || index === 0} aria-label={t("questionnaire.previous")}><ArrowLeft size={14} /></button>
+            <span>{t("questionnaire.position", { current: index + 1, total: request.questions.length })}</span>
+            <button type="button" onClick={() => move(index + 1)} disabled={submitting || index === request.questions.length - 1} aria-label={t("questionnaire.next")}><ArrowRight size={14} /></button>
+          </> : null}
           <button type="button" onClick={() => void skip()} disabled={submitting} aria-label={t("questionnaire.skipAll")}><X size={15} /></button>
         </div>
       </header>

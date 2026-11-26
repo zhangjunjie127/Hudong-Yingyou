@@ -85,6 +85,19 @@ export function writingGuideBrief(answers: WritingGuideDraft["answers"]): string
     .join("\n");
 }
 
+/** Start the guide in the normal conversation, carrying forward an unfinished form. */
+export function writingGuideChatPrompt(draft?: WritingGuideDraft): string {
+  const brief = draft && !draft.submitted
+    ? (draft.refinedBrief ?? writingGuideBrief(draft.answers)).trim()
+    : "";
+  const revision = draft && !draft.submitted ? draft.revision.trim() : "";
+  return [
+    t("composer.writingGuide.chatStart"),
+    ...(brief ? [`${t("composer.writingGuide.previousBrief")}：\n${brief}`] : []),
+    ...(revision ? [`${t("composer.writingGuide.previousRevision")}：\n${revision}`] : []),
+  ].join("\n\n");
+}
+
 export function writingGuideText(key: string, fallback = key): string {
   return String(t(key as ParseKeys, { defaultValue: fallback }));
 }

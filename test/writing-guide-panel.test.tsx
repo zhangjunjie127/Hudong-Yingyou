@@ -219,7 +219,9 @@ it("keeps a revised brief visible and asks before returning to old answers", asy
     expect(container.querySelector<HTMLTextAreaElement>(".writing-guide-final-brief")?.value).toBe("故事想法：红色日记");
     confirmDiscard.mockReturnValue(true);
     await act(async () => back.click());
-    expect(container.textContent).toContain("第 6 步");
+    expect(container.textContent).toContain("互动分支和结局怎么设计？");
+    expect(container.textContent).not.toContain("一起梳理创作需求");
+    expect(container.textContent).not.toContain("第 6 步");
   } finally {
     await act(async () => root.unmount());
     container.remove();

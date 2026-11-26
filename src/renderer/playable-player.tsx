@@ -105,6 +105,8 @@ export interface NodePlayerProps {
   onActivity?: () => void;
   /** Keeps the authoring preview's media position across source updates. */
   preserveMediaState?: PlayableMediaState;
+  /** Reinitializes an authoring preview after its live DOM diverges from source. */
+  refreshToken?: number;
   /** Removes the currently selected element without rebuilding the preview. */
   deleteCommand?: { sequence: number; picks: PlayablePickResult[] };
   /** Updates timed elements in the active preview without rebuilding it. */
@@ -154,6 +156,7 @@ export function NodePlayer({
   onMediaState,
   onActivity,
   preserveMediaState,
+  refreshToken,
   deleteCommand,
   appearanceTimingCommand,
   onAppearanceTimingCommandApplied,
@@ -211,7 +214,7 @@ export function NodePlayer({
   );
   const instanceId = useMemo(
     () => `playable-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    [definitionKey, previewKey],
+    [definitionKey, previewKey, refreshToken],
   );
   const [error, setError] = useState<string>();
   const [ready, setReady] = useState(false);

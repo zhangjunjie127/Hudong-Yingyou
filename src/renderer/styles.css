@@ -7108,11 +7108,6 @@ button {
   font-size: 10px;
 }
 
-.story-tree-route-missing {
-  color: var(--warning);
-  font-size: 10px;
-}
-
 .story-tree-episode {
   margin-left: 10px;
 }
@@ -10298,6 +10293,12 @@ button {
 }
 .timeline-skeleton span:nth-child(3) {
   width: 62%;
+}
+
+.questionnaire-history,
+.questionnaire-history > div {
+  display: grid;
+  gap: 8px;
 }
 
 .questionnaire-card {
@@ -18769,6 +18770,20 @@ button {
   align-items: center;
   gap: 6px;
 }
+.playable-preview-motion-button-state-assets.has-reset {
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) max-content;
+  gap: 4px;
+}
+.story-workbench-preview.has-side-panels
+  .playable-preview-motion-button-state-assets.has-reset {
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) max-content;
+}
+.playable-preview-motion-button-state-assets.has-reset > button {
+  min-height: 29px;
+  padding-inline: 3px;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .playable-preview-motion-button-state-assets > strong {
   grid-column: 1;
   white-space: nowrap;
@@ -18919,8 +18934,19 @@ button {
   flex: 0 0 auto;
   margin-top: 1px;
 }
-.playable-preview-button-label-control input {
+.playable-preview-button-label-control textarea {
   grid-column: 2;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--story-editor-surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
 }
 .playable-preview-motion-library button.is-danger {
   border-color: var(--danger, #c44);
@@ -19611,6 +19637,20 @@ button {
   border-radius: 6px;
   background: color-mix(in srgb, #267d56 5%, var(--surface-raised));
   scrollbar-width: thin;
+}
+
+.writing-guide-conversation {
+  position: relative;
+}
+
+.writing-guide-header.is-compact {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.writing-guide-question > :first-child {
+  padding-right: 38px;
 }
 
 .writing-guide-header,

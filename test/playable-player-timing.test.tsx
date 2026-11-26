@@ -133,6 +133,40 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("reinitializes an unchanged preview after undo and preserves the video position", async () => {
+  const props = { definition, assets: {}, saveKey: "preview", frameUrl: "about:blank", storage, preview };
+  await act(async () => root.render(<NodePlayer {...props} refreshToken={0} />));
+  const iframe = container.querySelector("iframe")!;
+  const messages: any[] = [];
+  Object.defineProperty(iframe.contentWindow!, "postMessage", {
+    configurable: true, value: (message: unknown) => messages.push(message),
+  });
+  await act(async () => { iframe.dispatchEvent(new Event("load")); await Promise.resolve(); });
+  const first = messages.find((message) => message.kind === "putenggame:playable:init");
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    data: { kind: "putenggame:playable:snapshot", instanceId: first.instanceId, snapshot: {} },
+  })));
+  await act(async () => {
+    root.render(<NodePlayer {...props} refreshToken={1}
+      preserveMediaState={{ currentTime: 22, duration: 100, paused: true }} />);
+    await Promise.resolve();
+  });
+  const starts = messages.filter((message) => message.kind === "putenggame:playable:init");
+  expect(starts).toHaveLength(2);
+  expect(starts[1].instanceId).not.toBe(first.instanceId);
+  await act(async () => window.dispatchEvent(new MessageEvent("message", {
+    data: { kind: "putenggame:playable:snapshot", instanceId: starts[1].instanceId, snapshot: {} },
+  })));
+  expect(messages).toContainEqual({
+    kind: "putenggame:playable:media-command", instanceId: starts[1].instanceId,
+    command: { command: "seek", time: 22 },
+  });
+  expect(messages).toContainEqual({
+    kind: "putenggame:playable:media-command", instanceId: starts[1].instanceId,
+    command: { command: "pause" },
+  });
+});
+
 it("sends timing updates to the active frame without initializing it again", async () => {
   const onApplied = vi.fn();
   const playerProps = {

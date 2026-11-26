@@ -332,6 +332,15 @@ describe("setPlayableElementTiming", () => {
 });
 
 describe("setPlayableElementTransform", () => {
+  it("persists independent horizontal and vertical scaling", () => {
+    const html = '<button>Text</button>';
+    const next = setPlayableElementTransform(html, { line: 1, column: 1 }, "button", {
+      scale: 1.5, scaleX: 2, scaleY: 1, rotation: 0,
+    });
+    expect(next).toContain("scale: 2 1");
+    expect(next).toContain("transform-origin: 50% 50%");
+  });
+
   it("writes scale and rotation without removing existing styles", () => {
     const next = setPlayableElementTransform(
       '<img class="hero" style="opacity: 0.8" src="hero.png" />',

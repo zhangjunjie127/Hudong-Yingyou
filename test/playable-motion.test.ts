@@ -6,7 +6,9 @@ import {
   PLAYABLE_BUTTON_PRESET_STYLE,
   PLAYABLE_BUTTON_THEMES,
   PLAYABLE_MOTION_ATTRIBUTES,
+  clearPlayableButtonImages,
   insertPlayableButtonPreset,
+  replacePlayableSignalButtonText,
   mountPlayableMotionElement,
   motionAttributes,
   parsePlayableMotionConfig,
@@ -79,7 +81,7 @@ it("uses translucent modern styling without overriding custom imagery", () => {
   cleanupCustom();
 });
 
-it("uses the approved ancient art for button states without replacing custom images", () => {
+it("uses the approved ancient art for button states without replacing custom images", async () => {
   const result = insertPlayableButtonPreset(
     "<main></main>", "scene.html", "putenggame-button-ancient", "next",
     "Next", {
@@ -98,6 +100,14 @@ it("uses the approved ancient art for button states without replacing custom ima
   expect(button.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.focus);
   button.dispatchEvent(new Event("pointerdown"));
   expect(button.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.pressed);
+  button.textContent = "First\nSecond";
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(button.style.backgroundSize).toBe("contain");
+  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toContain("lh");
+  expect(button.style.borderImageSource).toBe("");
+  button.textContent = "Next";
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toBe("");
   cleanup();
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "custom");
   const cleanupCustom = mountPlayableMotionElement(button, context);
@@ -107,7 +117,7 @@ it("uses the approved ancient art for button states without replacing custom ima
   cleanupCustom();
 });
 
-it("uses three independent system button states and preserves custom artwork", () => {
+it("uses three independent system button states and preserves custom artwork", async () => {
   const config = {
     kind: "button-feedback" as const,
     mode: "visual" as const,
@@ -127,12 +137,21 @@ it("uses three independent system button states and preserves custom artwork", (
   } as never;
   const cleanup = mountPlayableMotionElement(button, context);
   expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+  expect(button.style.backgroundSize).toBe("contain");
+  button.textContent = "First\nSecond";
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(button.style.aspectRatio).toBe("auto");
+  expect(button.style.borderImageSlice).toContain("fill");
   button.dispatchEvent(new Event("pointerenter"));
-  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.focus);
+  expect(button.style.borderImageSource.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
   button.dispatchEvent(new Event("pointerdown"));
-  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.pressed);
+  expect(button.style.borderImageSource.includes(SYSTEM_BUTTON_ART.click.pressed)).toBe(true);
   button.dispatchEvent(new Event("pointerup"));
-  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.focus);
+  expect(button.style.borderImageSource.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
+  button.textContent = "Next";
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(button.style.backgroundImage.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
+  expect(button.style.borderImageSource).toBe("");
   cleanup();
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "custom");
   const cleanupCustom = mountPlayableMotionElement(button, context);
@@ -148,7 +167,7 @@ it("keeps system progress artwork independent of the button base", () => {
   expect(SYSTEM_BUTTON_PROGRESS.track).not.toBe(SYSTEM_BUTTON_PROGRESS.fill);
 });
 
-it("keeps manually set preset dimensions fixed when text changes", () => {
+it("keeps authored dimensions and allows button text to remain visible", () => {
   const button = document.createElement("button");
   button.setAttribute("data-putenggame-button-preset", "");
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "button-feedback");
@@ -163,7 +182,9 @@ it("keeps manually set preset dimensions fixed when text changes", () => {
   expect(button.style.width).toBe("220px");
   expect(button.style.height).toBe("65px");
   expect(button.style.minWidth).toBe("0");
-  expect(button.style.overflow).toBe("hidden");
+  expect(button.style.overflow).toBe("visible");
+  expect(button.style.whiteSpace).toBe("pre");
+  expect(button.style.overflowWrap).toBe("normal");
   cleanup();
 });
 
@@ -258,6 +279,25 @@ it("applies themed button colors while preserving a custom background image", ()
   expect(button.style.borderColor).toContain("194, 151, 73");
   cleanup();
   expect(button.style.borderColor).toBe("");
+});
+
+it("clears only the selected button's two custom image references", () => {
+  const source = `<main>
+<button id="chosen" title='keep data-putenggame-button-asset="not-an-attribute"' data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset='pressed' data-putenggame-motion-press-effect="legacy" style="scale:2;translate:3px 4px">Text</button>
+<button id="other" data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed">Other</button></main>`;
+  const result = clearPlayableButtonImages(source, { line: 2, column: 1 });
+  expect(result).toBe(source
+    .replace(' data-putenggame-button-asset="normal"', "")
+    .replace(" data-putenggame-button-pressed-asset='pressed'", ""));
+  expect(result).toContain('data-putenggame-motion-press-effect="legacy"');
+  expect(result).toContain('data-putenggame-button-asset="normal"');
+  expect(clearPlayableButtonImages(source, { line: 1, column: 1 })).toBeUndefined();
+  expect(clearPlayableButtonImages('<button data-putenggame-button-asset=normal/>', { line: 1, column: 1 }))
+    .toBe('<button/>');
+  expect(clearPlayableButtonImages('<button data-putenggame-button-pressed-asset="only">Text</button>', { line: 1, column: 1 }))
+    .toBe('<button>Text</button>');
+  expect(clearPlayableButtonImages('<button>Text</button>', { line: 1, column: 1 }))
+    .toBe('<button>Text</button>');
 });
 
 it("removes only matching signal attributes from HTML tags", () => {
@@ -1006,9 +1046,11 @@ it("swaps the normal button image for the pressed image while held", () => {
       pointerType: "mouse",
     }),
   );
-  expect(pressed.style.visibility).toBe("visible");
-  expect(normal.style.visibility).toBe("hidden");
+  expect(pressed.style.visibility).toBe("hidden");
+  expect(normal.style.visibility).toBe("visible");
   expect(button.style.scale).toBe("1.5 1.5");
+  button.dispatchEvent(new PointerEvent("pointerdown", { button: 2, bubbles: true }));
+  expect(pressed.style.visibility).toBe("hidden");
   button.dispatchEvent(
     new PointerEvent("pointerleave", {
       bubbles: true,
@@ -1038,6 +1080,8 @@ it("swaps the normal button image for the pressed image while held", () => {
   expect(button.style.scale).toBe("1.5 1.5");
   expect(button.style.transition).toContain("transform 180ms ease");
   expect(button.style.transition).toContain("scale 120ms ease");
+  button.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  expect(pressed.style.visibility).toBe("hidden");
   button.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
   );
@@ -1050,6 +1094,10 @@ it("swaps the normal button image for the pressed image while held", () => {
   expect(pressed.style.visibility).toBe("hidden");
   expect(normal.style.visibility).toBe("visible");
   expect(button.style.scale).toBe("1.5 1.5");
+  button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  expect(pressed.style.visibility).toBe("visible");
+  button.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+  expect(pressed.style.visibility).toBe("hidden");
   button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   expect(pressed.style.visibility).toBe("visible");
   expect(normal.style.visibility).toBe("hidden");
@@ -1135,8 +1183,12 @@ it("shows hover feedback from XR pointer movement without treating touch as hove
   expect(xrMove.bubbles).toBe(true);
   button.dispatchEvent(xrMove);
 
-  expect(pressed.style.visibility).toBe("visible");
+  expect(pressed.style.visibility).toBe("hidden");
   expect(button.style.transform).toContain("scale(1.08)");
+  button.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "xr", button: 0, bubbles: true }));
+  expect(pressed.style.visibility).toBe("visible");
+  window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "xr" }));
+  expect(pressed.style.visibility).toBe("hidden");
 
   button.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "xr" }));
   button.dispatchEvent(
@@ -3377,7 +3429,7 @@ it("inserts a source-backed button preset with an independently connectable sign
     'data-putenggame-button-shape="rectangle"',
   );
   expect(inserted?.html).toContain(
-    "width:14cqw;height:5cqh;min-width:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;padding:1cqh 2cqw;border-radius:6px",
+    "min-width:14cqw;min-height:2.8125cqw;box-sizing:border-box;white-space:pre;overflow:visible;padding:0.5625cqw 2cqw;border-radius:6px",
   );
   expect(inserted?.html).toContain(
     'data-putenggame-motion-signal="button-1"',
@@ -3470,6 +3522,37 @@ it("inserts a video-end return button with both image states and its label", () 
   );
 });
 
+it("preserves explicit button line breaks in saved markup", () => {
+  const html = '<main><button data-signal="next">Old</button></main>';
+  expect(replacePlayableSignalButtonText(html, "node.html", "next", "First line\nSecond line"))
+    .toContain(">First line\nSecond line</button>");
+});
+
+it("allows a custom image button to grow for multiline text", async () => {
+  const button = document.createElement("button");
+  button.textContent = "First";
+  button.setAttribute("data-putenggame-button-preset", "");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "normal");
+  const cleanup = mountPlayableMotionElement(button, {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "/normal.png" },
+    state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: async () => {}, fail: async () => {}, back: async () => {}, connected: () => false },
+  });
+  const image = button.querySelector<HTMLImageElement>("img")!;
+  Object.defineProperty(image, "naturalWidth", { value: 600 });
+  Object.defineProperty(image, "naturalHeight", { value: 100 });
+  image.dispatchEvent(new Event("load"));
+  expect(button.style.aspectRatio).toBe("600 / 100");
+  button.querySelector<HTMLElement>("[data-putenggame-button-label]")!.textContent = "First\nSecond";
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(button.style.aspectRatio).toBe("auto");
+  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toContain("12lh");
+  cleanup();
+  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toBe("");
+});
+
 it("matches the return-button frame to its normal-state image ratio", () => {
   const button = document.createElement("button");
   button.style.width = "14cqw";
@@ -3534,7 +3617,7 @@ it("inserts the bouncing click preset as a rectangular control", () => {
   );
 
   expect(inserted?.html).toContain(
-    "width:14cqw;height:5cqh;min-width:0;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;padding:1cqh 2cqw;border-radius:6px",
+    "min-width:14cqw;min-height:2.8125cqw;box-sizing:border-box;white-space:pre;overflow:visible;padding:0.5625cqw 2cqw;border-radius:6px",
   );
   expect(inserted?.html).toContain(
     'data-putenggame-motion-feedback="bounce-hover-press"',
@@ -3645,7 +3728,7 @@ it("inserts the ripple-hint preset without visible button text", () => {
   expect(inserted?.html).toContain('aria-label="扩散提示"');
   expect(inserted?.html).toContain('data-putenggame-motion-feedback="ripple-hint"');
   expect(inserted?.html).toContain(
-    "width:2.2cqw;height:1.4cqh;min-width:0;min-height:0;padding:0;border-radius:3px",
+    "width:2.2cqw;height:1.2375cqw;min-width:0;min-height:0;padding:0;border-radius:3px",
   );
   expect(inserted?.html).toMatch(/<\/button>/);
   expect(inserted?.html).not.toContain(">扩散提示</button>");

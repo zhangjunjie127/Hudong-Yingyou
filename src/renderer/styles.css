@@ -7080,11 +7080,6 @@ button {
   font-size: 10px;
 }
 
-.story-tree-route-missing {
-  color: var(--warning);
-  font-size: 10px;
-}
-
 .story-tree-episode {
   margin-left: 10px;
 }
@@ -10270,6 +10265,12 @@ button {
 }
 .timeline-skeleton span:nth-child(3) {
   width: 62%;
+}
+
+.questionnaire-history,
+.questionnaire-history > div {
+  display: grid;
+  gap: 8px;
 }
 
 .questionnaire-card {
@@ -19565,6 +19566,20 @@ button {
   border-radius: 6px;
   background: color-mix(in srgb, #267d56 5%, var(--surface-raised));
   scrollbar-width: thin;
+}
+
+.writing-guide-conversation {
+  position: relative;
+}
+
+.writing-guide-header.is-compact {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.writing-guide-question > :first-child {
+  padding-right: 38px;
 }
 
 .writing-guide-header,

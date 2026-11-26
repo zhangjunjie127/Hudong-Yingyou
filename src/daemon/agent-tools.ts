@@ -34,7 +34,7 @@ const PI_BUILTIN_TOOL_NAMES = new Set(["read", "write", "edit", "bash", "grep", 
 export function activePiToolNames(enabledTools: readonly ToolId[], registeredToolNames: readonly string[] = [], webSearchEnabled = true): string[] {
   const ohMyGameToolNames = new Set(Object.values(PI_TOOL_NAMES));
   const extensionTools = registeredToolNames.filter((name) => !ohMyGameToolNames.has(name) && !PI_BUILTIN_TOOL_NAMES.has(name));
-  return [...new Set([...extensionTools, "read", "write", "edit", "bash", ...(webSearchEnabled ? ["web_search"] : []), "update_plan", "install_plugin", ...enabledTools.map((id) => PI_TOOL_NAMES[id]), ...(enabledTools.length && registeredToolNames.includes("generate_canvas_media") ? ["generate_canvas_media"] : [])])];
+  return [...new Set([...extensionTools, "read", "write", "edit", "bash", ...(webSearchEnabled ? ["web_search"] : []), "questionnaire", "update_plan", "install_plugin", ...enabledTools.map((id) => PI_TOOL_NAMES[id]), ...(enabledTools.length && registeredToolNames.includes("generate_canvas_media") ? ["generate_canvas_media"] : [])])];
 }
 
 export function planningPiToolNames(webSearchEnabled = true): string[] {
@@ -116,7 +116,7 @@ export function createAgentTools(
   return [defineTool({
     name: "questionnaire",
     label: "Ask Questions",
-    description: "Ask the user up to three high-impact clarifying questions when their answer is necessary to produce a correct plan. Do not ask for information you can discover from the project.",
+    description: "Ask the user up to three concise questions with selectable answers when requested for a guided conversation, or when an important choice needs clarification. Allow a custom answer unless the user explicitly restricts it. Do not ask for information already provided or discoverable from the project.",
     parameters: Type.Object({
       questions: Type.Array(Type.Object({
         id: Type.String({ minLength: 1, maxLength: 80, description: "Unique question identifier" }),
@@ -126,7 +126,7 @@ export function createAgentTools(
           label: Type.String({ minLength: 1, maxLength: 120, description: "Short option label" }),
           description: Type.Optional(Type.String({ maxLength: 300, description: "Optional explanation" })),
           recommended: Type.Optional(Type.Boolean({ description: "Whether this is the recommended option" })),
-        }), { minItems: 2, maxItems: 4 }),
+        }), { minItems: 2, maxItems: 3 }),
         allowOther: Type.Optional(Type.Boolean({ description: "Allow a custom answer; defaults to true" })),
       }), { minItems: 1, maxItems: 3 }),
     }),

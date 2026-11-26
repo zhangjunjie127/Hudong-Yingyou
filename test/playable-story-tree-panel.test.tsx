@@ -485,8 +485,8 @@ it("keeps screenplay and the read-only story tree visible side by side", async (
   expect(host.textContent).toContain("相信来信");
   expect(host.textContent).toContain("分支后果");
   expect(host.textContent).toContain("尾声");
-  expect(host.textContent).toContain("缺少入线");
-  expect(host.textContent).toContain("缺少出线");
+  expect(host.textContent).not.toContain("缺少入线");
+  expect(host.textContent).not.toContain("缺少出线");
   expect(host.querySelector(".story-tree-sync-status")).toBeNull();
   expect(
     host.querySelector(".story-tree-chapter-summary .story-tree-row-count")

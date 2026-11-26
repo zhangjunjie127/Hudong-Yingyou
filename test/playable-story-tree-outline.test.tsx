@@ -337,8 +337,8 @@ it("marks episodes whose confirmed story-tree routes are missing from the canvas
   expect(markup).not.toContain("story-tree-episode-warning");
   expect(markup).not.toContain("episode-warning");
   expect(markup).toContain("第二集");
-  expect(markup).toContain("story-tree-route-missing");
-  expect(markup).toContain("缺少入线");
+  expect(markup).not.toContain("story-tree-route-missing");
+  expect(markup).not.toContain("缺少入线");
   expect(markup).not.toContain("缺少出线");
   expect(markup).not.toContain("story-tree-interaction-marker");
 });

@@ -28,6 +28,13 @@ describe("puteng game system prompt", () => {
     expect(text).toContain("do not restart the writing guide");
   });
 
+  it("uses a question card for requested guided conversations", () => {
+    const text = prompt({ type: "interactive-story" });
+    expect(text).toContain("use questionnaire for one question at a time");
+    expect(text).toContain("two or three relevant options and allowOther enabled");
+    expect(text).toContain("Do not use questionnaire for routine chat");
+  });
+
   it("carries the Web Game platform contract in the system prompt", () => {
     const text = prompt({ type: "web-game" });
 

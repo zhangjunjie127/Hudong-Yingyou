@@ -131,16 +131,14 @@ export function WritingGuidePanel({
 
   return (
     <section className="writing-guide-panel writing-guide-conversation" aria-label={t("composer.writingGuide.title")}>
-      <header className="writing-guide-header">
-        <div>
+      <header className={`writing-guide-header${value.stage === "questions" ? " is-compact" : ""}`}>
+        {value.stage === "review" ? <div>
           <div className="writing-guide-heading">
             <Sparkles size={14} aria-hidden="true" />
-            <h2>{value.stage === "review" ? t("composer.writingGuide.reviewTitle") : t("composer.writingGuide.title")}</h2>
+            <h2>{t("composer.writingGuide.reviewTitle")}</h2>
           </div>
-          <p>{value.stage === "review"
-            ? t("composer.writingGuide.reviewDescription")
-            : t("composer.writingGuide.progress", { number: value.step + 1, total: QUESTIONS.length })}</p>
-        </div>
+          <p>{t("composer.writingGuide.reviewDescription")}</p>
+        </div> : null}
         <button type="button" className="icon-button" aria-label={t("composer.writingGuide.close")} title={t("composer.writingGuide.close")} onClick={onClose}>
           <X size={14} />
         </button>

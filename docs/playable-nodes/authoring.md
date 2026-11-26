@@ -41,6 +41,10 @@ The workspace keeps the current Interactive Story layout:
 
 - The chat panel keeps its existing placement preference and collapse
   behavior.
+- **Shape it together** starts an Agent conversation to explore the screenplay
+  brief. The Agent is asked to use a question card with two or three suggestions
+  and a custom answer, then summarize the requirements and wait for confirmation
+  before creating anything. Unfinished answers from the earlier guide are included.
 - On desktop, drag the dividers between Chat, Screenplay, Story Tree, and the
   canvas with the primary mouse button to adjust their widths. Default widths
   are unchanged; minimum widths keep the panes and canvas usable. Width

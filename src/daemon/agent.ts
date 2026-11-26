@@ -1364,7 +1364,7 @@ export class AgentManager {
   ): Promise<QuestionnaireResult> {
     const key = conversationKey(projectId, conversationId);
     const active = this.#activeTurns.get(key);
-    if (!active || active.mode !== "planning") throw new Error("Questions can only be asked during an active plan");
+    if (!active || active.ended) throw new Error("Questions require an active conversation turn");
     if (this.#questionnaires.has(key)) throw new Error("A questionnaire is already waiting for an answer");
     validateQuestionnaire(input.questions);
     const item: Extract<ThreadItem, { type: "userInputRequest" }> = {
@@ -1607,9 +1607,9 @@ export class AgentManager {
         this.#completeItem(projectId, active, {
           ...questionnaire.item,
           status: "failed",
-          error: normalizeAgentError("Planning ended before the questionnaire was answered"),
+          error: normalizeAgentError("The turn ended before the questionnaire was answered"),
         });
-        questionnaire.reject(new Error("Planning ended before the questionnaire was answered"));
+        questionnaire.reject(new Error("The turn ended before the questionnaire was answered"));
         this.#questionnaires.delete(key);
       }
       if (active.images.length && active.startedEventId !== undefined) this.events.expireThrough(projectId, active.startedEventId);

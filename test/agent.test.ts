@@ -760,7 +760,7 @@ describe("AgentManager", () => {
     await manager.close();
   });
 
-  it("pauses a planning turn for a questionnaire and resumes it with structured answers", async () => {
+  it.each(["planning", "normal"] as const)("pauses a %s turn for a questionnaire and resumes it with structured answers", async (mode) => {
     const session = new FakeSession();
     const prompt = deferred<void>();
     session.prompt.mockImplementation(() => prompt.promise);
@@ -769,7 +769,7 @@ describe("AgentManager", () => {
     const project = createProject();
     const conversation = createConversation(project);
 
-    const run = manager.prompt(project, conversation, "Plan this", [], [], "planning").result!;
+    const run = manager.prompt(project, conversation, "Discuss this", [], [], mode).result!;
     await vi.waitFor(() => expect(manager.agentState(conversation).status).toBe("running"));
     const pending = manager.askQuestionnaire(project.id, conversation.summary.id, "questionnaire-1", {
       questions: [{
@@ -784,8 +784,9 @@ describe("AgentManager", () => {
       data: { item: { type: "userInputRequest", requestId: "questionnaire-1", status: "inProgress" } },
     });
 
-    manager.answerQuestionnaire(project.id, conversation.summary.id, "questionnaire-1", [{ questionId: "scope", value: "game" }]);
-    await expect(pending).resolves.toMatchObject({ cancelled: false, answers: [{ value: "game", custom: false }] });
+    const answer = mode === "planning" ? "game" : "My own idea";
+    manager.answerQuestionnaire(project.id, conversation.summary.id, "questionnaire-1", [{ questionId: "scope", value: answer }]);
+    await expect(pending).resolves.toMatchObject({ cancelled: false, answers: [{ value: answer, custom: mode === "normal" }] });
     expect(events.since(project.id).at(-1)).toMatchObject({
       type: "item.completed",
       data: { item: { type: "userInputRequest", requestId: "questionnaire-1", status: "completed" } },

@@ -35,6 +35,20 @@ function AgentTimeline({ items, activeTurnId, failedTurnId, cancelledTurnId, ...
 }
 
 describe("AgentTimeline", () => {
+  it("keeps answered guide questions and the user's answers in the conversation", () => {
+    const answered: ThreadItem = {
+      id: "question", turnId: "turn-1", type: "userInputRequest", requestId: "request", status: "completed",
+      questions: [{ id: "genre", prompt: "What kind of story?", allowOther: true, options: [
+        { value: "mystery", label: "Mystery" }, { value: "fantasy", label: "Fantasy" },
+      ] }],
+      answers: [{ questionId: "genre", value: "custom", label: "My own idea", custom: true }],
+    };
+    for (const activeTurnId of ["turn-1", undefined]) {
+      const html = renderToStaticMarkup(<AgentTimeline items={[user(), answered]} activeTurnId={activeTurnId} />);
+      expect(html).toContain("What kind of story?");
+      expect(html).toContain("My own idea");
+    }
+  });
   it("shows guided screenplay progress and completion without exposing its body", () => {
     const request = { ...user(), text: "Write the screenplay for the episode range in the confirmed brief below" };
     const saved: ThreadItem = { id: "script", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "script", tool: "playable_save_screenplay", status: "completed", arguments: { screenplay: "SECRET_SCENE" }, output: "Screenplay saved" };
@@ -103,6 +117,12 @@ describe("AgentTimeline", () => {
     expect(html).not.toContain("Working for");
     expect(html).not.toContain("Worked");
     expect(html).not.toContain("<details");
+  });
+
+  it("shows that it is waiting when a question needs an answer", () => {
+    const html = renderToStaticMarkup(<AgentTimeline items={[user()]} activeTurnId="turn-1" waitingForInput />);
+    expect(html).toContain("Waiting for your answer");
+    expect(html).not.toContain("Thinking");
   });
 
   it("shows stopping immediately while the turn remains active", () => {

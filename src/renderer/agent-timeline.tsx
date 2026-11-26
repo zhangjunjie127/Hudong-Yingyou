@@ -226,8 +226,11 @@ const Turn = memo(function Turn({ turn, projectId, stopping = false, waitingForI
   return (
     <article className="agent-turn">
       <UserInput item={display.user} controls={userControls} />
+      {turn.items.filter((item): item is Extract<ThreadItem, { type: "userInputRequest" }> =>
+        item.type === "userInputRequest" && item.status === "completed" && Boolean(item.answers?.length),
+      ).map((item) => <QuestionnaireHistory key={item.id} item={item} />)}
       {showScreenplayStatus ? <p className="assistant-message" role="status">{t(active ? "timeline.screenplayWriting" : "timeline.screenplayCompleted")}</p> : null}
-      {!showScreenplayStatus && display.status === "inProgress" ? <ActiveWork display={display} now={now} stopping={stopping} /> : null}
+      {!showScreenplayStatus && display.status === "inProgress" ? <ActiveWork display={display} now={now} stopping={stopping} waitingForInput={waitingForInput} /> : null}
       {!showScreenplayStatus && display.status !== "inProgress" && (display.work.length > 0 || display.status === "cancelled") ? <CompletedWork display={display} /> : null}
       {!showScreenplayStatus ? display.messages.map((item) => <TimelineItem key={item.id} item={item} />) : null}
       {!showScreenplayStatus && display.finalMessages.length > 0
@@ -241,6 +244,18 @@ const Turn = memo(function Turn({ turn, projectId, stopping = false, waitingForI
   previous.waitingForInput === next.waitingForInput && previous.stopping === next.stopping && previous.steeringPending === next.steeringPending &&
   equalControls(previous.userControls, next.userControls) && equalControls(previous.assistantControls, next.assistantControls) &&
   previous.changeControls === next.changeControls);
+
+function QuestionnaireHistory({ item }: { item: Extract<ThreadItem, { type: "userInputRequest" }> }) {
+  return <div className="questionnaire-history">
+    {item.questions.map((question) => {
+      const answer = item.answers?.find((entry) => entry.questionId === question.id);
+      return answer ? <div key={question.id}>
+        <p className="assistant-message">{question.prompt}</p>
+        <div className="user-input"><div className="user-message">{answer.label}</div></div>
+      </div> : null;
+    })}
+  </div>;
+}
 
 function equalControls<T extends object>(previous: T, next: T): boolean {
   return (Object.keys(previous) as (keyof T)[]).every((key) => previous[key] === next[key]);
@@ -387,12 +402,12 @@ function ShimmerText({ text, active = true, className, title, role }: {
   );
 }
 
-function ActiveWork({ display, now, stopping }: { display: TurnDisplay; now: number; stopping: boolean }) {
-  const label = stopping ? t("timeline.stopping") : display.working ? t("timeline.workingFor", { duration: activeTurnDuration(display, now) }) : t("timeline.thinking");
+function ActiveWork({ display, now, stopping, waitingForInput }: { display: TurnDisplay; now: number; stopping: boolean; waitingForInput: boolean }) {
+  const label = stopping ? t("timeline.stopping") : waitingForInput ? t("timeline.waitingForAnswer") : display.working ? t("timeline.workingFor", { duration: activeTurnDuration(display, now) }) : t("timeline.thinking");
   return (
     <section className="work-activity work-activity-active">
       <div className={`work-summary work-summary-active${display.working ? "" : " work-summary-thinking"}`}>
-        <ShimmerText text={label} active={!display.working && !stopping} role={stopping ? "status" : undefined} />
+        <ShimmerText text={label} active={!display.working && !stopping && !waitingForInput} role={stopping || waitingForInput ? "status" : undefined} />
       </div>
       {!stopping && display.work.length > 0 ? (
         <div className="active-work-items">

@@ -205,8 +205,11 @@ prove that the claim follows from it, so authors must check the interpretation.
 Older analysis results without evidence remain readable and are marked for
 manual review. Analysis processes scene excerpts individually and saves a
 revision-checked draft after each completed excerpt, for screenplays of up to
-1,000 excerpts. If a request fails, retrying with the same model and unchanged
-screenplay resumes from the saved excerpts. Editing the screenplay or choosing
+1,000 excerpts. If a model runs out of output space, the editor requests the
+plot and evidence separately from the characters, locations and props, using
+the full original excerpt for both. It saves the excerpt only after both
+responses have been validated. If a request fails, retrying with the same model
+and unchanged screenplay resumes from the saved excerpts. Editing the screenplay or choosing
 another model starts a new analysis. Only a complete analysis replaces the
 published overview; the screenplay itself is not rewritten. For larger
 screenplays, intermediate excerpts remain in memory until the analysis finishes.

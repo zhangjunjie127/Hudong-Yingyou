@@ -77,13 +77,12 @@ import {
 } from "./story-tree-panes.js";
 import { ScreenplayEditor } from "./screenplay-editor.js";
 import {
+  analyzeScreenplayOverviewChunk,
   combineScreenplayOverviews,
-  parseScreenplayEvidence,
-  parseScreenplayOverview,
+  SCREENPLAY_OVERVIEW_OUTPUT_LIMIT,
   screenplayInteractionExperience,
   screenplayOverviewChunks,
   screenplayOverviewFingerprint,
-  screenplayOverviewInstruction,
   screenplayOverviewMatchesCurrentSource,
 } from "./screenplay-overview.js";
 import {
@@ -699,10 +698,6 @@ export function PlayableStoryTreePanel({
     let savedProgress = reusable.size > 0;
     try {
       for (const [index, chunk] of chunks.entries()) {
-        const instruction = screenplayOverviewInstruction(chunk.text);
-        if (instruction.length > 12_000 || new TextEncoder().encode(instruction).length > 30_000) {
-          throw new Error(`${chunk.label}: ${t("storyTree.overviewTooLong")}`);
-        }
         setNotice(t("storyTree.overviewProgress", { current: index + 1, total: chunks.length }));
         const cached = reusable.get(chunk.id);
         if (cached?.label === chunk.label) {
@@ -710,32 +705,12 @@ export function PlayableStoryTreePanel({
           continue;
         }
         pendingChunk = chunk.label;
-        const parseResult = (text: string) => {
-          try {
-            return {
-              overview: parseScreenplayOverview(text, sourceFingerprint),
-              evidence: parseScreenplayEvidence(text, chunk),
-            };
-          } catch {
-            throw new Error("Invalid overview");
+        const parsed = await analyzeScreenplayOverviewChunk(chunk, sourceFingerprint, async (instruction, reasoning, maxTokens) => {
+          if (instruction.length > 12_000 || new TextEncoder().encode(instruction).length > 30_000) {
+            throw new Error(t("storyTree.overviewTooLong"));
           }
-        };
-        let parsed: ReturnType<typeof parseResult>;
-        try {
-          const result = await generateCanvasText(projectId, instruction, model, "off", undefined, undefined, 8_000);
-          parsed = parseResult(result.text);
-        } catch (cause) {
-          const detail = errorText(cause);
-          const invalid = detail === "Invalid overview";
-          const outputLimit = detail === "The model reached the output limit. Try a shorter excerpt or another model.";
-          const empty = detail === "The language model returned no text";
-          const unsupported = detail === "The selected language model does not support this reasoning level";
-          if (!invalid && !outputLimit && !empty && !unsupported) throw cause;
-          const concise = `${instruction}\nKeep each field concise and include at most five evidence items.`;
-          const retryInstruction = concise.length <= 12_000 && new TextEncoder().encode(concise).length <= 30_000 ? concise : instruction;
-          const result = await generateCanvasText(projectId, retryInstruction, model, invalid || unsupported ? undefined : "off", undefined, undefined, 8_000);
-          parsed = parseResult(result.text);
-        }
+          return (await generateCanvasText(projectId, instruction, model, reasoning, undefined, undefined, maxTokens)).text;
+        });
         parts.push({ id: chunk.id, label: chunk.label, ...parsed });
         pendingChunk = undefined;
         // A revision-checked draft lets a later attempt resume without
@@ -782,7 +757,7 @@ export function PlayableStoryTreePanel({
         }
       }
       const detail = errorText(cause);
-      const message = detail === "The model reached the output limit. Try a shorter excerpt or another model."
+      const message = detail === SCREENPLAY_OVERVIEW_OUTPUT_LIMIT
         ? t("storyTree.overviewOutputLimit")
         : detail === "Invalid overview" || detail === "Invalid JSON object"
           ? t("storyTree.overviewInvalidResponse")

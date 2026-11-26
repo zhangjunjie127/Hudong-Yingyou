@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
+import { douyinWorkbenchDownloads } from "./scripts/douyin-workbench-vite.js";
 import { build as buildWithEsbuild } from "esbuild";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { parseChangelog } from "./src/shared/changelog.js";
@@ -23,6 +24,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       playableSandboxDevPlugin(),
       react(),
+      douyinWorkbenchDownloads(),
       ...(mode === LOCAL_TENANT_MODE ? [localTenantTurnstileCsp()] : []),
     ],
     build: {
@@ -48,7 +50,7 @@ export default defineConfig(({ mode }) => {
     server: {
       strictPort: true,
       allowedHosts,
-      watch: { ignored: ["**/.data/**", "**/dist/**"] },
+      watch: { ignored: ["**/.data/**", "**/dist/**", "**/desktop/douyin-workbench/player/**", "**/.runtime/windows-workbench/**"] },
       proxy: {
         "/api": {
           target: `http://127.0.0.1:${daemonPort}`,

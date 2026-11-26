@@ -197,6 +197,15 @@ describe("Playable project settings dialog", () => {
     expect(container.querySelector('footer [role="status"]')?.textContent).toContain("浏览器的下载列表");
   });
 
+  it("exports the current Douyin project as a Windows EXE from the same simulator", async () => {
+    const onExport=vi.fn(async()=>{});
+    await act(async()=>root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
+    await act(async()=>container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
+    await act(async()=>button("导出 Windows EXE").click());
+    expect(onExport).toHaveBeenCalledWith("douyin-mini-app",{},undefined,"windows-exe");
+    expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
+  });
+
   it("opens the phone automatically, keeps the same story playable through export and releases it when switching formats", async () => {
     const close = vi.fn(async () => {});
     openProjectPreview.mockResolvedValue({

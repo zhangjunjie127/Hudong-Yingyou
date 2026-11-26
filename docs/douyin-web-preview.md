@@ -18,3 +18,5 @@
 - 这是 H5 内容预览。抖音的业务域名、平台登录、API 和实际客户手机上的兼容性仍由开发者工具或真机验证。
 
 相关实现：`src/daemon/douyin-preview-routes.ts`、`src/renderer/douyin-web-preview.tsx`、`src/renderer/douyin-preview-zip.ts`。主要测试：`test/douyin-web-preview.test.ts`、`test/playable-export.test.ts`。
+
+同一导出窗口还可生成自带当前作品的 [Windows 抖音工作台 EXE](douyin-windows-workbench.md)，支持 Codex 和官方 IDE 联调。

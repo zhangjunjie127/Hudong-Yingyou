@@ -1,5 +1,8 @@
 # Documentation
 
+[Windows Douyin workbench](douyin-windows-workbench.md) covers the EXE export, local phone preview and Codex-assisted official IDE tests.
+
+
 Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for your first contribution.
 The [中文快速指引](contributing.zh-CN.md) summarizes the same workflow in Chinese.
 [maintaining.md](maintaining.md) covers triage, review, the `dev`/`main` transition,

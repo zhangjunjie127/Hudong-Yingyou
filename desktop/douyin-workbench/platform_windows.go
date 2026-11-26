@@ -81,6 +81,14 @@ func notifyError(s string) {
 	title, _ := syscall.UTF16PtrFromString("互动影游 · 抖音工作台")
 	d.Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10)
 }
+func showImportReceipt(r openReceipt) {
+	msg, _ := syscall.UTF16PtrFromString(r.Detail + "\n\n已准备好小程序工程：\n" + r.Target + "\n\n要打开这个文件夹吗？")
+	title, _ := syscall.UTF16PtrFromString("互动影游 · 导入抖音开发者工具")
+	choice, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x40|0x4|0x100)
+	if choice == 6 {
+		_ = openFolder(r.Target)
+	}
+}
 func showWindow(url, cache string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -135,8 +143,8 @@ func officialOutput(ctx context.Context, shim string, args ...string) (string, e
 }
 
 func openCodexDraft(root string) error {
-	draft := "请在本机 Windows 的 " + root + " 工程中使用 $douyin-workbench 测试这个抖音小程序，核对真实官方窗口和模拟器回执。只测试，不上传或发布。"
-	link := "codex://threads/new?" + url.Values{"prompt": []string{draft}}.Encode()
+	draft := "$douyin-workbench 测试这个抖音小程序。核对官方窗口和模拟器回执；只测试，不上传或发布。"
+	link := "codex://threads/new?" + url.Values{"path": []string{root}, "prompt": []string{draft}}.Encode()
 	// Use percent-encoded spaces instead of form encoding for desktop URL handlers.
 	ptr, _ := syscall.UTF16PtrFromString(strings.ReplaceAll(link, "+", "%20"))
 	verb, _ := syscall.UTF16PtrFromString("open")

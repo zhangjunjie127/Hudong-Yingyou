@@ -19,4 +19,4 @@
 
 相关实现：`src/daemon/douyin-preview-routes.ts`、`src/renderer/douyin-web-preview.tsx`、`src/renderer/douyin-preview-zip.ts`。主要测试：`test/douyin-web-preview.test.ts`、`test/playable-export.test.ts`。
 
-同一导出窗口还可生成自带当前作品的 [Windows 抖音工作台 EXE](douyin-windows-workbench.md)，支持 Codex 和官方 IDE 联调。
+同一导出窗口还可生成自带当前作品的 [Windows 一键导入 EXE](douyin-windows-workbench.md)。双击即向抖音开发者工具导入当前作品，无需解压或选择工程；独立的手机工作台另可导入 ZIP、使用 Codex 联调。

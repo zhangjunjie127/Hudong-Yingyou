@@ -201,7 +201,7 @@ describe("Playable project settings dialog", () => {
     const onExport=vi.fn(async()=>{});
     await act(async()=>root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
     await act(async()=>container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
-    await act(async()=>button("导出 Windows EXE").click());
+    await act(async()=>button("导出一键导入 EXE").click());
     expect(onExport).toHaveBeenCalledWith("douyin-mini-app",{},undefined,"windows-exe");
     expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
   });

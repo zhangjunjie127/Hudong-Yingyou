@@ -14,7 +14,7 @@ it("exports one PE with the complete chunked ZIP and an independently readable t
   const b = new Uint8Array(
     await new Response(wrapWindowsStory(head, stream)).arrayBuffer(),
   );
-  expect(new TextDecoder().decode(b.slice(-16, -8))).toBe("HDWBPK01");
+  expect(new TextDecoder().decode(b.slice(-16, -8))).toBe("HDIDE001");
   const len = Number(new DataView(b.buffer).getBigUint64(b.length - 8, true));
   expect(b.slice(-16 - len, -16)).toEqual(zip);
   expect(b.slice(0, b.length - len - 16)).toEqual(head);

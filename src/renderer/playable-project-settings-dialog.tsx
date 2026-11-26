@@ -206,6 +206,7 @@ export function PlayableProjectSettingsDialog({
       {exportFolder
         ? t("storySettings.exportFolderSaved", { name: exportFolder.name })
         : t("storySettings.downloadRequested")}
+      {withSimulator && windowsExe ? " " + t("storyPreview.windowsAfterDownload") : ""}
     </p>
   );
   return (

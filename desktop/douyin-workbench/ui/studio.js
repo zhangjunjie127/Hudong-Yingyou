@@ -23,7 +23,9 @@ function tell(s, error = false) {
   $("#message").textContent = s;
   $("#message").classList.toggle("error", error);
 }
+let decisionID = "";
 const tasks = {
+  agent: "Codex 正在运行联调会话…",
   "open-ide": "正在打开这个作品的官方小程序工程…",
   test: "正在校验作品并调用 Windows 抖音开发者工具…",
   codex: "正在调用本机官方工具，然后由 Codex 分析回执…",
@@ -34,6 +36,8 @@ const tasks = {
 };
 async function render(s) {
   clearTimeout(timer);
+  decisionID = s.approval || "";
+  $("#approval").hidden = !decisionID;
   const p = s.project;
   working = !!s.busy;
   for (const b of document.querySelectorAll("[data-act]"))
@@ -141,7 +145,7 @@ $("#file").onchange = async (e) => {
     await render(await api("import", { method: "POST", body: f }));
     if (afterImport) {
       afterImport = false;
-      document.querySelector('[data-act="codex"]').click();
+      document.querySelector('[data-act="agent"]').click();
     }
   } catch (err) {
     await refresh();
@@ -179,6 +183,24 @@ for (const b of document.querySelectorAll("[data-act]"))
       );
     } catch (e) {
       await refresh();
+      tell(e.message, true);
+    }
+  };
+for (const [id, allow] of [
+  ["allow", true],
+  ["deny", false],
+])
+  $("#" + id).onclick = async () => {
+    if (!decisionID) return;
+    try {
+      await render(
+        await api("decision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: decisionID, allow }),
+        }),
+      );
+    } catch (e) {
       tell(e.message, true);
     }
   };

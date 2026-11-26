@@ -686,30 +686,82 @@ export function PlayableStoryTreePanel({
     setOperation("chapters");
     setError("");
     setNotice("");
+    const sourceFingerprint = screenplayOverviewFingerprint(tree);
+    let workingTree = tree;
+    let workingRevision = revision;
+    const draft = tree.overviewDraft;
+    const reusable = draft?.sourceFingerprint === sourceFingerprint &&
+      draft.model?.provider === model.provider && draft.model.id === model.id
+      ? new Map(draft.parts.map((part) => [part.id, part]))
+      : new Map();
+    const parts: NonNullable<PlayableStoryTree["overviewDraft"]>["parts"] = [];
+    let pendingChunk: string | undefined;
+    let savedProgress = reusable.size > 0;
     try {
-      const sourceFingerprint = screenplayOverviewFingerprint(tree);
-      const parts = [];
       for (const [index, chunk] of chunks.entries()) {
         const instruction = screenplayOverviewInstruction(chunk.text);
         if (instruction.length > 12_000 || new TextEncoder().encode(instruction).length > 30_000) {
           throw new Error(`${chunk.label}: ${t("storyTree.overviewTooLong")}`);
         }
         setNotice(t("storyTree.overviewProgress", { current: index + 1, total: chunks.length }));
-        const result = await generateCanvasText(projectId, instruction, model, undefined, undefined, undefined, 8_000);
-        const overview = parseScreenplayOverview(result.text, sourceFingerprint);
-        const evidence = parseScreenplayEvidence(result.text, chunk);
-        parts.push({ label: chunk.label, overview, evidence });
+        const cached = reusable.get(chunk.id);
+        if (cached?.label === chunk.label) {
+          parts.push(cached);
+          continue;
+        }
+        pendingChunk = chunk.label;
+        const parseResult = (text: string) => {
+          try {
+            return {
+              overview: parseScreenplayOverview(text, sourceFingerprint),
+              evidence: parseScreenplayEvidence(text, chunk),
+            };
+          } catch {
+            throw new Error("Invalid overview");
+          }
+        };
+        let parsed: ReturnType<typeof parseResult>;
+        try {
+          const result = await generateCanvasText(projectId, instruction, model, "off", undefined, undefined, 8_000);
+          parsed = parseResult(result.text);
+        } catch (cause) {
+          const detail = errorText(cause);
+          const invalid = detail === "Invalid overview";
+          const outputLimit = detail === "The model reached the output limit. Try a shorter excerpt or another model.";
+          const empty = detail === "The language model returned no text";
+          const unsupported = detail === "The selected language model does not support this reasoning level";
+          if (!invalid && !outputLimit && !empty && !unsupported) throw cause;
+          const concise = `${instruction}\nKeep each field concise and include at most five evidence items.`;
+          const retryInstruction = concise.length <= 12_000 && new TextEncoder().encode(concise).length <= 30_000 ? concise : instruction;
+          const result = await generateCanvasText(projectId, retryInstruction, model, invalid || unsupported ? undefined : "off", undefined, undefined, 8_000);
+          parsed = parseResult(result.text);
+        }
+        parts.push({ id: chunk.id, label: chunk.label, ...parsed });
+        pendingChunk = undefined;
+        // A revision-checked draft lets a later attempt resume without
+        // overwriting screenplay edits made in another browser tab.
+        if (chunks.length <= 1_000 && index < chunks.length - 1) {
+          const saved = await savePlayableStoryTree(projectId, {
+            ...workingTree,
+            overviewDraft: { sourceFingerprint, model, status: "running", parts: [...parts] },
+          }, workingRevision);
+          workingTree = saved.tree;
+          workingRevision = saved.revision;
+          savedProgress = true;
+          setTree(saved.tree);
+          setRevision(saved.revision);
+        }
       }
       const overview = combineScreenplayOverviews(
         sourceFingerprint,
         parts,
         screenplayInteractionExperience(tree),
       );
-      const { overviewDraft: _overviewDraft, ...treeWithoutDraft } = tree;
+      const { overviewDraft: _overviewDraft, ...treeWithoutDraft } = workingTree;
       const saved = await savePlayableStoryTree(
         projectId,
         { ...treeWithoutDraft, overview },
-        revision,
+        workingRevision,
       );
       setTree(saved.tree);
       setRevision(saved.revision);
@@ -717,6 +769,18 @@ export function PlayableStoryTreePanel({
       setNotice(t("storyTree.overviewUpdated"));
     } catch (cause) {
       setNotice("");
+      if (pendingChunk && savedProgress && parts.length && chunks.length <= 1_000) {
+        try {
+          const saved = await savePlayableStoryTree(projectId, {
+            ...workingTree,
+            overviewDraft: { sourceFingerprint, model, status: "failed", failedChunkLabel: pendingChunk, parts: [...parts] },
+          }, workingRevision);
+          setTree(saved.tree);
+          setRevision(saved.revision);
+        } catch {
+          // A conflicting edit or network failure must not overwrite the tree.
+        }
+      }
       const detail = errorText(cause);
       const message = detail === "The model reached the output limit. Try a shorter excerpt or another model."
         ? t("storyTree.overviewOutputLimit")
@@ -724,8 +788,20 @@ export function PlayableStoryTreePanel({
           ? t("storyTree.overviewInvalidResponse")
           : detail === "The language model returned no text"
             ? t("storyTree.overviewEmptyResponse")
-            : detail;
-      setError(`${t("storyTree.overviewFailed")} ${message}`);
+            : detail === "The language model request timed out. Try again."
+              ? t("storyTree.overviewTimeout")
+              : detail === "The language model request was interrupted. Try again."
+                ? t("storyTree.overviewInterrupted")
+                : detail === "The language model is rate-limited. Try again later."
+                  ? t("storyTree.overviewRateLimited")
+                  : detail === "The language model has no available quota."
+                    ? t("storyTree.overviewQuota")
+                    : detail === "The language model credentials were rejected."
+                      ? t("storyTree.overviewCredentials")
+                      : detail === "The language model service failed. Try again or choose another model."
+                        ? t("storyTree.overviewServiceFailed")
+                        : detail;
+      setError(`${t("storyTree.overviewFailed")} ${message}${pendingChunk ? ` ${t("storyTree.overviewStoppedAt", { label: pendingChunk })}` : ""}`);
     } finally {
       setBusy(false);
       setScreenplayAnalysisBusy(false);

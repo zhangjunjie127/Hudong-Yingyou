@@ -203,8 +203,13 @@ The editor checks whether each excerpt occurs literally in that scene; it marks
 missing or unmatched excerpts for review. A matching excerpt alone does not
 prove that the claim follows from it, so authors must check the interpretation.
 Older analysis results without evidence remain readable and are marked for
-manual review. If a model reaches its output limit, no partial analysis is
-saved; use a shorter scene or another model.
+manual review. Analysis processes scene excerpts individually and saves a
+revision-checked draft after each completed excerpt, for screenplays of up to
+1,000 excerpts. If a request fails, retrying with the same model and unchanged
+screenplay resumes from the saved excerpts. Editing the screenplay or choosing
+another model starts a new analysis. Only a complete analysis replaces the
+published overview; the screenplay itself is not rewritten. For larger
+screenplays, intermediate excerpts remain in memory until the analysis finishes.
 
 The **Story Tree** pane is a read-only view of the story flow: chapter, episode,
 and scene order, scene metadata, and branch destinations. Pending-generation

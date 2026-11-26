@@ -256,6 +256,7 @@ interface HistoryEntry {
  */
 export function PlayableEditorWorkspace({
   project,
+  conversationId,
   agentBusy,
   workspaceRevision = 0,
   chatOnRight = false,
@@ -277,6 +278,7 @@ export function PlayableEditorWorkspace({
   onCanvasSaveReady,
 }: {
   project: ProjectState;
+  conversationId?: string;
   agentBusy: boolean;
   workspaceRevision?: number;
   chatOnRight?: boolean;
@@ -2600,8 +2602,8 @@ export function PlayableEditorWorkspace({
       await save(codebase);
       if (start) requestPlaytestStart(projectId, start);
       window.open(
-        new URL(playtestHash(projectId), window.location.href).href,
-        "putenggame-playtest",
+        new URL(playtestHash(projectId, conversationId), window.location.href).href,
+        `putenggame-playtest-${projectId}`,
       );
     } catch (cause) {
       setNotice(errorMessage(cause));

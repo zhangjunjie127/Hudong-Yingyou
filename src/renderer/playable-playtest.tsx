@@ -86,12 +86,13 @@ export function usePlaytestAskRequests(projectId: string | undefined, onAsk: (te
  * something breaks, a short note offers to hand the problem to the AI, with
  * what the player was doing. Replay appears on hover in the corner.
  */
-export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onAskAgent }: {
+export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onAskAgent, addedLabel }: {
   graph: NodeGraph;
   record?: PlayableDebugRecord;
   diagnostics: readonly string[];
   onRestart: () => void;
   onAskAgent?: (text: string) => void;
+  addedLabel?: string;
 }) {
   const errors = [...(record?.errors ?? []).map((error) => error.message), ...diagnostics];
   const [dismissed, setDismissed] = useState(0);
@@ -105,7 +106,7 @@ export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onAskAg
     </div>
     {shown ? <aside className="playable-playtest-problem" role="alert">
       <InfoCircle size={13} />
-      <span>{translateText(sent ? "Added to the chat in the editor" : "Something broke")}</span>
+      <span>{sent && addedLabel ? addedLabel : translateText(sent ? "Added to the chat in the editor" : "Something broke")}</span>
       {onAskAgent && !sent ? <button type="button" className="is-primary" onClick={() => { onAskAgent(askToFixPlaytest(graph, record, errors)); setSent(true); }}><Sparkles size={11} /><span>{translateText("Ask AI to fix")}</span></button> : null}
       <button type="button" aria-label={translateText("Dismiss")} title={translateText("Dismiss")} onClick={() => setDismissed(errors.length)}><X size={11} /></button>
     </aside> : null}

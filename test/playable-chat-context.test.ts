@@ -20,6 +20,14 @@ describe("Playable chat context", () => {
     expect(context?.text).toContain("Assets: background (image)");
   });
 
+  it("identifies the active playtest scene without changing its source references", () => {
+    const graph = createNodeGraphFixture();
+    const context = playableNodeContext(graph, "menu", "playtest");
+    expect(context?.text).toContain('Node "menu" (Main menu) open in the Playtest preview.');
+    expect(context?.text).toContain("Sources: nodes/menu/index.html, nodes/menu/style.css, nodes/menu/node.js");
+    expect(playableNodeReferences(graph, "menu")).toHaveLength(3);
+  });
+
   it("lists a shared component's Signals as the Node's own, and returns nothing for a missing Node", () => {
     const graph = createNodeGraphFixture();
     const lobby = playableNodeContext(graph, "lobby");

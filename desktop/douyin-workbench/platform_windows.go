@@ -135,8 +135,8 @@ func officialOutput(ctx context.Context, shim string, args ...string) (string, e
 }
 
 func openCodexDraft(root string) error {
-	draft := "请在本机 Windows 的 " + root + " 工程中使用 $douyin-workbench 测试这个抖音小程序，核对真实官方窗口和模拟器回执。只测试，不上传或发布。"
-	link := "codex://threads/new?" + url.Values{"prompt": []string{draft}}.Encode()
+	draft := "$douyin-workbench 测试这个抖音小程序。核对官方窗口和模拟器回执；只测试，不上传或发布。"
+	link := "codex://threads/new?" + url.Values{"path": []string{root}, "prompt": []string{draft}}.Encode()
 	// Use percent-encoded spaces instead of form encoding for desktop URL handlers.
 	ptr, _ := syscall.UTF16PtrFromString(strings.ReplaceAll(link, "+", "%20"))
 	verb, _ := syscall.UTF16PtrFromString("open")

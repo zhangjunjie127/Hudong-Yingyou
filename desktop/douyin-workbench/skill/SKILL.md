@@ -3,7 +3,9 @@ name: douyin-workbench
 description: 在 Windows 上为本编辑器导出的抖音互动影游做本地联调。用户要求导入、检查、编译或测试这个小程序时，调用工作台的固定测试工具，并区分手机画面、官方 IDE 和真机的结果。
 ---
 
-从用户选定的本机工程根目录运行。若是工作台导入的工程（含 `.hudong/ready` 和工作台安装的助手），在 Windows PowerShell 运行：
+从用户选定的本机工程根目录运行。在工作台会话中，若提供了 `douyin_test_project`，只请求该工具一次，等待用户决定，报告本轮结果后结束。拒绝或超时也到此结束，不再运行下面的命令。
+
+在独立的桌面 Codex 会话中，如果是工作台导入的工程（含 `.hudong/ready` 和工作台安装的助手），在 Windows PowerShell 运行：
 
 ```powershell
 & '.\.hudong\DouyinWorkbench.exe' test | Out-String

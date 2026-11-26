@@ -21,16 +21,18 @@ import (
 )
 
 type appState struct {
-	Project *project `json:"project"`
-	Preview string   `json:"preview"`
-	Busy    string   `json:"busy"`
-	Report  *report  `json:"report"`
-	Message string   `json:"message"`
-	Error   string   `json:"error"`
-	Codex   string   `json:"codex"`
-	QR      bool     `json:"qr"`
+	Approval string   `json:"approval,omitempty"`
+	Project  *project `json:"project"`
+	Preview  string   `json:"preview"`
+	Busy     string   `json:"busy"`
+	Report   *report  `json:"report"`
+	Message  string   `json:"message"`
+	Error    string   `json:"error"`
+	Codex    string   `json:"codex"`
+	QR       bool     `json:"qr"`
 }
 type studio struct {
+	decision                                                             chan bool
 	mu                                                                   sync.Mutex
 	state                                                                appState
 	token, mediaToken, controlHost, origin, mediaHost, projects, exe, qr string
@@ -84,7 +86,10 @@ func (s *studio) start(action string) (*project, error) {
 	s.state.Busy = action
 	s.state.Message = ""
 	s.state.Error = ""
-	if action == "codex" {
+	if action == "agent" || action == "test" || action == "codex" {
+		s.state.Report = nil
+	}
+	if action == "codex" || action == "agent" {
 		s.state.Codex = ""
 	}
 	if action == "qr" {
@@ -148,6 +153,31 @@ func (s *studio) control(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "image/png")
 		http.ServeFile(w, r, f)
+	case "/api/decision":
+		if r.Method != "POST" {
+			w.WriteHeader(405)
+			return
+		}
+		var q struct {
+			ID    string
+			Allow bool
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&q) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		s.mu.Lock()
+		if q.ID == "" || q.ID != s.state.Approval || s.decision == nil {
+			s.mu.Unlock()
+			w.WriteHeader(409)
+			return
+		}
+		ch := s.decision
+		s.decision = nil
+		s.state.Approval = ""
+		s.mu.Unlock()
+		ch <- q.Allow
+		writeJSON(w, 200, s.copyState())
 	case "/api/qr":
 		if r.Method != "GET" {
 			w.WriteHeader(405)
@@ -205,7 +235,7 @@ func (s *studio) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch q.Action {
-		case "test", "open-ide", "codex", "desktop", "folder", "qr":
+		case "test", "open-ide", "codex", "agent", "desktop", "folder", "qr":
 		default:
 			w.WriteHeader(400)
 			return
@@ -227,6 +257,11 @@ func (s *studio) action(p project, action, note string) {
 	var rep *report
 	var msg, reason, agent, qr string
 	switch action {
+	case "agent":
+		v := driveCodex(ctx, p, note, s.approveTest)
+		rep = v.Report
+		agent = v.Text
+		reason = v.Error
 	case "open-ide":
 		node, tool := douyinTools()
 		if node != "" && tool != "" {
@@ -263,17 +298,16 @@ func (s *studio) action(p project, action, note string) {
 		agent = v.Text
 		reason = v.Error
 	case "desktop":
-		cli := codexCLI()
-		if cli == "" {
-			reason = "未检测到 Windows 版 Codex CLI。"
-		} else if _, e := run(ctx, p.Root, "", cli, "app", p.Root); e != nil {
-			reason = "未能打开桌面 Codex，请在桌面应用中手动打开工程目录。"
-		} else {
-			if e := openCodexDraft(p.Root); e == nil {
-				msg = "桌面 Codex 已打开工程并收到预填的技能指令。请在桌面会话中点「发送」。"
-			} else {
+		if err := openCodexDraft(p.Root); err == nil {
+			msg = "已向桌面 Codex 发送工程目录和预填的技能指令。请在桌面会话中点「发送」。"
+		} else if cli := codexCLI(); cli != "" {
+			if _, e := run(ctx, p.Root, "", cli, "app", p.Root); e == nil {
 				msg = "已请求桌面 Codex 打开工程；在新会话中输入 $douyin-workbench 测试这个项目。"
+			} else {
+				reason = "未能打开桌面 Codex，请在桌面应用中手动打开工程目录。"
 			}
+		} else {
+			reason = "未检测到桌面 Codex，请先安装 Windows 桌面应用。"
 		}
 	case "folder":
 		if e := openFolder(p.Root); e != nil {
@@ -295,7 +329,7 @@ func (s *studio) action(p project, action, note string) {
 	if rep != nil {
 		s.state.Report = rep
 	}
-	if action == "codex" {
+	if action == "codex" || action == "agent" {
 		s.state.Codex = agent
 	}
 	if qr != "" {
@@ -306,6 +340,31 @@ func (s *studio) action(p project, action, note string) {
 	s.state.Error = reason
 	s.state.Busy = ""
 }
+func (s *studio) approveTest(ctx context.Context) bool {
+	ch := make(chan bool, 1)
+	id := nonce()
+	s.mu.Lock()
+	s.decision = ch
+	s.state.Approval = id
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.state.Approval == id {
+			s.state.Approval = ""
+			s.decision = nil
+		}
+		s.mu.Unlock()
+	}()
+	select {
+	case allowed := <-ch:
+		return allowed && ctx.Err() == nil
+	case <-ctx.Done():
+		return false
+	case <-time.After(110 * time.Second):
+		return false
+	}
+}
+
 func (s *studio) media(w http.ResponseWriter, r *http.Request) {
 	if r.Host != s.mediaHost || (r.Method != "GET" && r.Method != "HEAD") {
 		w.WriteHeader(403)

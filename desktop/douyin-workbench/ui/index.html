@@ -70,8 +70,8 @@
             根据真实回执分析。也可以直接交给桌面 Codex。
           </p>
           <div class="actions">
-            <button data-act="codex" class="primary">
-              本机联调 + Codex 分析</button
+            <button data-act="agent" class="primary">让 Codex 操作</button>
+            <button data-act="codex">本机联调 + Codex 分析</button
             ><button data-act="desktop">打开桌面 Codex</button
             ><button data-act="test">仅运行本机检查</button>
           </div>
@@ -84,6 +84,14 @@
           <div class="separate"></div>
           <h3>运行回执</h3>
           <div id="message" aria-live="polite"></div>
+          <section id="approval" hidden>
+            <strong>Codex 请求仅测试当前工程</strong>
+            <p>
+              校验素材、打开抖音工具、重新编译并取本轮截图。不会上传或发布。
+            </p>
+            <button id="allow">仅允许这一次</button>
+            <button id="deny">不运行</button>
+          </section>
           <ol id="checks"></ol>
           <pre id="ai"></pre>
           <figure id="evidence" hidden>

@@ -391,3 +391,17 @@ button:focus-visible {
   border: 1px solid #45474e;
   border-radius: 6px;
 }
+
+#approval {
+  border: 1px solid #70bba6;
+  padding: 12px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+#approval p {
+  font-size: 12px;
+}
+#allow {
+  background: #95e5d1;
+  color: #14231f;
+}

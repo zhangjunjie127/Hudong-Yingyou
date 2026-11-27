@@ -2622,7 +2622,7 @@ export function PlayableEditorWorkspace({
       const filename = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}${localSuffix}.${container ? "exe" : "zip"}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_");
       if (container) {
         const { windowsStoryDownload } = await import("./windows-workbench-export.js");
-        const body = await windowsStoryDownload(await prepare(), container);
+        const body = await windowsStoryDownload(prepare, container);
         if (folder) { await writeExportToFolder(folder, filename, body); return; }
         const url = URL.createObjectURL(await new Response(body).blob());
         const link = document.createElement("a"); link.href = url; link.download = filename;

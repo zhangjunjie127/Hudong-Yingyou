@@ -607,7 +607,7 @@ export async function assignPlayableStoryTreeVideos(
   projectId: string,
   revision: string,
   assignments: Record<string, string>,
-): Promise<{ addedVideos: number; skippedVideoAssignments: number }> {
+): Promise<{ addedVideos: number; alreadyMatchedVideos?: number; skippedVideoAssignments: number }> {
   return request(`/projects/${projectId}/playable/story-tree/videos`, {
     method: "POST",
     body: JSON.stringify({ revision, assignments }),
@@ -730,8 +730,8 @@ export async function saveLibraryAsset(assetId: string): Promise<LibraryAsset> {
   return request(`/library/assets/${encodeURIComponent(assetId)}/save`, { method: "POST" });
 }
 
-export async function listLibraryAssets(): Promise<LibraryAssetSummary[]> {
-  return request("/library/assets");
+export async function listLibraryAssets(forVideoMatching = false): Promise<LibraryAssetSummary[]> {
+  return request(forVideoMatching ? "/library/assets?videoMatch=1" : "/library/assets");
 }
 
 export async function listLibrarySourceFolders(): Promise<LibrarySourceFolders> {
@@ -741,11 +741,16 @@ export async function listLibrarySourceFolders(): Promise<LibrarySourceFolders> 
 export async function reconcileBrowserLibraryFolder(
   category: LibrarySourceFolderCategory,
   sourceKeys: string[],
+  folderId?: string,
 ): Promise<void> {
   await request(`/library/assets/source-sync/browser/${category}`, {
     method: "PUT",
-    body: JSON.stringify({ sourceKeys }),
+    body: JSON.stringify({ sourceKeys, folderId }),
   });
+}
+
+export async function browserLibraryMigrationPaths(category: LibrarySourceFolderCategory): Promise<string[]> {
+  return request(`/library/assets/source-sync/browser/${category}/paths`);
 }
 
 export async function setLibrarySourceFolder(

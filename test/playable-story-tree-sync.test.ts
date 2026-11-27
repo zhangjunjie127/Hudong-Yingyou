@@ -2063,7 +2063,10 @@ describe("playable story tree canvas sync", () => {
     )?.[0];
     const html = await readFile(path.join(workspace, node.source.html), "utf8");
 
-    expect(result).toEqual({ addedVideos: 1, skippedVideoAssignments: 0 });
+    expect(result).toEqual({ addedVideos: 1, alreadyMatchedVideos: 0, skippedVideoAssignments: 0 });
+    expect(await assignPlayableStoryTreeVideos(workspace, tree, {
+      [section.id]: { assetId: "library-opening-video", name: "第1集_开场.mp4" },
+    })).toEqual({ addedVideos: 0, alreadyMatchedVideos: 1, skippedVideoAssignments: 1 });
     expect(node.assets).toContain(assetId);
     expect(html).toContain(`data-asset="${assetId}" data-type="video"`);
   });
@@ -2099,7 +2102,7 @@ describe("playable story tree canvas sync", () => {
           name: "第1集_开场.mp4",
         },
       }),
-    ).resolves.toEqual({ addedVideos: 1, skippedVideoAssignments: 0 });
+    ).resolves.toEqual({ addedVideos: 1, alreadyMatchedVideos: 0, skippedVideoAssignments: 0 });
   });
 
   it("allows video matching while generated routes remain suggested for proofreading", async () => {
@@ -2123,7 +2126,7 @@ describe("playable story tree canvas sync", () => {
           name: "第1集_开场.mp4",
         },
       }),
-    ).resolves.toEqual({ addedVideos: 1, skippedVideoAssignments: 0 });
+    ).resolves.toEqual({ addedVideos: 1, alreadyMatchedVideos: 0, skippedVideoAssignments: 0 });
   });
 
   it("preserves an existing scene background instead of replacing it with a matched video", async () => {

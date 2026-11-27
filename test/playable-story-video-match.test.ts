@@ -33,6 +33,18 @@ describe("playable story video matching", () => {
     expect(result.recommendedAssetId).toBeUndefined();
   });
 
+  it("recommends one stable copy of an identical video but keeps different cuts ambiguous", () => {
+    const a = { id: "a", name: "初遇.mp4", videoContentSha256: "a".repeat(64) };
+    const b = { ...a, id: "b" };
+    for (const assets of [[a, b], [b, a]]) {
+      const match = rankPlayableStoryVideos(context, assets);
+      expect(match.recommendedAssetId).toBe(a.id);
+      expect(match.candidates).toHaveLength(1);
+    }
+    expect(rankPlayableStoryVideos(context, [a, { ...b, videoContentSha256: "b".repeat(64) }]).recommendedAssetId).toBeUndefined();
+    expect(rankPlayableStoryVideos(context, [a, { ...b, videoContentSha256: undefined }]).recommendedAssetId).toBeUndefined();
+  });
+
   it("uses an automatic scene suffix to distinguish video slices", () => {
     const result = rankPlayableStoryVideos(
       { ...context, sceneTitle: "木屋_1" },

@@ -124,6 +124,7 @@ type VideoMatchCandidate = {
 type VideoMatchReview = {
   candidates: VideoMatchCandidate[];
   addedVideos: number;
+  alreadyMatchedVideos: number;
   skippedVideoAssignments: number;
   unmatched: number;
 };
@@ -956,7 +957,7 @@ export function PlayableStoryTreePanel({
     onCanvasSyncProgressChange?.("videos");
     try {
       await onBeforeSync?.();
-      const assets = await loadLibraryAssets();
+      const assets = await loadLibraryAssets(true);
       const videos = assets
         .filter(
           (asset) =>
@@ -964,7 +965,7 @@ export function PlayableStoryTreePanel({
             asset.purpose !== "reference" &&
             !asset.referenceOnly,
         )
-        .map(({ id, name }) => ({ id, name }));
+        .map(({ id, name, videoContentSha256 }) => ({ id, name, videoContentSha256 }));
       const assignments: Record<string, string> = {};
       const candidates: VideoMatchCandidate[] = [];
       let unmatched = 0;
@@ -1002,12 +1003,13 @@ export function PlayableStoryTreePanel({
       }
       const assignmentResult = Object.keys(assignments).length
         ? await assignPlayableStoryTreeVideos(projectId, revision, assignments)
-        : { addedVideos: 0, skippedVideoAssignments: 0 };
+        : { addedVideos: 0, alreadyMatchedVideos: 0, skippedVideoAssignments: 0 };
       if (assignmentResult.addedVideos) onCanvasSyncComplete?.("videos");
       const review = {
         candidates,
         addedVideos: assignmentResult.addedVideos,
-        skippedVideoAssignments: assignmentResult.skippedVideoAssignments,
+        alreadyMatchedVideos: assignmentResult.alreadyMatchedVideos ?? 0,
+        skippedVideoAssignments: assignmentResult.skippedVideoAssignments - (assignmentResult.alreadyMatchedVideos ?? 0),
         unmatched,
       };
       if (candidates.length) {
@@ -1016,6 +1018,7 @@ export function PlayableStoryTreePanel({
         setNotice(
           t("storyTree.videoMatchReviewReady", {
             added: review.addedVideos,
+            existing: review.alreadyMatchedVideos,
             candidates: candidates.length,
             unmatched,
           }),
@@ -1026,6 +1029,7 @@ export function PlayableStoryTreePanel({
         setNotice(
           t("storyTree.videoMatchComplete", {
             added: review.addedVideos,
+            existing: review.alreadyMatchedVideos,
             skipped: review.skippedVideoAssignments,
             unmatched,
           }),
@@ -1063,9 +1067,10 @@ export function PlayableStoryTreePanel({
       setNotice(
         t("storyTree.videoMatchComplete", {
           added: videoMatchReview.addedVideos + result.addedVideos,
+          existing: videoMatchReview.alreadyMatchedVideos + (result.alreadyMatchedVideos ?? 0),
           skipped:
             videoMatchReview.skippedVideoAssignments +
-            result.skippedVideoAssignments +
+            result.skippedVideoAssignments - (result.alreadyMatchedVideos ?? 0) +
             unresolved,
           unmatched: videoMatchReview.unmatched,
         }),
@@ -1086,6 +1091,7 @@ export function PlayableStoryTreePanel({
     setNotice(
       t("storyTree.videoMatchComplete", {
         added: videoMatchReview.addedVideos,
+        existing: videoMatchReview.alreadyMatchedVideos,
         skipped:
           videoMatchReview.skippedVideoAssignments +
           videoMatchReview.candidates.length,

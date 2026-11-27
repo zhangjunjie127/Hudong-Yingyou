@@ -895,6 +895,7 @@ export interface LibraryAssetProject {
 }
 
 export interface LibraryAssetSummary extends LibraryAsset {
+  videoContentSha256?: string;
   projects: LibraryAssetProject[];
   referenceOnly: boolean;
 }

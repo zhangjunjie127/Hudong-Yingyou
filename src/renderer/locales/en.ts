@@ -1023,7 +1023,7 @@ const en = {
     windowsSkill: "Download the Codex testing skill",
     windowsStudio: "Windows Douyin workbench",
     windowsExport: "Export Douyin IDE launcher (.exe)",
-    windowsAfterDownload: "When the download finishes, double-click it on Windows to open the project in Douyin Developer Tools.",
+    windowsAfterDownload: "Double-click on Windows. Without a player URL, keep the workbench open and select Enter story in the Douyin simulator.",
     windowsExportHint: "Double-click the downloaded EXE on Windows to import this story into Douyin Developer Tools. Confirm any first-time access or trust prompt inside the official IDE.",
     windowsLocalExport: "Export local playable EXE",
     windowsLocalFile: "local-preview",

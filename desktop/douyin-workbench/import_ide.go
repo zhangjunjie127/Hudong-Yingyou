@@ -49,15 +49,17 @@ func openNativeProject(ctx context.Context, target string, call ideCall) openRec
 	return r
 }
 
-func importInOfficialIDE(ctx context.Context, p project) openReceipt {
-	target := filepath.Join(p.Root, "miniapp")
+func openOfficialTarget(ctx context.Context, p project, targetRoot string) openReceipt {
+	target := filepath.Join(targetRoot, "miniapp")
 	r := openReceipt{Time: time.Now(), Target: target, Status: "opening", Detail: "正在请求导入本作品。"}
 	_ = saveJSON(p.Root, "last-open.json", r)
 	if ideShim() != "" {
 		r = openNativeProject(ctx, target, callIDE)
 	} else if node, sdk := douyinTools(); node != "" && sdk != "" {
 		// Legacy installations have the official tma SDK but no window query.
-		if _, err := tma(ctx, p, "open", ""); err != nil {
+		targetProject := p
+		targetProject.Root = targetRoot
+		if _, err := tma(ctx, targetProject, "open", ""); err != nil {
 			r.Status, r.Detail = "needs-attention", err.Error()
 		} else {
 			r.Status, r.Detail = "requested", "官方 tma 已接收这个工程的打开请求，请在抖音开发者工具中查看。"

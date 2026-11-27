@@ -272,6 +272,8 @@ export function PlayableStoryTreePanel({
     [canvasEndingNodeIds],
   );
 
+  const hasAnalysisContent = continuationOpen || Boolean(tree?.overview);
+
   const allSections = useMemo(
     () => (tree ? playableStoryTreeSections(tree) : []),
     [tree],
@@ -1932,47 +1934,9 @@ export function PlayableStoryTreePanel({
               })}
             </div>
             <section
-              className="story-tree-screenplay-tools"
+              className={`story-tree-screenplay-tools${hasAnalysisContent ? "" : " is-empty"}`}
               aria-label={t("storyTree.screenplayAnalysis")}
             >
-              <div className="story-tree-screenplay-tool-actions">
-                <button
-                  type="button"
-                  aria-pressed={fullScreenplayEditorOpen}
-                  disabled={!tree || revision === undefined || busy}
-                  onClick={() => setFullScreenplayEditorOpen((open) => !open)}
-                >
-                  <FileText size={14} aria-hidden="true" />
-                  {t(fullScreenplayEditorOpen
-                    ? "storyTree.closeScreenplayEditor"
-                    : "storyTree.openScreenplayEditor")}
-                </button>
-                <button type="button" aria-expanded={continuationOpen}
-                  disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
-                  onClick={() => setContinuationOpen((open) => !open)}>
-                  <Plus size={14} aria-hidden="true" />
-                  {t("storyTree.continueScreenplay")}
-                </button>
-                <button
-                  type="button"
-                  disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
-                  title={!model
-                    ? t("storyTree.overviewNoModel")
-                    : dirty || screenplayDraftPending
-                      ? t("storyTree.saveBeforeScreenplayAnalysis")
-                      : t("storyTree.analyzeScreenplay")}
-                  onClick={() => void analyzeScreenplay()}
-                >
-                  {screenplayAnalysisBusy ? (
-                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                  ) : (
-                    <Sparkles size={14} aria-hidden="true" />
-                  )}
-                  {tree?.overview && screenplayOverviewMatchesCurrentSource(tree)
-                    ? t("storyTree.reanalyzeScreenplay")
-                    : t("storyTree.analyzeScreenplay")}
-                </button>
-              </div>
               {continuationOpen ? <div className="story-tree-screenplay-continuation">
                 <label>{t("storyTree.continueRange")}{" "}
                   <select value={continuationRange} disabled={busy}
@@ -2084,6 +2048,44 @@ export function PlayableStoryTreePanel({
                 </section>
               ) : null}
             </section>
+            <div className="story-tree-screenplay-tool-actions">
+              <button
+                type="button"
+                aria-pressed={fullScreenplayEditorOpen}
+                disabled={!tree || revision === undefined || busy}
+                onClick={() => setFullScreenplayEditorOpen((open) => !open)}
+              >
+                <FileText size={14} aria-hidden="true" />
+                {t(fullScreenplayEditorOpen
+                  ? "storyTree.closeScreenplayEditor"
+                  : "storyTree.openScreenplayEditor")}
+              </button>
+              <button type="button" aria-expanded={continuationOpen}
+                disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
+                onClick={() => setContinuationOpen((open) => !open)}>
+                <Plus size={14} aria-hidden="true" />
+                {t("storyTree.continueScreenplay")}
+              </button>
+              <button
+                type="button"
+                disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
+                title={!model
+                  ? t("storyTree.overviewNoModel")
+                  : dirty || screenplayDraftPending
+                    ? t("storyTree.saveBeforeScreenplayAnalysis")
+                    : t("storyTree.analyzeScreenplay")}
+                onClick={() => void analyzeScreenplay()}
+              >
+                {screenplayAnalysisBusy ? (
+                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                ) : (
+                  <Sparkles size={14} aria-hidden="true" />
+                )}
+                {tree?.overview && screenplayOverviewMatchesCurrentSource(tree)
+                  ? t("storyTree.reanalyzeScreenplay")
+                  : t("storyTree.analyzeScreenplay")}
+              </button>
+            </div>
 
             {operation === "chapters" && notice ? (
               <p className="story-tree-notice" role="status">

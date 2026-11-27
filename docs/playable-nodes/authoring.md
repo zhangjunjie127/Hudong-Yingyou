@@ -270,7 +270,12 @@ entry behavior described below. After every active Scene has a canvas node and
 all story routes are confirmed and complete, choose **Match videos**. The
 editor scans Library videos and matches by chapter, episode, and scene names.
 It applies a unique reliable match automatically, never replaces an existing
-background, and asks the author to choose among ambiguous candidates. Scenes
+background, and asks the author to choose among ambiguous candidates. Files
+with the same name and identical contents count as one candidate; different
+cuts with the same name still require a choice. Running the match again reports
+scenes already using the selected video separately from newly added videos.
+Remembered media folders sync per browser: refreshing one browser cannot remove
+another browser's files from the shared Library. Scenes
 without a match remain unchanged. After matching, the author can open each
 Scene in the Workbench to refine its content. The canvas shows a circular
 progress indicator during generation, updates, and video matching. Confirmed

@@ -2530,10 +2530,10 @@ it("matches unique videos after every node exists and routes are complete", asyn
   expect(canvasSyncComplete).toHaveBeenCalledWith("videos");
   expect(progress.mock.calls).toEqual([["videos"], [undefined]]);
   expect(host.querySelector(".story-tree-notice")?.textContent).toContain(
-    "添加 1 个",
+    "新增 1 个",
   );
   expect(host.querySelector(".story-tree-notice")?.textContent).toContain(
-    "现在可以进入场景编辑器",
+    "2 个场景没有匹配的视频",
   );
 });
 

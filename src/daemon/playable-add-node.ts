@@ -19,6 +19,7 @@ import {
 import { addPlayableNodeAsset } from "../shared/playable-editor.js";
 import {
   playableBackdrop,
+  playableBackdropAsset,
   setPlayableBackdrop,
 } from "../shared/playable-backdrop.js";
 import type {
@@ -1418,6 +1419,7 @@ export async function syncPlayableStoryTree(
 
 export interface AssignPlayableStoryTreeVideosResult {
   addedVideos: number;
+  alreadyMatchedVideos: number;
   skippedVideoAssignments: number;
 }
 
@@ -1426,6 +1428,7 @@ export async function assignPlayableStoryTreeVideos(
   workspacePath: string,
   tree: PlayableStoryTree,
   assignments: Readonly<Record<string, { assetId: string; name: string }>>,
+  sameVideo?: (existingId: string, selectedId: string) => Promise<boolean>,
 ): Promise<AssignPlayableStoryTreeVideosResult> {
   if (!isPlayableStoryTree(tree)) {
     throw new NodeCodebaseError("The story tree does not match its schema.");
@@ -1467,6 +1470,7 @@ export async function assignPlayableStoryTreeVideos(
   }
 
   let addedVideos = 0;
+  let alreadyMatchedVideos = 0;
   let skippedVideoAssignments = 0;
   await changeNodeCodebase(workspacePath, async (codebase) => {
     const canvasEndingNodeIds = new Set(
@@ -1511,6 +1515,9 @@ export async function assignPlayableStoryTreeVideos(
         "utf8",
       );
       if (playableBackdrop(html) !== "missing") {
+        const backdrop = playableBackdropAsset(html);
+        const existing = backdrop?.type === "video" ? graph.assets[backdrop.assetId]?.source : undefined;
+        if (existing?.kind === "library" && (existing.assetId === video.assetId || await sameVideo?.(existing.assetId, video.assetId))) alreadyMatchedVideos += 1;
         skippedVideoAssignments += 1;
         continue;
       }
@@ -1540,7 +1547,7 @@ export async function assignPlayableStoryTreeVideos(
       sources,
     };
   });
-  return { addedVideos, skippedVideoAssignments };
+  return { addedVideos, alreadyMatchedVideos, skippedVideoAssignments };
 }
 
 function storyNodeId(sectionId: string, index: number): string {

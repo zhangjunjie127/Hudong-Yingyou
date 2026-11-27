@@ -1,6 +1,7 @@
 export interface PlayableStoryVideoAsset {
   id: string;
   name: string;
+  videoContentSha256?: string;
 }
 
 export interface PlayableStoryVideoMatchContext {
@@ -25,7 +26,7 @@ export function rankPlayableStoryVideos(
   const sceneTitle = normalize(context.sceneTitle);
   const episodeTitle = normalize(context.episodeTitle);
   const chapterTitle = normalize(context.chapterTitle);
-  const candidates = assets
+  const ranked = assets
     .map((asset) => {
       const name = normalize(asset.name.replace(/\.[^.]+$/u, ""));
       const sceneMatch =
@@ -52,8 +53,17 @@ export function rankPlayableStoryVideos(
     .sort(
       (left, right) =>
         right.score - left.score ||
-        left.asset.name.localeCompare(right.asset.name, "zh-CN"),
+        left.asset.name.localeCompare(right.asset.name, "zh-CN") ||
+        left.asset.id.localeCompare(right.asset.id),
     );
+  const copies = new Set<string>();
+  const candidates = ranked.filter(({ asset }) => {
+    if (!asset.videoContentSha256) return true;
+    const key = JSON.stringify([asset.name.normalize("NFKC").toLowerCase(), asset.videoContentSha256]);
+    if (copies.has(key)) return false;
+    copies.add(key);
+    return true;
+  });
   const first = candidates[0];
   const second = candidates[1];
   const recommendedAssetId =

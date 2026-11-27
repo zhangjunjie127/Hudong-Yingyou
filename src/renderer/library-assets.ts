@@ -3,7 +3,7 @@ import type { BrowsableAsset, MediaFilter } from "./asset-browser.js";
 import { getLibraryAsset, listLibraryAssets, waitForRuntime } from "./api.js";
 import { syncRememberedBrowserLibraryFolders } from "./browser-library-folders.js";
 
-export interface LibraryAsset extends StoredLibraryAsset, BrowsableAsset { assetId: string; path: string }
+export interface LibraryAsset extends StoredLibraryAsset, BrowsableAsset { assetId: string; path: string; videoContentSha256?: string }
 
 export interface LibraryAssetFilters {
   origin?: "all" | "saved" | LibraryAssetOrigin;
@@ -59,10 +59,10 @@ export function libraryAssetProjects(assets: readonly LibraryAsset[]): LibraryAs
   return [...projects.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
-export async function loadLibraryAssets(): Promise<LibraryAsset[]> {
+export async function loadLibraryAssets(forVideoMatching = false): Promise<LibraryAsset[]> {
   await waitForRuntime();
   await syncRememberedBrowserLibraryFolders();
-  return (await listLibraryAssets()).map((asset) => ({ ...asset, assetId: asset.id, path: asset.name }));
+  return (await listLibraryAssets(forVideoMatching)).map((asset) => ({ ...asset, assetId: asset.id, path: asset.name }));
 }
 
 /** Saves a Library asset under its name, adding the extension its content implies when a rename dropped it. */

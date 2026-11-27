@@ -45,10 +45,7 @@ export function wrapWindowsStory(
     },
   });
 }
-export async function windowsStoryDownload(
-  downloadUrl: string,
-  container: WindowsStoryContainer = "windows-exe",
-): Promise<ReadableStream<Uint8Array>> {
+async function downloadLauncher(): Promise<Uint8Array> {
   const [info, template] = await Promise.all([
     fetch(BASE + ".json", { cache: "no-cache" }),
     fetch(BASE + ".exe", { cache: "no-cache" }),
@@ -76,12 +73,28 @@ export async function windowsStoryDownload(
     (x) => x.toString(16).padStart(2, "0"),
   ).join("");
   if (hash !== meta.sha256) throw new Error(t("storyPreview.windowsInvalid"));
+  return b;
+}
+
+export async function windowsStoryDownload(
+  downloadUrl: string,
+  container: WindowsStoryContainer = "windows-exe",
+): Promise<ReadableStream<Uint8Array>> {
+  // Claim the short-lived, single-use archive before waiting for the launcher.
   const archive = await fetch(downloadUrl);
   if (
     !archive.ok ||
     !archive.body ||
     !archive.headers.get("content-type")?.includes("application/zip")
-  )
+  ) {
+    await archive.body?.cancel().catch(() => {});
     throw new Error(t("storyPreview.windowsZipFailed"));
-  return wrapWindowsStory(b, archive.body, container);
+  }
+  try {
+    const launcher = await downloadLauncher();
+    return wrapWindowsStory(launcher, archive.body, container);
+  } catch (error) {
+    await archive.body.cancel().catch(() => {});
+    throw error;
+  }
 }

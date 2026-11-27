@@ -176,6 +176,8 @@ const confirmationChangeKeys = {
     "storyTree.confirmSceneContentEdited",
   "The Scene's tree connections will be updated.":
     "storyTree.confirmSceneRoutesUpdated",
+  "In-scene operations and branching exits will be distinguished.":
+    "storyTree.confirmSceneOperationsUpdated",
   "Tree-managed connections were edited on the canvas.":
     "storyTree.confirmSceneRoutesEdited",
   "A generated story button will be updated.":

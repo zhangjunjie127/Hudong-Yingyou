@@ -529,6 +529,9 @@ export async function syncPlayableStoryTree(
         }
       }
       const outgoingLinks = storyTreeGenerationRoutes(incomingTree, section);
+      if (baseline && sceneOperationRoleChanges(node, graph, baseline, outgoingLinks).length) {
+        changes.push("In-scene operations and branching exits will be distinguished.");
+      }
       const branchCount = outgoingLinks.filter((link) => Boolean(link.toSectionId)).length;
       const affectionConfig = buildStoryTreeAffectionConfig(
         section,
@@ -840,7 +843,7 @@ export async function syncPlayableStoryTree(
         }
         node.signals = node.signals.filter((signal) =>
           !readPlayableAffectionConfig(currentHtml) ||
-          configuredSignals.has(signal.id) || signal.role === "navigation",
+          configuredSignals.has(signal.id) || Boolean(signal.role),
         );
       }
       if (mode === "generate" && oldSection?.canvasNodeId && !newlyCreated.has(section.id)) {
@@ -1069,7 +1072,7 @@ export async function syncPlayableStoryTree(
               (button) => button.signal === signalId,
             );
           if (
-            !affectionNode &&
+            (!affectionNode || link.inScene) &&
             shouldGenerateStoryExitButton(link, branchCount) &&
             (
               !reusableExit ||
@@ -1237,6 +1240,11 @@ export async function syncPlayableStoryTree(
           exits.map((exit) => exit.id),
         ),
       };
+      for (const { signal, local } of sceneOperationRoleChanges(node, graph, targetSection.canvasSnapshot, desiredLinks)) {
+        if (local) signal.role = "interaction";
+        else delete signal.role;
+        if (!createdNodeIds.has(node.id)) markUpdated(nodeId);
+      }
       if (newlyCreated.has(section.id) && index === 0 && codebase.graph.nodes.length === 0) {
         graph.entryNodeId = nodeId;
       }
@@ -1613,7 +1621,7 @@ function buildStoryTreeAffectionConfig(
     }
   }
   const fallbackCharacter = changes[0];
-  const choices = routes.flatMap((route) => {
+  const choices = routes.filter((route) => !route.inScene).flatMap((route) => {
     const actionChange = route.action?.affection;
     const characterId = actionChange?.characterId ?? fallbackCharacter?.characterId;
     if (!characterId) return [];
@@ -2065,6 +2073,23 @@ function sameExitTargets(
   const normalize = (items: readonly { label: string; targetSectionId: string }[]) =>
     items.map((item) => `${item.label}\0${item.targetSectionId}`).sort();
   return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+}
+
+function sceneOperationRoleChanges(
+  node: NodeGraph["nodes"][number],
+  graph: NodeGraph,
+  snapshot: PlayableStoryTreeCanvasSnapshot,
+  routes: readonly StoryTreeGenerationRoute[],
+) {
+  return routes.flatMap((route) => {
+    if (!route.action) return [];
+    const id = snapshot.storyButtons?.find((button) => button.beatId === route.action!.id)?.signal ?? storySignalId(route.id);
+    if (!snapshot.exits.some((exit) => exit.id === id)) return [];
+    const signal = node.signals.find((item) => item.id === id);
+    if (!signal || signal.role === "navigation") return [];
+    const local = Boolean(route.inScene) && !graph.edges.some((edge) => edge.source.nodeId === node.id && edge.source.signal === id);
+    return local === (signal.role === "interaction") ? [] : [{ signal, local }];
+  });
 }
 
 function storyActionTargetsMatch(

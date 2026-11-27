@@ -12,6 +12,7 @@ import {
 
 export interface StoryTreeGenerationRoute extends PlayableStoryTreeLink {
   action?: PlayableStoryTreeSection["beats"][number];
+  inScene?: true;
 }
 
 /** Reserve explicit matches first, then bind remaining candidates in tree order. */
@@ -37,7 +38,19 @@ export function storyTreeGenerationRoutes(
     }
   }
   const remainingRoutes = routes.filter((route) => !route.action);
-  const remainingActions = actions.filter((action) => !assigned.has(action.id));
+  // A pickup or inspection followed by more dialogue and a later choice is
+  // part of the current video. An explicit route matched above always wins.
+  const firstChoice = section.beats.findIndex((beat) => beat.kind === "choice");
+  const inScene = new Set<string>();
+  let hasFollowingContent = false;
+  for (let i = firstChoice - 1; i >= 0; i--) {
+    const beat = section.beats[i]!;
+    if (beat.kind === "plot" || beat.kind === "state") hasFollowingContent = true;
+    else if (hasFollowingContent && beat.kind === "operation" && !beat.affection &&
+      /查看|拾取|观察|检查|阅读|收集|\b(?:inspect|examine|pick up|collect|read)\b/iu.test(beat.text) &&
+      !/跳转|转至|进入|前往|下一[场集]|返回|结局|成功|失败|→|\b(?:go to|jump to|next scene)\b/iu.test(beat.text)) inScene.add(beat.id);
+  }
+  const remainingActions = actions.filter((action) => !assigned.has(action.id) && !inScene.has(action.id));
   if (remainingRoutes.length > 0 && remainingRoutes.length === remainingActions.length) {
     for (const [index, route] of remainingRoutes.entries()) {
       route.action = remainingActions[index];
@@ -60,6 +73,7 @@ export function storyTreeGenerationRoutes(
       label: action.text.slice(0, 240),
       status: "suggested" as const,
       action,
+      ...(inScene.has(action.id) ? { inScene: true as const } : {}),
     }));
   return [...matchedRoutes, ...unmatchedRoutes, ...unconnectedActions];
 }

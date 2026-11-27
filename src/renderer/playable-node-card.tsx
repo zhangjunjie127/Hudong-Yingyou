@@ -241,6 +241,15 @@ function PlayableSignalOutputs({
       {signals.map((signal) => {
         const route = connected[signal.id];
         const name = translateText(signal.label || signal.id);
+        if (signal.role === "interaction" && !route) {
+          return (
+            <div className="story-node-output" key={signal.id}>
+              <span className="story-node-output-label" title={t("storyTree.inSceneOperationHint")}>
+                {t("storyTree.inSceneOperation", { name })}
+              </span>
+            </div>
+          );
+        }
         return (
           <div
             className={`story-node-output${route ? "" : " is-unconnected"}`}

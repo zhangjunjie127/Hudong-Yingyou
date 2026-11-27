@@ -92,6 +92,34 @@ it("lets authored video clicks reach the scene without opening fullscreen media"
   );
 });
 
+it("reveals generated choices after a local operation without navigating or rebuilding the scene", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const emit = vi.fn(async () => {});
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+  const html = '<main><video></video>' + ["choose", "inspect"].map((signal) =>
+    `<button data-putenggame-story-tree-generated="true" data-putenggame-button-preset data-signal="${signal}">${signal}</button>`).join("") + "</main>";
+  await host.mountNode({ id: "inspect", html, css: "", javascript: "", inputs: [] }, {
+    assets: { url: () => "" },
+    state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+    session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+    story: { map: () => ({ nodes: [], edges: [] }) }, lifecycle: { signal: new AbortController().signal },
+    navigation: { emit, back: async () => {}, fail: async () => {}, connected: (s) => s === "choose", inScene: (s) => s === "inspect" },
+  } as Omit<PlayableNodeContext, "root">);
+  const root = document.querySelector<HTMLElement>('[data-playable-surface="inspect"]')!.shadowRoot!;
+  const video = root.querySelector("video");
+  const local = root.querySelector<HTMLButtonElement>('[data-signal="inspect"]')!;
+  const choice = root.querySelector<HTMLButtonElement>('[data-signal="choose"]')!;
+  expect(choice.hasAttribute("data-playable-step-hidden")).toBe(true);
+  local.click();
+  expect(emit).not.toHaveBeenCalled();
+  expect(root.querySelector("video")).toBe(video);
+  expect(local.hasAttribute("data-playable-step-hidden")).toBe(true);
+  expect(choice.hasAttribute("data-playable-step-hidden")).toBe(false);
+  choice.click();
+  expect(emit).toHaveBeenCalledWith("choose");
+});
+
 it("runs the Main menu button preset actions without template click handlers", async () => {
   Object.defineProperty(window, "origin", {
     configurable: true,

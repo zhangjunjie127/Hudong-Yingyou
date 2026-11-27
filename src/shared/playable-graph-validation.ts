@@ -193,7 +193,8 @@ export function validateNodeGraph(
   if (options.mode === "export") {
     for (const key of signalKeys) {
       const [nodeId, signal] = splitRouteKey(key);
-      if (sources.get(nodeId)?.get(signal)?.role === "navigation") continue;
+      const role = sources.get(nodeId)?.get(signal)?.role;
+      if (role === "navigation" || role === "interaction") continue;
       if (!routedSignals.has(key)) {
         issue(
           issues,

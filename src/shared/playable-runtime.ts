@@ -487,6 +487,7 @@ export class NodeRuntime {
       );
     }
     const edge = playableEdgeForSignal(this.#graph, nodeId, signal);
+    if (!edge && declared.role === "interaction") return;
     const at = this.#now().toISOString();
     this.#recentSignals = [
       ...this.#recentSignals,
@@ -645,6 +646,7 @@ export class NodeRuntime {
       !playableHtmlHasInteractiveContent(surface.html);
     const soleStoryExit =
       (node.videoEndAutoAdvance || automaticallyAdvanceSingleVideo) &&
+      !node.signals.some((signal) => signal.role === "interaction") &&
       outgoingEdges.length === 1 &&
       node.signals.find(
         (signal) => signal.id === outgoingEdges[0]!.source.signal,
@@ -662,9 +664,12 @@ export class NodeRuntime {
       );
     };
     if (soleStoryExit) token.onNavigationReady = advanceAfterReadiness;
+    const inScene = (signal: string) => node.signals.some((item) => item.id === signal && item.role === "interaction")
+      && !playableEdgeForSignal(this.#graph, nodeId, signal);
     const context: Omit<PlayableNodeContext, "root"> = {
       ...this.#baseContext(token, abortController, node.assets, exitHandlers),
       navigation: {
+        inScene: this.#guard(token, inScene),
           autoAdvanceOnVideoEnd: Boolean(soleStoryExit),
         emit: this.#guardAsync(token, (signal: string) => {
           if (

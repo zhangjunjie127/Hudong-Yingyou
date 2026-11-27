@@ -2505,6 +2505,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+[data-playable-step-hidden] { display: none !important; }
 .playable-settings-subtitle {
   position: absolute;
   z-index: 20;
@@ -2579,6 +2580,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           );
         },
       };
+      const stage = this.#stage(root);
+      let stepButtons: HTMLElement[] = [];
+      let storyChoices: HTMLElement[] = [];
+      let currentStep = 0;
+      const showStep = () => {
+        stepButtons.forEach((button, index) => button.toggleAttribute("data-playable-step-hidden", index !== currentStep));
+        storyChoices.forEach((button) => button.toggleAttribute("data-playable-step-hidden", currentStep < stepButtons.length));
+      };
       const nodeContext: PlayableNodeContext = {
         ...context,
         root,
@@ -2586,6 +2595,15 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         transcription,
         navigation: {
           ...context.navigation,
+          emit: (signal) => {
+            if (!context.navigation.inScene?.(signal)) return context.navigation.emit(signal);
+            if (stepButtons[currentStep]?.getAttribute("data-signal") === signal) {
+              currentStep++;
+              showStep();
+              if (stage?.hasAttribute("data-putenggame-awaiting-input")) this.#resumeSurface(host, root, stage);
+            }
+            return Promise.resolve();
+          },
           fail: (signal) => {
             const stage = this.#stage(root);
             return (
@@ -2607,12 +2625,12 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           const control = target.closest(
             `[data-signal], [${PLAYABLE_MOTION_ATTRIBUTES.mode}="interactive"]`,
           );
-          return Boolean(control && stage?.contains(control));
+          return Boolean(control && stage?.contains(control) &&
+            !context.navigation.inScene?.(control.getAttribute("data-signal") ?? ""));
         });
         if (configured && stage?.hasAttribute("data-putenggame-awaiting-input"))
           this.#resumeSurface(host, root, stage);
       };
-      const stage = this.#stage(root);
       const onMotionTimingUpdate = () => this.#updateTimedVisibility();
       root.addEventListener(
         PLAYABLE_MOTION_TIMING_UPDATE_EVENT,
@@ -2626,6 +2644,12 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       else if (stage?.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode) === "continue")
         stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput, "true");
       const cleanup = await module.mount(nodeContext);
+      const generated = [...root.querySelectorAll<HTMLElement>('button[data-putenggame-story-tree-generated="true"][data-signal]')];
+      stepButtons = generated.filter((el) => context.navigation.inScene?.(el.getAttribute("data-signal")!));
+      if (stepButtons.length) {
+        storyChoices = [...generated.filter((el) => !stepButtons.includes(el)), ...root.querySelectorAll<HTMLElement>("[data-affection-choice]")];
+        showStep();
+      }
       this.#motionContextsBySurface.set(surface.id, nodeContext);
       const subtitle = this.#document.createElement("p");
       subtitle.className = "playable-settings-subtitle";

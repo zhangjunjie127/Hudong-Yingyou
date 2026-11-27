@@ -147,7 +147,7 @@ export function PlayableProjectSettingsDialog({
         const routes = new Set(graph.edges.map((edge) => JSON.stringify([edge.source.nodeId, edge.source.signal])));
         const exits = graph.nodes.flatMap((node) =>
           node.signals
-            .filter((signal) => signal.role !== "navigation" && !routes.has(JSON.stringify([node.id, signal.id])))
+            .filter((signal) => !signal.role && !routes.has(JSON.stringify([node.id, signal.id])))
             .map((signal) => `${node.title} / ${signal.label || signal.id}`),
         );
         setError(t("storySettings.unconnectedExits", { exits: exits.join("; ") || cause.message }));

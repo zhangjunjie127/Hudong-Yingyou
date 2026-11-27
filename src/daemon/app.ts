@@ -1866,6 +1866,7 @@ export function createApp(options: AppOptions = {}) {
             project.workspacePath,
             current.tree,
             assignments,
+            (a, b) => library.sameVideo(a, b),
           );
         },
       );
@@ -2214,14 +2215,15 @@ export function createApp(options: AppOptions = {}) {
     });
   });
 
-  app.get("/library/assets", async (request) => {
+  app.get<{ Querystring: { videoMatch?: string } }>("/library/assets", async (request) => {
     await library.syncSourceFolders(async (assetId) =>
       (await projects.referencesLibraryAsset(assetId)).length > 0,
     );
     const associations = await projects.libraryAssetAssociations(
       (project, cause) => request.log.warn({ projectId: project.id, err: cause }, "Could not read Library asset usage"),
     );
-    return library.list().map((asset) => ({
+    const assets = request.query.videoMatch === "1" ? await library.listForVideoMatching() : library.list();
+    return assets.map((asset) => ({
       ...asset,
       projects: associations.get(asset.id)?.projects ?? [],
       referenceOnly: asset.purpose === "reference" && !associations.get(asset.id)?.hasAssetUsage,
@@ -2273,9 +2275,13 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
+  app.get<{ Params: { category: LibrarySourceFolderCategory } }>("/library/assets/source-sync/browser/:category/paths", {
+    schema: { params: { type: "object", required: ["category"], properties: { category: { enum: [...LIBRARY_SOURCE_FOLDER_CATEGORIES] } } } },
+  }, async (request) => library.browserSourcePaths(request.params.category));
+
   app.put<{
     Params: { category: LibrarySourceFolderCategory };
-    Body: { sourceKeys: string[] };
+    Body: { sourceKeys: string[]; folderId?: string };
   }>("/library/assets/source-sync/browser/:category", {
     bodyLimit: Number.MAX_SAFE_INTEGER,
     schema: {
@@ -2290,6 +2296,7 @@ export function createApp(options: AppOptions = {}) {
         additionalProperties: false,
         required: ["sourceKeys"],
         properties: {
+          folderId: { type: "string", format: "uuid" },
           sourceKeys: {
             type: "array",
             maxItems: 100_000,
@@ -2305,6 +2312,7 @@ export function createApp(options: AppOptions = {}) {
         "browser-folder",
         request.body.sourceKeys,
         async (assetId) => (await projects.referencesLibraryAsset(assetId)).length > 0,
+        request.body.folderId,
       );
       return reply.code(204).send();
     } catch (cause) {

@@ -86,6 +86,9 @@ describe("renderer routes", () => {
   it("parses and formats playtest routes", () => {
     expect(parseAppRoute("#/playtest/project%201")).toEqual({ page: "playtest", projectId: "project 1" });
     expect(playtestHash("project 1")).toBe("#/playtest/project%201");
+    const hash = playtestHash("project 1", "chat/一");
+    expect(parseAppRoute(hash)).toEqual({ page: "playtest", projectId: "project 1", conversationId: "chat/一" });
+    expect(parseAppRoute("#/playtest/project/conversations/%")).toEqual({ page: "home" });
   });
 
   it("parses the Node thumbnail route", () => {

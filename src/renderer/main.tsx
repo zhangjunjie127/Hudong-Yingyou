@@ -25,7 +25,7 @@ await initializeRuntimeConnection();
 const page = route.page === "thumbnail" ? (
   <NodeThumbnailPage projectId={route.projectId} nodeId={route.nodeId} />
 ) : route.page === "playtest" ? (
-  <PlaytestPage projectId={route.projectId} />
+  <PlaytestPage projectId={route.projectId} conversationId={route.conversationId} />
 ) : null;
 createRoot(root).render(
   <ErrorBoundary
@@ -34,6 +34,6 @@ createRoot(root).render(
   >
     {localTenantMode ? (
       <LocalTenantAuthProvider>{page ?? <App />}</LocalTenantAuthProvider>
-    ) : page ?? <AuthProvider><App /></AuthProvider>}
+    ) : route.page === "thumbnail" ? page : <AuthProvider>{page ?? <App />}</AuthProvider>}
   </ErrorBoundary>,
 );

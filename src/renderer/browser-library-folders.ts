@@ -1,6 +1,6 @@
 import type { LibrarySourceFolderCategory, LibrarySourceFolders, LibraryUploadMediaType } from "../shared/contracts.js";
 import { librarySourceFolderMatchesMediaType } from "../shared/library-source-folders.js";
-import { reconcileBrowserLibraryFolder, uploadLibraryAsset } from "./api.js";
+import { browserLibraryMigrationPaths, reconcileBrowserLibraryFolder, uploadLibraryAsset } from "./api.js";
 import { workspaceStorageKey } from "./local-tenant-session.js";
 
 interface BrowserDirectoryHandle {
@@ -17,6 +17,7 @@ interface BrowserFileHandle extends BrowserDirectoryHandle {
 interface StoredFolder {
   category: LibrarySourceFolderCategory;
   handle: BrowserDirectoryHandle;
+  folderId?: string;
   syncedFiles?: Record<string, { size: number; lastModified: number }>;
 }
 
@@ -37,6 +38,18 @@ interface DirectoryPickerWindow extends Window {
 
 const DATABASE = "putenggame-library-folders";
 const STORE = "folders";
+let scanning: Promise<void> | undefined;
+let folderOperations = Promise.resolve();
+
+function withFolderLock(operation: () => Promise<void>): Promise<void> {
+  const run = async () => {
+    if (globalThis.navigator?.locks) await navigator.locks.request(workspaceStorageKey(DATABASE), operation);
+    else await operation();
+  };
+  const next = folderOperations.then(run);
+  folderOperations = next.then(() => {}, () => {});
+  return next;
+}
 
 const MEDIA_TYPES: Record<string, LibraryUploadMediaType> = {
   ".avif": "image/avif",
@@ -62,16 +75,22 @@ export async function chooseBrowserLibraryFolder(
   const picker = (window as DirectoryPickerWindow).showDirectoryPicker;
   if (!picker) throw new Error("Persistent folder access is not supported by this browser");
   const handle = await picker.call(window, { mode: "read" });
-  await writeFolder({ category, handle });
+  await withFolderLock(async () => {
+    const previous = (await readFolders()).find((folder) => folder.category === category);
+    await writeFolder({ category, handle, folderId: previous?.folderId ?? crypto.randomUUID() });
+  });
   return handle.name;
 }
 
 export async function clearBrowserLibraryFolder(
   category: LibrarySourceFolderCategory,
 ): Promise<void> {
-  await reconcileBrowserLibraryFolder(category, []);
-  const db = await openDatabase();
-  await transaction(db, "readwrite", (store) => store.delete(category));
+  await withFolderLock(async () => {
+    const folder = (await readFolders()).find((item) => item.category === category);
+    if (folder?.folderId) await reconcileBrowserLibraryFolder(category, [], folder.folderId);
+    const db = await openDatabase();
+    await transaction(db, "readwrite", (store) => store.delete(category));
+  });
 }
 
 export async function browserLibraryFolderNames(): Promise<LibrarySourceFolders> {
@@ -84,6 +103,11 @@ export async function browserLibraryFolderNames(): Promise<LibrarySourceFolders>
 export async function syncRememberedBrowserLibraryFolders(
 ): Promise<void> {
   if (typeof indexedDB === "undefined") return;
+  scanning ??= withFolderLock(syncGrantedFolders).finally(() => { scanning = undefined; });
+  return scanning;
+}
+
+async function syncGrantedFolders(): Promise<void> {
   for (const folder of await readFolders()) {
     let permission: PermissionState;
     try {
@@ -98,6 +122,17 @@ export async function syncRememberedBrowserLibraryFolders(
 
 async function syncFolder(folder: StoredFolder): Promise<void> {
   const { category, handle } = folder;
+  if (!folder.folderId) {
+    // An older cache had a category-wide identity. Never remove another
+    // browser's legacy imports when establishing this browser's own source.
+    const known = new Set(await browserLibraryMigrationPaths(category));
+    // Preserve an explicit Library deletion: unchanged local files that
+    // already disappeared from the registry stay skipped until reselected.
+    const skipped = Object.fromEntries(Object.entries(folder.syncedFiles ?? {}).filter(([key]) => !known.has(key)));
+    folder = { ...folder, folderId: crypto.randomUUID(), syncedFiles: skipped };
+    await writeFolder(folder);
+  }
+  const prefix = `browser-folder-v2:${category}:${folder.folderId}:`;
   const syncedFiles = { ...folder.syncedFiles };
   const seenFiles = new Set<string>();
   await visit(handle, "", async (file, relativePath) => {
@@ -122,16 +157,18 @@ async function syncFolder(folder: StoredFolder): Promise<void> {
     await uploadLibraryAsset(file, mediaType, undefined, undefined, {
       category,
       modifiedAt: new Date(file.lastModified).toISOString(),
-      sourceKey: `browser-folder:${category}:${relativePath}`,
+      sourceKey: prefix + relativePath,
     });
     syncedFiles[relativePath] = {
       size: file.size,
       lastModified: file.lastModified,
     };
+    await writeFolder({ ...folder, syncedFiles });
   });
   await reconcileBrowserLibraryFolder(
     category,
-    [...seenFiles].map((relativePath) => `browser-folder:${category}:${relativePath}`),
+    [...seenFiles].map((relativePath) => prefix + relativePath),
+    folder.folderId,
   );
   await writeFolder({
     ...folder,
@@ -186,9 +223,9 @@ function transaction<T>(
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
     const request = operation(tx.objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
     request.onerror = () => reject(request.error ?? new Error("Browser folder storage failed"));
-    tx.onabort = () => reject(tx.error ?? new Error("Browser folder storage failed"));
+    tx.onabort = () => { db.close(); reject(tx.error ?? new Error("Browser folder storage failed")); };
   });
 }
 

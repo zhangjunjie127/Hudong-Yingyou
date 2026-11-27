@@ -35,7 +35,7 @@ const signals = {
     properties: {
       id: identifier,
       label: { type: "string", minLength: 1, maxLength: 120 },
-      role: { enum: ["navigation"] },
+      role: { enum: ["navigation", "interaction"] },
       when: { type: "string", minLength: 1, maxLength: 160 },
     },
   },

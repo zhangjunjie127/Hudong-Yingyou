@@ -2128,6 +2128,11 @@ function mountPlayableMultiClick(
   return () => element.removeEventListener("click", onClick, true);
 }
 
+function isTwoWaySwipe(config: PlayableMotionConfig, element: HTMLElement): boolean {
+  return config.swipeBehavior === "two-way" || (config.swipeBehavior === undefined &&
+    config.interaction === "swipe-any" && element.hasAttribute("data-putenggame-story-tree-generated"));
+}
+
 function wrapButtonLabel(button: HTMLElement): HTMLSpanElement | undefined {
   const textNodes = Array.from(button.childNodes).filter(
     (child): child is Text =>
@@ -2468,7 +2473,7 @@ function mountMotion(
       swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
     const startsAtHighPosition =
       swipeDirection === "swipe-left" || swipeDirection === "swipe-up";
-    const twoWaySwipe = config.swipeBehavior === "two-way";
+    const twoWaySwipe = isTwoWaySwipe(config, element);
     const rail = element.ownerDocument.createElement("span");
     rail.dataset.putenggameSwipeRail = "";
     Object.assign(rail.style, {
@@ -2580,7 +2585,12 @@ function mountMotion(
       : durationMs;
   let frame = 0;
   let finished = false;
-  let pausedAt = element.closest("[data-putenggame-awaiting-input]")
+  // A local gesture can complete while its background waits. Later gated
+  // controls must not consume their timeouts before the player sees them.
+  const waitsForInput = () => !context.navigation.inScene?.(element.getAttribute("data-signal") ?? "") &&
+    Boolean(element.closest("[data-putenggame-awaiting-input]"));
+  const hiddenByTiming = () => element.hasAttribute("data-playable-timing-hidden") || element.hasAttribute("data-playable-step-hidden");
+  let pausedAt = waitsForInput()
     ? view.performance.now()
     : undefined;
   let holding = false;
@@ -2620,7 +2630,7 @@ function mountMotion(
       : "swipe-left";
   const verticalSwipe =
     swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
-  const twoWaySwipe = config.swipeBehavior === "two-way";
+  const twoWaySwipe = isTwoWaySwipe(config, element);
   const swipePositionProperty = verticalSwipe ? "top" : "left";
   const swipeStartPosition =
     twoWaySwipe
@@ -2776,10 +2786,7 @@ function mountMotion(
     }
   };
   const tick = (now: number) => {
-    const stage = element.closest<HTMLElement>(
-      "[data-putenggame-awaiting-input]",
-    );
-    if (stage || element.hasAttribute("data-playable-timing-hidden")) {
+    if (waitsForInput() || hiddenByTiming()) {
       pausedAt ??= now;
       frame = view.requestAnimationFrame(tick);
       return;
@@ -2852,8 +2859,7 @@ function mountMotion(
     const now = view.performance.now();
     if (
       pausedAt !== undefined &&
-      !element.closest("[data-putenggame-awaiting-input]") &&
-      !element.hasAttribute("data-playable-timing-hidden")
+      !waitsForInput() && !hiddenByTiming()
     ) {
       started += now - pausedAt;
       pausedAt = undefined;

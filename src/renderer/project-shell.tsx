@@ -101,6 +101,13 @@ interface ProjectShellProps {
   onOpenConversation: (conversationId: string, replace?: boolean) => void;
   onHome: () => void;
   homeLabel?: string;
+  /** Reuse the project conversation beside the interactive Playtest. */
+  playtest?: {
+    surface?: PlayableChatState["surface"];
+    request?: { id: number; text: string };
+    onBusyChange: (busy: boolean) => void;
+    onChanges: () => void;
+  };
 }
 
 const CanvasWorkspace = lazy(() => import("./canvas-workspace.js").then((module) => ({ default: module.CanvasWorkspace })));
@@ -123,6 +130,7 @@ export function ProjectShell({
   onOpenConversation,
   onHome,
   homeLabel = t("navigation.backTo", { page: t("sidebar.projects") }),
+  playtest,
 }: ProjectShellProps) {
   const auth = useAuth();
   const runtime = useRuntimeConnection();
@@ -197,6 +205,9 @@ export function ProjectShell({
   const [modelChanging, setModelChanging] = useState(false);
   const [capabilities, setCapabilities] = useState<ConversationCapabilities>(EMPTY_CAPABILITIES);
   const [playableChat, setPlayableChat] = useState<PlayableChatState>();
+  const playtestRef = useRef(playtest);
+  playtestRef.current = playtest;
+  const handledPlaytestRequest = useRef<number | undefined>(undefined);
   /** The Playable surface whose chip the user removed from the next message. */
   const [dismissedSurface, setDismissedSurface] = useState<string>();
   const saveDesign = useRef<(() => Promise<void>) | undefined>(undefined);
@@ -257,6 +268,11 @@ export function ProjectShell({
     const unsubscribe = subscribeToProject(projectId, cursor, {
       onEvent: (event) => {
         dispatch({ type: "runtime-event", event });
+        if (
+          event.type === "agent.completed" || event.type === "agent.cancelled" || event.type === "agent.error" ||
+          event.type === "workspace.restored" || event.type === "workspace.undone" || event.type === "workspace.reapplied" ||
+          (event.type === "checkpoint.completed" && event.data.files > 0)
+        ) playtestRef.current?.onChanges();
         if (
           event.type === "item.completed" &&
           event.conversationId === selectedConversationId &&
@@ -533,6 +549,18 @@ export function ProjectShell({
   const approvalAgent = approval ? modelCatalog.models.find((model) => model.provider === state.settings.model?.provider)?.providerName : undefined;
   const currentConversationBusy = Boolean(activeTurn);
   const agentBusy = sendingInitialPrompt || currentConversationBusy || state.agent.status === "running" || state.agent.status === "cancelling";
+  useEffect(() => {
+    playtest?.onBusyChange(agentBusy);
+  }, [agentBusy, playtest?.onBusyChange]);
+  useEffect(() => {
+    const request = playtest?.request;
+    if (!request || handledPlaytestRequest.current === request.id || !state.conversation || state.conversation.id !== conversationId) return;
+    handledPlaytestRequest.current = request.id;
+    requestPrompt(request.text);
+  }, [playtest?.request, state.conversation?.id, conversationId]);
+  useEffect(() => {
+    if (playtest) setDismissedSurface(undefined);
+  }, [playtest?.surface?.key]);
   const activePlanItem = activeTurn
     ? activeTurn.items.findLast((item) => item.type === "plan")
     : undefined;
@@ -542,7 +570,8 @@ export function ProjectShell({
 
   const canvasOpen =
     project?.type === "asset-canvas" || (designOpen && !playableStory);
-  const playableSurface = !canvasOpen && playableChat?.surface && playableChat.surface.key !== dismissedSurface ? playableChat.surface : undefined;
+  const activeSurface = playtest ? playtest.surface : playableChat?.surface;
+  const playableSurface = !canvasOpen && activeSurface && activeSurface.key !== dismissedSurface ? activeSurface : undefined;
   const designChipKey = designContext ? `design:${designContext.text}` : undefined;
   const currentDesignContext = canvasOpen && designChipKey !== dismissedDesign ? designContext : undefined;
   const chatContexts = [playableSurface?.chip, ...(!canvasOpen ? playableChat?.attachments ?? [] : []).map((attachment) => attachment.chip), ...(currentDesignContext ? [{ key: designChipKey!, kind: currentDesignContext.kind, label: currentDesignContext.label }] : [])].filter((chip) => chip !== undefined);
@@ -872,7 +901,7 @@ export function ProjectShell({
     composerDrafts.get({ projectId, conversationId: state.conversation.id }).insertPrompt(text);
   }
 
-  const agentIsCollapsed = !isGodotProject && agentCollapsed;
+  const agentIsCollapsed = !playtest && !isGodotProject && agentCollapsed;
   const viewerCollapsed = isGodotProject && !godotWorkspaceOpen && !designOpen;
   const storyTreePanelVisible = storyTreeVisible && !storyTreeCollapsed;
 
@@ -881,7 +910,7 @@ export function ProjectShell({
   }
 
   return (
-    <WorkspaceShell chatLayout={chatLayout} agentCollapsed={agentIsCollapsed} viewerCollapsed={viewerCollapsed}
+    <WorkspaceShell chatLayout={chatLayout} agentCollapsed={agentIsCollapsed} viewerCollapsed={viewerCollapsed} agentOnly={Boolean(playtest)}
       agentSidePanelVisible={storyTreePanelVisible}
       onHome={requestHome} homeLabel={homeLabel} homeIcon={ArrowLeft} onExpandAgent={() => setAgentCollapsed(false)}
       agentSidePanel={project?.type === "interactive-story"
@@ -914,7 +943,7 @@ export function ProjectShell({
             onCanvasStatusChange={handleStoryTreeCanvasStatusChange}
           />
         : undefined}
-      agent={<WorkspaceAgentPane bodyRef={timeline} onScroll={(event) => {
+      agent={<WorkspaceAgentPane title={playtest ? <span className="viewer-title">{t("playtest.assistant")}</span> : undefined} bodyRef={timeline} onScroll={(event) => {
         const element = event.currentTarget;
         followTimeline.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
       }} actions={<>
@@ -947,7 +976,7 @@ export function ProjectShell({
               >
                 <PanelToggle size={14} />
               </button>
-            ) : !isGodotProject ? (
+            ) : !isGodotProject && !playtest ? (
               <button
                 className="icon-button pane-header-action"
                 type="button"
@@ -968,7 +997,7 @@ export function ProjectShell({
                 stoppingTurnId={stoppingTurnId}
                 projectId={projectId}
                 workspacePath={project?.workspacePath}
-                onOpenWorkspaceFile={project ? openWorkspaceFile : undefined}
+                onOpenWorkspaceFile={project && !playtest ? openWorkspaceFile : undefined}
                 revisionDisabled={agentBusy || restoring || unfinishedRestore || state.plan.mode !== "normal" || state.pendingPrompts.length > 0 || state.connection !== "open"}
                 waitingForInput={Boolean(questionnaire || approval)}
                 onRevise={revisePrompt}
@@ -1055,7 +1084,7 @@ export function ProjectShell({
             contexts={chatContexts}
             onRemoveContext={(key) => {
               if (key === designChipKey) setDismissedDesign(key);
-              else if (key === playableChat?.surface?.key) setDismissedSurface(key);
+              else if (key === activeSurface?.key) setDismissedSurface(key);
               else playableChat?.removeAttachment(key);
             }}
             onCompact={compactCurrentConversation}
@@ -1111,6 +1140,7 @@ export function ProjectShell({
         onToggleChat={() => setAgentCollapsed((collapsed) => !collapsed)}
       /></Suspense> : <PlayableEditorWorkspace
         project={project}
+        conversationId={conversation?.id}
         onCanvasNodeIdsChange={handleStoryTreeCanvasNodeIdsChange}
         onCanvasEndingNodeIdsChange={
           handleStoryTreeCanvasEndingNodeIdsChange

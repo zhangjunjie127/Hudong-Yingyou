@@ -249,6 +249,7 @@ it("resumes a failed screenplay analysis from revision-checked saved parts", asy
   const generate = vi.spyOn(canvasApi, "generateCanvasText")
     .mockResolvedValueOnce({ model: { provider: "test", id: "model" }, text: valid })
     .mockRejectedValueOnce(new Error("The model reached the output limit. Try a shorter excerpt or another model."))
+    .mockResolvedValueOnce({ model: { provider: "test", id: "model" }, text: JSON.stringify({ world: "", outline: "只有剧情已返回" }) })
     .mockRejectedValueOnce(new Error("The model reached the output limit. Try a shorter excerpt or another model."))
     .mockResolvedValue({ model: { provider: "test", id: "model" }, text: valid });
   let savedRevision = 1;
@@ -277,7 +278,57 @@ it("resumes a failed screenplay analysis from revision-checked saved parts", asy
   expect(final.overviewDraft).toBeUndefined();
   expect(playableStoryTreeSections(final).map((section) => section.scriptText)).toEqual(sections.map((section) => section.scriptText));
   expect(generate.mock.calls.filter((call) => call[1].includes("测试场景1的原始内容"))).toHaveLength(1);
-  expect(generate.mock.calls.filter((call) => call[1].includes("测试场景2的原始内容"))).toHaveLength(3);
+  expect(generate.mock.calls.filter((call) => call[1].includes("测试场景2的原始内容"))).toHaveLength(4);
+});
+
+it("recovers a truncated scene with separate story and asset requests and keeps its saved predecessors", async () => {
+  const source = parseScreenplayText(["第19集", "19-1 山路", "先前场景已经分析。", "第20集", "20-1 会议厅", "小林打开了旧信。"], "story.txt").tree;
+  const model = { provider: "test", id: "model" };
+  const sourceFingerprint = screenplayOverviewFingerprint(source);
+  const [first, scene] = screenplayOverviewChunks(source);
+  source.overviewDraft = {
+    sourceFingerprint, model, status: "failed", failedChunkLabel: scene!.label,
+    parts: [{ id: first!.id, label: first!.label, overview: { sourceFingerprint, world: "", outline: "已保存", characters: [], props: [] }, evidence: [] }],
+  };
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText")
+    .mockRejectedValueOnce(new Error("The model reached the output limit. Try a shorter excerpt or another model."))
+    .mockResolvedValueOnce({ model, text: JSON.stringify({ world: "旧城", outline: "发现旧信", evidence: [{ claim: "小林读信", quote: "小林打开了旧信" }] }) })
+    .mockResolvedValueOnce({ model, text: JSON.stringify({
+      characters: [{ name: "小林", role: "主角", description: "读信" }], props: ["旧信"], scenes: ["会议厅"],
+      coreElementOccurrences: { characters: [{ name: "小林", appearances: 3 }], props: [], scenes: [], characterLooks: [] },
+      outline: "不应覆盖剧情",
+    }) });
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(generate).toHaveBeenCalledTimes(3);
+  const [, story, assets] = generate.mock.calls;
+  expect([story![6], assets![6]]).toEqual([12_000, 12_000]);
+  expect(story![1]).toContain('"outline"');
+  expect(story![1]).not.toContain('"coreElementOccurrences"');
+  expect(assets![1]).toContain('"coreElementOccurrences"');
+  expect(assets![1]).not.toContain('"outline"');
+  for (const call of generate.mock.calls) {
+    expect(call[1]).toContain(scene!.text);
+    expect(call[1]).not.toContain(first!.sourceText);
+  }
+  expect(save).toHaveBeenCalledTimes(1);
+  const [, saved, revision] = save.mock.calls[0]!;
+  expect(revision).toBe("revision-1");
+  expect(saved.overviewDraft).toBeUndefined();
+  expect(saved.chapters).toEqual(source.chapters);
+  expect(saved.overview).toMatchObject({
+    outline: expect.stringMatching(/已保存[\s\S]*发现旧信/u), characters: [expect.objectContaining({ name: "小林" })],
+    coreElements: expect.objectContaining({ characters: ["小林"] }),
+    evidence: [expect.objectContaining({ matched: true, sectionId: scene!.sectionId, label: scene!.label })],
+  });
+  expect(saved.overview?.outline).not.toContain("不应覆盖剧情");
 });
 
 it("retries malformed fast analysis with the model's normal reasoning setting", async () => {
@@ -2501,10 +2552,10 @@ it("matches unique videos after every node exists and routes are complete", asyn
   expect(canvasSyncComplete).toHaveBeenCalledWith("videos");
   expect(progress.mock.calls).toEqual([["videos"], [undefined]]);
   expect(host.querySelector(".story-tree-notice")?.textContent).toContain(
-    "添加 1 个",
+    "新增 1 个",
   );
   expect(host.querySelector(".story-tree-notice")?.textContent).toContain(
-    "现在可以进入场景编辑器",
+    "2 个场景没有匹配的视频",
   );
 });
 

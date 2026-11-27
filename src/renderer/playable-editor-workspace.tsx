@@ -256,6 +256,7 @@ interface HistoryEntry {
  */
 export function PlayableEditorWorkspace({
   project,
+  conversationId,
   agentBusy,
   workspaceRevision = 0,
   chatOnRight = false,
@@ -277,6 +278,7 @@ export function PlayableEditorWorkspace({
   onCanvasSaveReady,
 }: {
   project: ProjectState;
+  conversationId?: string;
   agentBusy: boolean;
   workspaceRevision?: number;
   chatOnRight?: boolean;
@@ -2600,8 +2602,8 @@ export function PlayableEditorWorkspace({
       await save(codebase);
       if (start) requestPlaytestStart(projectId, start);
       window.open(
-        new URL(playtestHash(projectId), window.location.href).href,
-        "putenggame-playtest",
+        new URL(playtestHash(projectId, conversationId), window.location.href).href,
+        `putenggame-playtest-${projectId}`,
       );
     } catch (cause) {
       setNotice(errorMessage(cause));
@@ -2615,12 +2617,12 @@ export function PlayableEditorWorkspace({
     setBuilding(true);
     try {
       await save(codebase);
-      const downloadUrl = await prepareStoryDownload(projectId, format, miniApp);
+      const prepare = () => prepareStoryDownload(projectId, format, miniApp);
       const localSuffix = container === "windows-preview-exe" ? `-${t("storyPreview.windowsLocalFile")}` : "";
       const filename = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}${localSuffix}.${container ? "exe" : "zip"}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_");
       if (container) {
         const { windowsStoryDownload } = await import("./windows-workbench-export.js");
-        const body = await windowsStoryDownload(downloadUrl, container);
+        const body = await windowsStoryDownload(prepare, container);
         if (folder) { await writeExportToFolder(folder, filename, body); return; }
         const url = URL.createObjectURL(await new Response(body).blob());
         const link = document.createElement("a"); link.href = url; link.download = filename;
@@ -2628,6 +2630,7 @@ export function PlayableEditorWorkspace({
         window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
         return;
       }
+      const downloadUrl = await prepare();
       if (folder) {
         const response = await fetch(downloadUrl);
         if (!response.ok || !response.body) throw new Error(t("storySettings.exportRequestFailed"));

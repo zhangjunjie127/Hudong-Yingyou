@@ -206,8 +206,11 @@ prove that the claim follows from it, so authors must check the interpretation.
 Older analysis results without evidence remain readable and are marked for
 manual review. Analysis processes scene excerpts individually and saves a
 revision-checked draft after each completed excerpt, for screenplays of up to
-1,000 excerpts. If a request fails, retrying with the same model and unchanged
-screenplay resumes from the saved excerpts. Editing the screenplay or choosing
+1,000 excerpts. If a model runs out of output space, the editor requests the
+plot and evidence separately from the characters, locations and props, using
+the full original excerpt for both. It saves the excerpt only after both
+responses have been validated. If a request fails, retrying with the same model
+and unchanged screenplay resumes from the saved excerpts. Editing the screenplay or choosing
 another model starts a new analysis. Only a complete analysis replaces the
 published overview; the screenplay itself is not rewritten. For larger
 screenplays, intermediate excerpts remain in memory until the analysis finishes.
@@ -268,7 +271,12 @@ entry behavior described below. After every active Scene has a canvas node and
 all story routes are confirmed and complete, choose **Match videos**. The
 editor scans Library videos and matches by chapter, episode, and scene names.
 It applies a unique reliable match automatically, never replaces an existing
-background, and asks the author to choose among ambiguous candidates. Scenes
+background, and asks the author to choose among ambiguous candidates. Files
+with the same name and identical contents count as one candidate; different
+cuts with the same name still require a choice. Running the match again reports
+scenes already using the selected video separately from newly added videos.
+Remembered media folders sync per browser: refreshing one browser cannot remove
+another browser's files from the shared Library. Scenes
 without a match remain unchanged. After matching, the author can open each
 Scene in the Workbench to refine its content. The canvas shows a circular
 progress indicator during generation, updates, and video matching. Confirmed
@@ -315,8 +323,13 @@ Node stays at its existing position as an ordinary Scene and remains outlined
 in red. Both confirmed and suggested tree routes are connected. Suggested routes
 remain provisional: their canvas lines are amber and labeled as awaiting
 confirmation. Explicit action/destination text matches take priority; unmatched
-actions bind to the remaining candidates in tree order. Every choice and
-operation gets its own button and Exit, including choices beyond the starter
+actions bind to the remaining candidates in tree order. An inspection or pickup
+followed by more scene content and then a choice stays in the current scene
+unless an explicit route binds it. The canvas labels it **In-scene** with no
+connection handle. Completing it reveals the next operation or the choices;
+it does not restart the video or navigate. Real choices without a destination
+still block a release export, including choices at the end of an excerpt.
+Other routed actions get their own button and Exit, including choices beyond the starter
 preset's two buttons. A Scene with multiple destinations also gets one button
 per branch when a route uses a generic label such as "Next episode"; that
 button uses the destination Scene's title. A single generic continuation
@@ -727,8 +740,14 @@ available through the game's Continue action, or from a chosen Scene with a
 new game (**Play from here** in a Workbench). A chosen start runs without
 saving, so the saved game is untouched.
 
-The Playtest window shows only the game. The author plays it as a player;
-reading the game's inner state is the Agent's work, not theirs. The editor's
+The Playtest window places an interactive phone preview beside the project's
+conversation. The current Scene is included as removable context when sending
+a message, and the same conversation and available model choices are used as in
+the editor. Rotate the phone to inspect a different orientation; the game keeps
+its own aspect ratio. After an Agent changes files, choose **Update preview** to
+load the new version. Updating restarts the current Playtest while retaining the
+saved game; an update that cannot load leaves the existing preview in place.
+The editor's
 Playtest arrow menu holds **Replay Playtest**, which restarts the Playtest window
 from the session's starting Scene with a new game. For a regular Playtest from
 the project's Start Scene, this clears the saved game. A chosen start made with
@@ -738,7 +757,7 @@ same save behavior. The Workbench's separate **Replay** button only restarts
 that Scene's local preview. These controls stay outside the game; desktop
 window controls and dragging use a native title bar outside the game surface.
 When something breaks, a short note says so and offers **Ask AI to fix**, which
-brings the editor forward on that Scene and fills the chat with where the player was,
+fills the adjacent chat with where the player was,
 the Exits they took, and the errors, ready to send.
 
 The [Story map](#story-map) shows which Scenes and Exits the author has

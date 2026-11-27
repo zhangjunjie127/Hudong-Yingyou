@@ -45,25 +45,25 @@ export function wrapWindowsStory(
     },
   });
 }
-export async function windowsStoryDownload(
-  downloadUrl: string,
-  container: WindowsStoryContainer = "windows-exe",
-): Promise<ReadableStream<Uint8Array>> {
-  const [info, template] = await Promise.all([
-    fetch(BASE + ".json", { cache: "no-cache" }),
-    fetch(BASE + ".exe", { cache: "no-cache" }),
-  ]);
-  if (!info.ok || !template.ok)
-    throw new Error(t("storyPreview.windowsUnavailable"));
+let verifiedLauncher: { sha256: string; bytes: Uint8Array } | undefined;
+
+async function downloadLauncher(): Promise<Uint8Array> {
+  const info = await fetch(BASE + ".json", { cache: "no-cache" });
+  if (!info.ok) throw new Error(t("storyPreview.windowsUnavailable"));
   const meta = await info.json();
+  if (meta?.format !== "HDIDE001" || !Number.isSafeInteger(meta.bytes) ||
+      meta.bytes < 256 || meta.bytes > 64 * 1024 ** 2 ||
+      typeof meta.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(meta.sha256))
+    throw new Error(t("storyPreview.windowsInvalid"));
+  if (verifiedLauncher && verifiedLauncher.sha256 === meta.sha256 && verifiedLauncher.bytes.length === meta.bytes)
+    return verifiedLauncher.bytes;
+  const template = await fetch(BASE + ".exe", { cache: "no-cache" });
+  if (!template.ok) throw new Error(t("storyPreview.windowsUnavailable"));
   const b = new Uint8Array(await template.arrayBuffer());
   const pe =
     b.byteLength >= 64 ? new DataView(b.buffer).getUint32(60, true) : 0;
   if (
-    meta.format !== "HDIDE001" ||
     b.length !== meta.bytes ||
-    b.length < 256 ||
-    b.length > 64 * 1024 ** 2 ||
     b[0] !== 77 ||
     b[1] !== 90 ||
     pe + 4 > b.length ||
@@ -76,12 +76,25 @@ export async function windowsStoryDownload(
     (x) => x.toString(16).padStart(2, "0"),
   ).join("");
   if (hash !== meta.sha256) throw new Error(t("storyPreview.windowsInvalid"));
-  const archive = await fetch(downloadUrl);
+  verifiedLauncher = { sha256: hash, bytes: b };
+  return b;
+}
+
+export async function windowsStoryDownload(
+  prepareArchive: () => Promise<string>,
+  container: WindowsStoryContainer = "windows-exe",
+): Promise<ReadableStream<Uint8Array>> {
+  // A prepared link expires; an opened response can also time out while unread.
+  // Start neither until the launcher is ready to stream into the export.
+  const launcher = await downloadLauncher();
+  const archive = await fetch(await prepareArchive());
   if (
     !archive.ok ||
     !archive.body ||
     !archive.headers.get("content-type")?.includes("application/zip")
-  )
+  ) {
+    await archive.body?.cancel().catch(() => {});
     throw new Error(t("storyPreview.windowsZipFailed"));
-  return wrapWindowsStory(b, archive.body, container);
+  }
+  return wrapWindowsStory(launcher, archive.body, container);
 }

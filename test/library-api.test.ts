@@ -77,6 +77,43 @@ describe("Library provenance and project filters", () => {
     expect(await list(app)).toHaveLength(1);
   });
 
+  it("isolates browser folder scans, migrates matching legacy IDs, and compares exact video contents on demand", async () => {
+    const app = await setup();
+    const first = "01111111-1111-4111-8111-111111111111";
+    const second = "02222222-2222-4222-8222-222222222222";
+    const key = (id?: string) => id ? `browser-folder-v2:video:${id}:scene.mp4` : "browser-folder:video:scene.mp4";
+    const sync = async (folderId?: string, suffix = 1) => {
+      const body = Buffer.from([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, suffix]);
+      const query = new URLSearchParams({ name: "scene.mp4", mediaType: "video/mp4", category: "video",
+        sourceKey: key(folderId), modifiedAt: new Date(1000 * suffix).toISOString() });
+      const r = await app.inject({ method: "POST", url: `/library/assets/source-sync?${query}`,
+        headers: { "content-type": "application/octet-stream" }, payload: body });
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<LibraryAsset>().id;
+    };
+    const prune = (folderId: string | undefined, sourceKeys: string[]) => app.inject({
+      method: "PUT", url: "/library/assets/source-sync/browser/video", payload: { folderId, sourceKeys },
+    });
+    const matches = async () => (await app.inject({ method: "GET", url: "/library/assets?videoMatch=1" })).json() as Array<{id: string; videoContentSha256?: string}>;
+    const old = await sync();
+    expect(await sync(first)).toBe(old);
+    const other = await sync(second);
+    expect(other).not.toBe(old);
+    const copies = await matches();
+    expect(copies).toHaveLength(2);
+    expect(copies[0]!.videoContentSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(copies[1]!.videoContentSha256).toBe(copies[0]!.videoContentSha256);
+    expect((await list(app))[0]).not.toHaveProperty("videoContentSha256");
+    expect(await sync(second, 2)).toBe(other);
+    const cuts = await matches();
+    expect(cuts[0]!.videoContentSha256).not.toBe(cuts[1]!.videoContentSha256);
+    expect((await prune(first, [key(second)])).statusCode).toBe(400);
+    expect((await prune(undefined, [])).statusCode).toBe(204);
+    expect((await list(app)).map((a) => a.id).sort()).toEqual([old, other].sort());
+    expect((await prune(second, [])).statusCode).toBe(204);
+    expect((await list(app)).map((a) => a.id)).toEqual([old]);
+  });
+
   it("removes missing browser-folder assets while retaining other Library assets", async () => {
     const app = await setup();
     const source = {

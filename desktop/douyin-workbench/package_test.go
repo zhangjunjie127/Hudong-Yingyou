@@ -235,3 +235,70 @@ func TestOneClickImportStaysInTargetAndSeparatesAuthorization(t *testing.T) {
 		t.Fatalf("authorization was not respected: %+v", r)
 	}
 }
+
+func TestOfflineSimulatorUsesCurrentPlayerWithoutEditingRelease(t *testing.T) {
+	home := t.TempDir()
+	exe := filepath.Join(home, "workbench.exe")
+	if err := os.WriteFile(exe, []byte("host"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	z := fixtureZip(t, nil)
+	p, err := importZIP(bytes.NewReader(z), int64(len(z)), home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := filepath.Join(p.Root, "miniapp", "project.config.json")
+	before, err := os.ReadFile(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, shutdown, err := newStudio(home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shutdown()
+	s.setProject(p)
+	root, err := s.prepareSimulator(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root == p.Root {
+		t.Fatal("debug shell overwrote release project")
+	}
+	var cfg struct {
+		Appid   string
+		Setting struct{ UrlCheck bool }
+	}
+	if err := jsonFile(filepath.Join(root, "miniapp", "project.config.json"), 1<<20, &cfg); err != nil || cfg.Appid != "testappId" || cfg.Setting.UrlCheck {
+		t.Fatalf("debug configuration: %+v %v", cfg, err)
+	}
+	js, err := os.ReadFile(filepath.Join(root, "miniapp", "config.js"))
+	if err != nil || !bytes.Contains(js, []byte(s.copyState().Preview)) {
+		t.Fatalf("incorrect simulator player: %v", err)
+	}
+	url := strings.TrimSuffix(s.copyState().Preview, "index.html") + "manifest.json"
+	r, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatal("debug player cannot fetch story")
+	}
+	after, err := os.ReadFile(release)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatal("production config changed")
+	}
+	s.setProject(project{Root: t.TempDir(), Key: "different-story"})
+	if _, err := s.prepareSimulator(p); err == nil {
+		t.Fatal("served a different story")
+	}
+	r, err = http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 404 {
+		t.Fatal("stale simulator URL still serves content")
+	}
+}

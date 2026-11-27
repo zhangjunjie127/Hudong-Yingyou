@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LibraryAsset, LibraryAssetCategory, LibraryAssetOrigin, LibraryAssetPurpose, LibrarySourceFolderCategory, LibrarySourceFolders } from "../shared/contracts.js";
@@ -13,6 +14,8 @@ interface StoredLibrary {
   sources: Record<string, string>;
   sourceFolders: LibrarySourceFolders;
 }
+
+const scopedBrowserSource = /^browser-folder-v2:([^:]+):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):(.+)$/isu;
 
 interface AddAssetOptions {
   prompt?: string;
@@ -36,6 +39,7 @@ export class AssetLibrary {
   readonly #metadataFile: string;
   #state: StoredLibrary = emptyLibrary();
   #mutationChain = Promise.resolve();
+  readonly #digests = new WeakMap<LibraryAsset, Promise<string | undefined>>();
 
   constructor(dataDirectory: string) {
     const directory = path.join(dataDirectory, "library");
@@ -66,6 +70,34 @@ export class AssetLibrary {
 
   get(id: string): LibraryAsset | undefined {
     return this.#state.assets.find((asset) => asset.id === id);
+  }
+
+  async sameVideo(leftId: string, rightId: string): Promise<boolean> {
+    const left = this.get(leftId), right = this.get(rightId);
+    if (!left || !right || left.mediaType !== "video" || right.mediaType !== "video" ||
+      left.size !== right.size || left.name.normalize("NFKC").toLowerCase() !== right.name.normalize("NFKC").toLowerCase()) return false;
+    const a = await this.#digest(left);
+    return a !== undefined && a === await this.#digest(right);
+  }
+
+  /** Only compare same-name, same-size videos when Match videos needs to resolve a tie. */
+  async listForVideoMatching(): Promise<Array<LibraryAsset & { videoContentSha256?: string }>> {
+    const assets = this.list();
+    const names = new Map<string, number>();
+    const key = (asset: LibraryAsset) => JSON.stringify([asset.name.normalize("NFKC").toLowerCase(), asset.size]);
+    for (const asset of assets) {
+      if (asset.mediaType === "video" && asset.purpose !== "reference") names.set(key(asset), (names.get(key(asset)) ?? 0) + 1);
+    }
+    const result: Array<LibraryAsset & { videoContentSha256?: string }> = [];
+    for (const asset of assets) {
+      if (asset.mediaType !== "video" || asset.purpose === "reference" || (names.get(key(asset)) ?? 0) < 2) {
+        result.push(asset);
+        continue;
+      }
+      const videoContentSha256 = await this.#digest(asset);
+      result.push(videoContentSha256 ? { ...asset, videoContentSha256 } : asset);
+    }
+    return result;
   }
 
   async add(
@@ -109,6 +141,21 @@ export class AssetLibrary {
       const assetCategory = assetCategoryForSourceFolder(options.category);
 
       const existing = this.#existing(options.sourceKey);
+      if (options.sourceKey.startsWith("browser-folder-v2:")) {
+        const scope = scopedBrowserSource.exec(options.sourceKey);
+        if (!scope || scope[1] !== options.category) throw new AssetLibraryError("Invalid browser folder source key", 400);
+        const legacyKey = `browser-folder:${scope[1]}:${scope[3]}`;
+        const legacy = !existing && this.#existing(legacyKey);
+        if (legacy && legacy.size === contents.byteLength && legacy.modifiedAt === options.modifiedAt &&
+          legacy.name === path.basename(fileName) && await this.#digest(legacy) === createHash("sha256").update(contents).digest("hex")) {
+          const sources = { ...this.#state.sources, [options.sourceKey]: legacy.id };
+          delete sources[legacyKey];
+          const next = { ...this.#state, sources };
+          await this.#write(next);
+          this.#state = next;
+          return legacy;
+        }
+      }
       if (
         existing?.size === contents.byteLength &&
         existing.modifiedAt === options.modifiedAt &&
@@ -268,13 +315,27 @@ export class AssetLibrary {
     }
   }
 
+  browserSourcePaths(category: LibrarySourceFolderCategory): string[] {
+    const legacy = `browser-folder:${category}:`;
+    return [...new Set(Object.keys(this.#state.sources).flatMap((key) => {
+      if (key.startsWith(legacy)) return [key.slice(legacy.length)];
+      const scope = scopedBrowserSource.exec(key);
+      if (scope?.[1] === category) return [scope[3]!];
+      return [];
+    }))];
+  }
+
   async reconcileSourceFiles(
     category: LibrarySourceFolderCategory,
     source: "local-folder" | "browser-folder",
     seenSourceKeys: readonly string[],
     shouldRetainAsset?: (assetId: string) => Promise<boolean>,
+    browserFolderId?: string,
   ): Promise<void> {
-    const prefix = `${source}:${category}:`;
+    if (browserFolderId !== undefined && (source !== "browser-folder" || !/^[0-9a-f-]{36}$/i.test(browserFolderId)))
+      throw new AssetLibraryError("Invalid browser folder ID", 400);
+    // Keep legacy scans separate: an old browser may still reconcile the entire legacy category.
+    const prefix = browserFolderId ? `browser-folder-v2:${category}:${browserFolderId}:` : `${source}:${category}:`;
     if (seenSourceKeys.some((sourceKey) => !sourceKey.startsWith(prefix) || sourceKey.length > 4_000))
       throw new AssetLibraryError("Invalid Library source key", 400);
     const seen = new Set(seenSourceKeys);
@@ -371,6 +432,20 @@ export class AssetLibrary {
   #existing(sourceKey?: string): LibraryAsset | undefined {
     const id = sourceKey ? this.#state.sources[sourceKey] : undefined;
     return id ? this.get(id) : undefined;
+  }
+
+  #digest(asset: LibraryAsset): Promise<string | undefined> {
+    // Writes replace the metadata object, so a changed file gets a new cache entry.
+    let digest = this.#digests.get(asset);
+    if (!digest) {
+      digest = (async () => {
+        const hash = createHash("sha256");
+        for await (const bytes of createReadStream(this.#contentPath(asset.id, asset.name))) hash.update(bytes);
+        return hash.digest("hex");
+      })().catch(() => { this.#digests.delete(asset); return undefined; });
+      this.#digests.set(asset, digest);
+    }
+    return digest;
   }
 
   async #record(

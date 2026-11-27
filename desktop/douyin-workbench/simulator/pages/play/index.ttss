@@ -1,0 +1,6 @@
+page { background: #10131a; color: #f3f5f8; }
+.panel { padding: 100rpx 48rpx; }
+text { display: block; line-height: 1.6; }
+.caption { color: #9ecfc5; font-size: 26rpx; }
+.title { font-size: 48rpx; margin: 24rpx 0; }
+button { margin: 48rpx 0; background: #a2e5cb; color: #142720; }

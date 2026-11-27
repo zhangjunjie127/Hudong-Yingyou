@@ -30,6 +30,7 @@ import {
 import { addPlayableNodeAsset } from "../src/shared/playable-editor.js";
 import { setPlayableBackdrop } from "../src/shared/playable-backdrop.js";
 import { readPlayableAffectionConfig } from "../src/shared/playable-affection.js";
+import { validatePlayableProject } from "../src/daemon/playable-project.js";
 
 const workspaces: string[] = [];
 
@@ -877,6 +878,39 @@ describe("playable story tree canvas sync", () => {
     const repeated = await syncPlayableStoryTree(workspace, result.tree, result.tree!);
     expect(repeated).toMatchObject({ applied: true, addedNodes: 0, updatedNodes: 0 });
     expect((await readNodeCodebase(workspace)).graph).toEqual(codebase.graph);
+  });
+
+  it("keeps a mid-scene inspection playable without exempting unresolved choices from release validation", async () => {
+    const workspace = await createWorkspace();
+    const tree = parseScreenplayText([
+      "第1集", "1-1 房间", "按钮：【划动屏幕查看细节】", "△他发现了信上的指纹。",
+      "选项一：【说出真相】", "选项二：【保持沉默】",
+    ], "excerpt.txt").tree;
+    const generated = await syncPlayableStoryTree(workspace, undefined, tree, false, "generate");
+    const section = playableStoryTreeSections(generated.tree!)[0]!;
+    const before = await readNodeCodebase(workspace);
+    const node = before.graph.nodes.find((n) => n.id === section.canvasNodeId)!;
+    const inspection = node.signals.find((s) => s.label.includes("划动"))!;
+    expect(inspection.role).toBe("interaction");
+    expect(node.signals.filter((s) => !s.role).map((s) => s.label)).toEqual(["选项一：【说出真相】", "选项二：【保持沉默】"]);
+    const issues = (await validatePlayableProject(workspace, "export")).issues;
+    expect(issues.filter((i) => i.code === "unconnected-signal")).toHaveLength(2);
+    expect(issues.some((i) => i.message.includes(inspection.id))).toBe(false);
+
+    // Unmodified legacy exits can be upgraded after review, but an authored
+    // route on that same control must remain navigable.
+    delete inspection.role;
+    await writeNodeCodebase(workspace, { graph: before.graph, editorLayout: before.editorLayout });
+    const preview = await syncPlayableStoryTree(workspace, generated.tree, generated.tree!, false, "update");
+    expect(preview.applied).toBe(false);
+    expect(preview.confirmations.map((c) => c.nodeId)).toEqual([node.id]);
+    const target = before.graph.nodes.find((n) => n.id !== node.id)!;
+    before.graph.edges.push({ id: "manual-inspect", source: { nodeId: node.id, signal: inspection.id }, targetNodeId: target.id, mode: "replace" });
+    await writeNodeCodebase(workspace, { graph: before.graph, editorLayout: before.editorLayout });
+    await syncPlayableStoryTree(workspace, generated.tree, generated.tree!, false, "update");
+    const wired = await readNodeCodebase(workspace);
+    expect(wired.graph.edges.some((e) => e.id === "manual-inspect")).toBe(true);
+    expect(wired.graph.nodes.find((n) => n.id === node.id)!.signals.find((s) => s.id === inspection.id)?.role).toBeUndefined();
   });
 
   it("connects every operation button to a shared continuation without a separate route exit", async () => {

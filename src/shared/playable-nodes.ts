@@ -35,9 +35,10 @@ export interface PlayableSignal {
    * way around the game, such as a Home button shown on many Scenes; the
    * canvas usually names its target instead of drawing a line. The Story Map
    * route remains visible so its generated Scene is visibly connected. Routing
-   * ignores the role.
+   * ignores the navigation role. An unconnected `interaction` completes an
+   * operation inside the current Scene without navigating or remounting it.
    */
-  role?: "navigation";
+  role?: "navigation" | "interaction";
   /**
    * One sentence saying when the Scene emits this Signal, such as "if trust
    * is 3 or more". The Agent writes it; the canvas shows it on the Exit row.
@@ -148,6 +149,8 @@ export interface PlayableNodeContext extends NodeRuntimeContext {
     back(): Promise<void>;
     /** The Node declares the Signal and an edge routes it, so emitting it goes somewhere. */
     connected(signal: string): boolean;
+    /** A declared in-scene control with no authored route. */
+    inScene?(signal: string): boolean;
     /** Whether the runtime owns single-video completion for this Scene. */
     autoAdvanceOnVideoEnd?: boolean;
   };

@@ -133,6 +133,11 @@ instead of drawing a line. Routing and the compiler ignore it; the Runtime
 reads it only for the [save](#save-and-session) and the
 [Story Map](#story-map).
 
+A generated in-scene operation can declare `"role": "interaction"`. Without
+an edge, it completes in the mounted scene and does not enter the navigation
+history. The canvas shows its label without a connection handle. An explicitly
+wired signal still follows its authored edge.
+
 A Signal may also have a `when`, one sentence saying when the node emits it,
 such as `"if trust is 3 or more"`, and the graph may have `variables`, a map
 from `initialState` keys to one-line descriptions. The Agent writes both and
@@ -279,7 +284,8 @@ A Signal says what happened; an edge says where it leads.
   Playtest reports an error. `navigation.connected(signal)` tells a node
   whether a Signal of its own goes anywhere, so it can show the control
   disabled instead.
-- Export requires every story Signal to be connected. A navigation
+- Export requires every branching or continuation Signal to be connected.
+  An in-scene interaction needs no edge. A navigation
   Signal may stay unconnected, such as a Main menu's Story map entry in a
   game without a Story map, since it is a way around the game and its node
   can show it disabled.

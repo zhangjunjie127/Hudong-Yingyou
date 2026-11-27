@@ -187,6 +187,28 @@ it("shows world rules and distinguishes matching excerpts from unsupported analy
   expect(analysis.textContent).toContain("第1集 / 1-1");
 });
 
+it("keeps screenplay actions below the analysis", async () => {
+  const analyzed = structuredClone(tree) as PlayableStoryTree;
+  analyzed.overview = {
+    sourceFingerprint: screenplayOverviewFingerprint(analyzed),
+    world: "测试世界", outline: "", characters: [], props: [],
+  };
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: analyzed, revision: "revision-1" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
+    await Promise.resolve();
+  });
+
+  const tools = host.querySelector<HTMLElement>(".story-tree-screenplay-tools")!;
+  const actions = host.querySelector<HTMLElement>(".story-tree-screenplay-tool-actions")!;
+  expect(tools.nextElementSibling).toBe(actions);
+  expect(actions.querySelectorAll("button")).toHaveLength(3);
+  expect(tools.textContent).toContain("测试世界");
+});
+
 it("automatically analyzes a saved screenplay and saves verifiable evidence by theme", async () => {
   const source = structuredClone(tree) as PlayableStoryTree;
   source.chapters[0]!.episodes = [source.chapters[0]!.episodes[0]!];

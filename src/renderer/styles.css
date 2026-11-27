@@ -20061,6 +20061,15 @@ button {
   max-height: 60%;
   overflow-y: auto;
   padding: 8px;
+}
+
+.story-tree-screenplay-tools.is-empty {
+  display: none;
+}
+
+.story-tree-screenplay-tool-actions {
+  flex: 0 0 auto;
+  padding: 8px;
   border-top: 1px solid var(--border);
 }
 

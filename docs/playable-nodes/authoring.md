@@ -195,6 +195,7 @@ suffix changes only the scene label, not the screenplay source text, and helps
 video matching distinguish repeated scenes. AI analysis adds scene metadata
 and route suggestions without replacing the original story beats.
 
+Screenplay editing, continuation, and analysis buttons stay below the analysis.
 The Screenplay pane's **Analyze screenplay with AI** groups the extracted
 world, characters, conflicts, plot, and clues. Its source section groups
 model-supplied claims by theme, identifies model-labeled inferences, and shows

@@ -3,6 +3,7 @@ import { Home } from "./home.js";
 import { LibraryPage } from "./library.js";
 import { ProjectsPage } from "./projects.js";
 import { ProjectShell } from "./project-shell.js";
+import { PlaytestPage } from "./playtest.js";
 import { conversationHash, DEFAULT_SETTINGS_SECTION, parseAppRoute, pluginHash, projectHash, projectsHash, settingsHash, sidebarHash, type AppNavigationTarget, type SettingsSection } from "./routes.js";
 import { historyState, useAppNavigation } from "./app-navigation.js";
 import { GameStudioHome } from "./game-studio-home.js";
@@ -40,7 +41,7 @@ export function App() {
   if (route.page === "projects") return <ProjectsPage projectType={route.projectType} query={route.query} sort={route.sort} onFiltersChange={(filters, replace) => navigate(projectsHash(filters), { replace })} onNavigate={navigateToSidebarPage} onOpenProject={openProject} />;
   if (route.page === "interactive-story") return <GameStudioHome key={route.page} projectType="interactive-story" onNavigate={navigateToSidebarPage} onCreate={openCreatedProject} onOpenProject={openProject} />;
   if (route.page === "library") return <LibraryPage onNavigate={navigateToSidebarPage} />;
-  if (route.page === "playtest") return null;
+  if (route.page === "playtest") return <PlaytestPage key={route.projectId} projectId={route.projectId} conversationId={route.conversationId} />;
   if (route.page !== "project") return null;
   return (
     <ProjectShell

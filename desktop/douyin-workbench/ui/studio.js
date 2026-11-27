@@ -26,7 +26,7 @@ function tell(s, error = false) {
 let decisionID = "";
 const tasks = {
   agent: "Codex 正在运行联调会话…",
-  "open-ide": "正在打开这个作品的官方小程序工程…",
+  "open-ide": "正在打开抖音工程。首次使用请到抖音开发者工具查看「客户端授权」或项目信任提示；左侧可以先试玩。",
   test: "正在校验作品并调用 Windows 抖音开发者工具…",
   codex: "正在调用本机官方工具，然后由 Codex 分析回执…",
   desktop: "正在打开桌面 Codex…",

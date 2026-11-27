@@ -32,11 +32,11 @@ type appState struct {
 	QR       bool     `json:"qr"`
 }
 type studio struct {
-	decision                                                             chan bool
-	mu                                                                   sync.Mutex
-	state                                                                appState
-	token, mediaToken, controlHost, origin, mediaHost, projects, exe, qr string
-	ctx                                                                  context.Context
+	decision                                                                       chan bool
+	mu                                                                             sync.Mutex
+	state                                                                          appState
+	token, mediaToken, controlHost, origin, mediaHost, projects, exe, qr, debugDir string
+	ctx                                                                            context.Context
 }
 
 func newStudio(home, exe string) (*studio, func(), error) {
@@ -49,13 +49,19 @@ func newStudio(home, exe string) (*studio, func(), error) {
 		a.Close()
 		return nil, nil, e
 	}
+	debugDir, e := os.MkdirTemp("", "Hudong-Douyin-Preview-")
+	if e != nil {
+		a.Close()
+		b.Close()
+		return nil, nil, e
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &studio{ctx: ctx, projects: home, exe: exe, controlHost: a.Addr().String(), origin: "http://" + a.Addr().String(), mediaHost: b.Addr().String(), token: nonce(), mediaToken: nonce()}
+	s := &studio{ctx: ctx, debugDir: debugDir, projects: home, exe: exe, controlHost: a.Addr().String(), origin: "http://" + a.Addr().String(), mediaHost: b.Addr().String(), token: nonce(), mediaToken: nonce()}
 	srv := &http.Server{Handler: http.HandlerFunc(s.control), ReadHeaderTimeout: 5 * time.Second}
 	media := &http.Server{Handler: http.HandlerFunc(s.media), ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(a)
 	go media.Serve(b)
-	return s, func() { cancel(); _ = srv.Close(); _ = media.Close() }, nil
+	return s, func() { cancel(); _ = srv.Close(); _ = media.Close(); _ = os.RemoveAll(debugDir) }, nil
 }
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -263,23 +269,28 @@ func (s *studio) action(p project, action, note string) {
 		agent = v.Text
 		reason = v.Error
 	case "open-ide":
-		node, tool := douyinTools()
-		if node != "" && tool != "" {
-			_, e := tma(ctx, p, "open", "")
-			if e != nil {
-				reason = e.Error()
-			} else {
-				msg = "已通过官方 tma 请求打开当前 miniapp；请在官方窗口确认信任和编译状态。"
+		targetRoot := p.Root
+		if p.PlayerURL == "" {
+			var err error
+			targetRoot, err = s.prepareSimulator(p)
+			if err != nil {
+				reason = "无法准备本机调试工程：" + err.Error()
+				break
 			}
-		} else if ideShim() != "" {
-			_, e := callIDE(ctx, "open-project-window", "--path", filepath.Join(p.Root, "miniapp"), "--type", "app", "--mode", "full")
-			if e != nil {
-				reason = e.Error()
-			} else {
-				msg = "已向抖音开发者工具发送打开当前工程的请求。"
-			}
+		}
+		receipt := openOfficialTarget(ctx, p, targetRoot)
+		if receipt.Status == "opened" {
+			msg = receipt.Detail
 		} else {
-			reason = "未找到 Windows 抖音开发者工具，请先安装。"
+			reason = receipt.Detail
+		}
+		if targetRoot != p.Root {
+			hint := "本机调试需要保持工作台打开。"
+			if reason != "" {
+				reason += " " + hint + "也可以先在左侧试玩，或在抖音工具里手动导入：" + receipt.Target
+			} else {
+				msg += " " + hint
+			}
 		}
 	case "test":
 		v := localTest(ctx, p, "")
@@ -472,10 +483,10 @@ func launch() error {
 		if e != nil {
 			return e
 		}
-		if mode == ideFooterMagic && len(os.Args) == 1 {
+		if mode == ideFooterMagic && len(os.Args) == 1 && p.PlayerURL != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			receipt := importInOfficialIDE(ctx, p)
+			receipt := openOfficialTarget(ctx, p, p.Root)
 			if receipt.Status != "opened" {
 				showImportReceipt(receipt)
 			}
@@ -490,6 +501,12 @@ func launch() error {
 	defer close()
 	if loaded != nil {
 		s.setProject(*loaded)
+		if mode == ideFooterMagic && len(os.Args) == 1 {
+			if _, e := s.start("open-ide"); e != nil {
+				return e
+			}
+			go s.action(*loaded, "open-ide", "")
+		}
 	}
 	if e := showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview")); e != nil {
 		return fmt.Errorf("无法打开手机工作台，请确认已安装 Microsoft Edge WebView2 运行时：%w", e)

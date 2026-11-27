@@ -22,7 +22,7 @@ const ideFooterMagic = "HDIDE001"
 const maxBundle int64 = 4 << 30
 const maxEntry uint64 = 512 << 20
 
-//go:embed ui/* skill/SKILL.md notices/* player
+//go:embed ui/* simulator skill/SKILL.md notices/* player
 var resources embed.FS
 
 type project struct {

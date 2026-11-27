@@ -1010,7 +1010,7 @@ const zhCN: typeof en = {
     windowsSkill: "下载桌面 Codex 联调技能",
     windowsStudio: "下载 Windows 抖音工作台",
     windowsExport: "导出一键导入 EXE",
-    windowsAfterDownload: "下载完成后，在 Windows 双击文件，即可打开抖音开发者工具。",
+    windowsAfterDownload: "Windows 双击打开。没填作品网址时，请保持试玩工作台打开，在抖音模拟器点「进入作品」。",
     windowsExportHint: "在 Windows 上双击下载的 EXE，当前作品会自动导入抖音开发者工具。首次授权或信任提示请在官方工具中确认。",
     windowsLocalExport: "导出本机试玩 EXE",
     windowsLocalFile: "本机试玩",

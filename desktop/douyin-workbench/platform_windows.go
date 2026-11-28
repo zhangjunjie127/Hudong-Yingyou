@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	webview "github.com/jchv/go-webview2"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -17,6 +18,18 @@ import (
 	"time"
 	"unsafe"
 )
+
+func tryLockFile(path string) (io.Closer, error) {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := syscall.CreateFile(p, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
 
 func quietCommand(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 func file(p string) bool         { s, e := os.Stat(p); return e == nil && !s.IsDir() }
@@ -89,7 +102,12 @@ func showImportReceipt(r openReceipt) {
 		_ = openFolder(r.Target)
 	}
 }
-func showWindow(url, cache string) error {
+func minimizeNativeWindow(hwnd unsafe.Pointer) {
+	if hwnd != nil {
+		_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(hwnd), 6)
+	}
+}
+func showWindow(url, cache string, onReady func(minimize func())) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	v := webview.NewWithOptions(webview.WebViewOptions{DataPath: cache, AutoFocus: true, WindowOptions: webview.WindowOptions{Title: "互动影游 · 抖音工作台", Width: 1320, Height: 850, Center: true}})
@@ -97,6 +115,14 @@ func showWindow(url, cache string) error {
 		return os.ErrNotExist
 	}
 	defer v.Destroy()
+	if onReady != nil {
+		hwnd := v.Window()
+		onReady(func() {
+			v.Dispatch(func() {
+				minimizeNativeWindow(hwnd)
+			})
+		})
+	}
 	v.Navigate(url)
 	v.Run()
 	return nil

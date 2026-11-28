@@ -1,8 +1,8 @@
-<web-view tt:if="{{playing}}" src="{{playerUrl}}" binderror="onPlayerError" />
+<web-view tt:if="{{playerUrl && !failed}}" src="{{playerUrl}}" binderror="onPlayerError" />
 <view tt:else class="panel">
   <text class="caption">互动影游 · 本机调试</text>
   <text class="title">{{title}}</text>
   <text tt:if="{{failed}}">模拟器无法连接本机播放器。请保持工作台打开，检查抖音工具的本地调试域名设置后重试。也可以直接在工作台左侧试玩。</text>
-  <text tt:else>请保持电脑上的互动影游工作台打开。</text>
-  <button bindtap="play">{{failed ? '重新连接' : '进入作品'}}</button>
+  <text tt:else>尚未配置本机调试地址，请重新导入工程。</text>
+  <button tt:if="{{playerUrl}}" bindtap="retry">重新连接</button>
 </view>

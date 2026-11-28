@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -21,6 +22,8 @@ const footerMagic = "HDWBPK01"
 const ideFooterMagic = "HDIDE001"
 const maxBundle int64 = 4 << 30
 const maxEntry uint64 = 512 << 20
+
+var publishedScopePattern = regexp.MustCompile(`^published:([A-Za-z0-9_-]{1,80})$`)
 
 //go:embed ui/* simulator skill/SKILL.md notices/* player
 var resources embed.FS
@@ -33,6 +36,7 @@ type project struct {
 	Scenes    int    `json:"scenes"`
 	Media     int    `json:"media"`
 	Key       string `json:"key"`
+	DebugSlot string `json:"debugSlot,omitempty"`
 }
 type assetFile struct {
 	Path      string `json:"path"`
@@ -42,6 +46,7 @@ type assetFile struct {
 type manifest struct {
 	Runtime    string               `json:"runtime"`
 	Version    int                  `json:"version"`
+	Scope      string               `json:"scope"`
 	Definition assetFile            `json:"definition"`
 	Assets     map[string]assetFile `json:"assets"`
 }
@@ -146,7 +151,7 @@ func inspect(root string) (project, manifest, error) {
 	if e = jsonFile(filepath.Join(root, "web", "playable.json"), 64<<20, &g); e != nil {
 		return p, m, errors.New("作品剧情定义无效")
 	}
-	p = project{Title: c.ProjectName, Root: root, AppID: c.Appid, Scenes: len(g.Graph.Nodes), Media: len(m.Assets), Key: filepath.Base(root)}
+	p = project{Title: c.ProjectName, Root: root, AppID: c.Appid, Scenes: len(g.Graph.Nodes), Media: len(m.Assets), Key: filepath.Base(root), DebugSlot: projectFolderKey(m.Scope, filepath.Base(root))}
 	if p.Title == "" {
 		p.Title = g.Graph.Title
 	}
@@ -215,6 +220,13 @@ func allowedMember(rel string) bool {
 	}
 	return false
 }
+func projectFolderKey(scope, fallbackHash string) string {
+	if m := publishedScopePattern.FindStringSubmatch(scope); len(m) == 2 {
+		return "story-" + m[1]
+	}
+	return fallbackHash
+}
+
 func importZIP(reader io.ReaderAt, n int64, home, exe string) (project, error) {
 	var zero project
 	if n <= 0 || n > maxBundle {
@@ -318,6 +330,7 @@ func importZIP(reader io.ReaderAt, n int64, home, exe string) (project, error) {
 	}
 	p.Root = root
 	p.Key = key
+	p.DebugSlot = projectFolderKey(m.Scope, key)
 	return p, nil
 }
 

@@ -200,39 +200,255 @@ func TestOfficialEvidenceBoundToWindow(t *testing.T) {
 	if file == "" || !validPNG(file) || len(steps) < 4 || strings.Contains(strings.Join(calls, ","), "open-project-window") {
 		t.Fatal(steps, calls)
 	}
+	// When no window exists yet and open-project-window exits cleanly with empty output, officialTest still polls and finishes.
+	openPollCalls := 0
+	var openSteps []step
+	openFile := officialTest(context.Background(), project{Root: root}, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		switch verb {
+		case "check-ide-status":
+			return map[string]any{"ideOnline": true}, nil
+		case "get-project-windows-info":
+			openPollCalls++
+			if openPollCalls == 1 {
+				return map[string]any{"codeWindows": []any{}}, nil
+			}
+			return map[string]any{"codeWindows": []any{map[string]any{"id": window, "path": filepath.Join(root, "miniapp")}}}, nil
+		case "open-project-window":
+			return nil, fmt.Errorf("wrap: %w", errEmptyIDEOutput)
+		case "miniapp-runtime-info":
+			return map[string]any{"currentPage": map[string]any{"route": "pages/play/index"}}, nil
+		case "miniapp-image-screenshot":
+			os.WriteFile(args[len(args)-1], []byte("\x89PNG\r\n\x1a\nfixture"), 0600)
+		}
+		return map[string]any{"ok": true}, nil
+	}, func(n, s, d string) { openSteps = append(openSteps, step{n, s, d}) })
+	if openFile == "" || !validPNG(openFile) || openPollCalls < 2 {
+		t.Fatalf("officialTest should poll after errEmptyIDEOutput on open-project-window: file=%q calls=%d steps=%+v", openFile, openPollCalls, openSteps)
+	}
 }
 
 func TestOneClickImportStaysInTargetAndSeparatesAuthorization(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "miniapp")
-	checkTarget := func(verb string, args ...string) {
+	checkOpen := func(verb string, args ...string) {
 		t.Helper()
-		if verb != "open-project-window" || strings.Join(args, "|") != "--path|"+target+"|--type|app|--mode|lite" {
+		if verb != "open-project-window" || strings.Join(args, "|") != "--path|"+target+"|--type|app|--mode|full" {
 			t.Fatalf("unexpected import: %s %v", verb, args)
 		}
 	}
 	calls := 0
 	r := openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
-		if calls == 1 {
-			checkTarget(verb, args...)
+		switch calls {
+		case 1:
+			checkOpen(verb, args...)
 			return map[string]any{"ok": true}, nil
+		case 2:
+			if verb != "get-project-windows-info" {
+				t.Fatalf("unexpected action: %s", verb)
+			}
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "other", "path": filepath.Dir(target)}, map[string]any{"id": "mine", "path": target}}}, nil
+		case 3:
+			if verb != "simulator-compile" || strings.Join(args, "|") != "--window-id|mine" {
+				t.Fatalf("unexpected compile: %s %v", verb, args)
+			}
+			return map[string]any{"ok": true}, nil
+		default:
+			t.Fatalf("unexpected extra call %d: %s", calls, verb)
+			return nil, nil
 		}
-		if verb != "get-project-windows-info" {
-			t.Fatalf("unexpected action: %s", verb)
-		}
-		return map[string]any{"codeWindows": []any{map[string]any{"id": "other", "path": filepath.Dir(target)}, map[string]any{"id": "mine", "path": target}}}, nil
 	})
-	if r.Status != "opened" || r.Window != "mine" || calls != 2 {
-		t.Fatalf("did not verify exact project: %+v", r)
+	if r.Status != "opened" || !r.Compiled || r.Window != "mine" || calls != 3 || !strings.Contains(r.Detail, "编译") {
+		t.Fatalf("did not verify and compile exact project: %+v", r)
 	}
 	calls = 0
 	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
-		checkTarget(verb, args...)
+		checkOpen(verb, args...)
 		return nil, fmt.Errorf("authorization pending")
 	})
-	if calls != 1 || r.Status != "needs-attention" || r.Window != "" {
+	if calls != 1 || r.Status != "needs-attention" || r.Compiled || r.Window != "" {
 		t.Fatalf("authorization was not respected: %+v", r)
+	}
+	calls = 0
+	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			return map[string]any{"ok": true}, nil
+		}
+		if calls == 2 {
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "mine", "path": target}}}, nil
+		}
+		return nil, fmt.Errorf("抖音 IDE 尚未授权此客户端。请在官方工具中允许 HudongWorkbench，再点一次联调。")
+	})
+	if r.Status != "needs-attention" || r.Compiled || calls != 3 {
+		t.Fatalf("compile auth block was not surfaced: %+v", r)
+	}
+	calls = 0
+	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			return map[string]any{"ok": true}, nil
+		}
+		if calls == 2 {
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "mine", "path": target}}}, nil
+		}
+		return nil, fmt.Errorf("compile busy")
+	})
+	if r.Status != "needs-attention" || r.Compiled || calls != 4 || !strings.Contains(r.Detail, "编译") {
+		t.Fatalf("compile failure should stay visible for user action: %+v calls=%d", r, calls)
+	}
+	calls = 0
+	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			return map[string]any{"ok": true}, nil
+		}
+		if calls == 2 {
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "uri-win", "project": map[string]any{"uri": map[string]any{"fsPath": target}}}}}, nil
+		}
+		return map[string]any{}, nil
+	})
+	if r.Status != "needs-attention" || r.Compiled || r.Window != "uri-win" || calls != 4 {
+		t.Fatalf("expected uri.fsPath match and strict ok:true compile confirmation: %+v calls=%d", r, calls)
+	}
+	winTarget := `C:\Users\demo\作品 (1)\miniapp`
+	calls = 0
+	r = openNativeProject(context.Background(), winTarget, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			return nil, fmt.Errorf("wrap: %w", errEmptyIDEOutput)
+		}
+		if calls == 2 {
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "win-uri-path", "project": map[string]any{"uri": map[string]any{"path": "/c:/Users/demo/作品 (1)/miniapp"}}}}}, nil
+		}
+		return map[string]any{"ok": true}, nil
+	})
+	if r.Status != "opened" || !r.Compiled || r.Window != "win-uri-path" || calls != 3 {
+		t.Fatalf("expected empty open output poll and /c:/ uri.path match: %+v calls=%d", r, calls)
+	}
+}
+
+func TestStableDebugPathAcrossImmutableProjectSnapshots(t *testing.T) {
+	home := t.TempDir()
+	exe := filepath.Join(home, "workbench.exe")
+	if err := os.WriteFile(exe, []byte("host"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	makeStoryZip := func(assetName, body string) []byte {
+		graph := `{"graph":{"title":"渡口","nodes":[{}]}}`
+		man := map[string]any{
+			"version":    1,
+			"runtime":    "playable-nodes",
+			"scope":      "published:proj-123",
+			"definition": map[string]any{"path": "./playable.json", "integrity": digestFor(graph)},
+			"assets": map[string]any{
+				"bg": map[string]any{"path": "./assets/media/" + assetName, "integrity": digestFor(body), "size": len(body)},
+			},
+		}
+		js, _ := json.Marshal(man)
+		return fixtureZip(t, map[string]string{
+			"web/manifest.json":             string(js),
+			"web/assets/media/" + assetName: body,
+		})
+	}
+	z1 := makeStoryZip("old.png", "v1data")
+	p1, err := importZIP(bytes.NewReader(z1), int64(len(z1)), home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z2 := makeStoryZip("new.png", "v2data")
+	p2, err := importZIP(bytes.NewReader(z2), int64(len(z2)), home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1.Root == p2.Root {
+		t.Fatalf("immutable snapshots must stay isolated: %s", p1.Root)
+	}
+	if p1.DebugSlot != "story-proj-123" || p2.DebugSlot != "story-proj-123" {
+		t.Fatalf("expected shared debug slot, got %q / %q", p1.DebugSlot, p2.DebugSlot)
+	}
+	s, shutdown, err := newStudio(home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.setProject(p1)
+	d1, err := s.prepareSimulator(p1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv := filepath.Join(d1, "miniapp", "project.private.config.json")
+	if err := os.WriteFile(priv, []byte(`{"setting":{"urlCheck":false}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Hardlink check: prepareSimulator must atomically replace config.js without mutating a hardlink partner.
+	hardPartner := filepath.Join(home, "published-partner.js")
+	if err := os.Link(filepath.Join(d1, "miniapp", "config.js"), hardPartner); err == nil {
+		origCfg, _ := os.ReadFile(hardPartner)
+		s.setProject(p2)
+		if _, err := s.prepareSimulator(p2); err != nil {
+			t.Fatal(err)
+		}
+		afterPartner, _ := os.ReadFile(hardPartner)
+		if string(afterPartner) != string(origCfg) {
+			t.Fatalf("prepareSimulator mutated hardlinked partner file")
+		}
+	}
+	s.setProject(p2)
+	d2, err := s.prepareSimulator(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d1 != d2 {
+		t.Fatalf("expected stable debug shell path across snapshots: %s != %s", d1, d2)
+	}
+	if b, err := os.ReadFile(priv); err != nil || !strings.Contains(string(b), "urlCheck") {
+		t.Fatalf("debug IDE private config was not preserved: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(p1.Root, "web", "assets", "media", "old.png")); err != nil {
+		t.Fatalf("v1 snapshot media should stay intact for running v1: %v", err)
+	}
+	// Concurrent second workbench instance gets an isolated debug slot while first is running.
+	s2, shutdown2, err := newStudio(home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2.setProject(p2)
+	dConcurrent, err := s2.prepareSimulator(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(d1) != "story-proj-123" || filepath.Base(dConcurrent) != "story-proj-123-2" || dConcurrent == d1 {
+		t.Fatalf("expected isolated debug slots story-proj-123 / story-proj-123-2, got %s / %s", d1, dConcurrent)
+	}
+	// After both instances close, a subsequent run reclaims the primary trusted debug slot.
+	shutdown()
+	shutdown2()
+	s3, shutdown3, err := newStudio(home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shutdown3()
+	s3.setProject(p2)
+	dReclaimed, err := s3.prepareSimulator(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dReclaimed != d1 {
+		t.Fatalf("expected primary trusted debug slot to be reclaimed after previous instances close: %s != %s", dReclaimed, d1)
+	}
+}
+
+func TestStudioMinimizeCallbackOrder(t *testing.T) {
+	var s studio
+	called := 0
+	s.requestMinimize()
+	s.setMinimizer(func() { called++ })
+	if called != 1 {
+		t.Fatalf("expected pending minimize to fire once, got %d", called)
+	}
+	s.requestMinimize()
+	if called != 2 {
+		t.Fatalf("expected direct minimize to fire, got %d", called)
 	}
 }
 

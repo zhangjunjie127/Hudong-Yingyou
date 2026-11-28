@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { DouyinMiniAppOptions } from "../../shared/story-download-formats.js";
-import { douyinWindowsTool, openDouyinCmd } from "./douyin-windows.js";
+import { douyinWindowsTool, openDouyinCmd, openDouyinPs1 } from "./douyin-windows.js";
 
 /** The domain is fixed by the author; launch/query parameters never choose a web-view destination. */
 export async function writeDouyinMiniApp(
@@ -71,6 +71,7 @@ export async function writeDouyinMiniApp(
       ".message { padding: 96rpx 48rpx; } button { margin-top: 32rpx; }\n",
     ),
     writeFile(path.join(output, "open-douyin.cmd"), openDouyinCmd),
+    writeFile(path.join(output, "open-douyin.ps1"), openDouyinPs1),
     writeFile(path.join(output, "douyin.cjs"), douyinWindowsTool(options.previewUnconnected === true)),
     writeFile(
       path.join(output, "README.md"),
@@ -85,8 +86,8 @@ export async function writeDouyinMiniApp(
           : []),
         "## 在 Windows 打开工程",
         "",
-        "先把整个 ZIP 解压到 Windows 本地文件夹。双击 `open-douyin.cmd` 打开工程；也可直接在抖音开发者工具中选「小程序 → 导入」，选择包含 `project.config.json` 的 `miniapp/`。手动导入不需要安装 CLI。",
-        "首次打开自己的导出工程，若 IDE 询问「是否信任此项目」，核对目录后选择「信任并运行」。未填写作品网址时，模拟器会显示配置提示。",
+        "先把整个 ZIP 解压到 Windows 本地文件夹，直接双击 `open-douyin.cmd`。它会自动调用本机抖音开发者工具（full 模式）打开并编译；如果导出时还没填写作品网址，还会临时启动本机静态服务并生成 `.hudong-debug/miniapp/` 调试工程，不用手改 `config.js` 或手动导入。",
+        "如果改用手动在抖音开发者工具中选「小程序 → 导入」选择 `miniapp/`，则不需要安装 CLI；首次打开自己的导出工程，若 IDE 询问「是否信任此项目」，核对目录后选择「信任并运行」。直接手动导入原始 `miniapp/` 且未填写作品网址时，模拟器会显示配置提示。",
         "",
         "## 让作品能在抖音里播放",
         "",

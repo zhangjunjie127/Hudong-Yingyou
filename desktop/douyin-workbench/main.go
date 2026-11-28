@@ -32,11 +32,15 @@ type appState struct {
 	QR       bool     `json:"qr"`
 }
 type studio struct {
-	decision                                                                       chan bool
-	mu                                                                             sync.Mutex
-	state                                                                          appState
-	token, mediaToken, controlHost, origin, mediaHost, projects, exe, qr, debugDir string
-	ctx                                                                            context.Context
+	decision                                                             chan bool
+	mu                                                                   sync.Mutex
+	state                                                                appState
+	token, mediaToken, controlHost, origin, mediaHost, projects, exe, qr string
+	ctx                                                                  context.Context
+	minimize                                                             func()
+	pendingMinimize                                                      bool
+	slotLock                                                             io.Closer
+	slotName, slotBase                                                   string
 }
 
 func newStudio(home, exe string) (*studio, func(), error) {
@@ -44,24 +48,53 @@ func newStudio(home, exe string) (*studio, func(), error) {
 	if e != nil {
 		return nil, nil, e
 	}
-	b, e := net.Listen("tcp4", "127.0.0.1:0")
+	b, e := net.Listen("tcp4", "127.0.0.1:17890")
 	if e != nil {
-		a.Close()
-		return nil, nil, e
+		b, e = net.Listen("tcp4", "127.0.0.1:0")
 	}
-	debugDir, e := os.MkdirTemp("", "Hudong-Douyin-Preview-")
 	if e != nil {
 		a.Close()
-		b.Close()
 		return nil, nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &studio{ctx: ctx, debugDir: debugDir, projects: home, exe: exe, controlHost: a.Addr().String(), origin: "http://" + a.Addr().String(), mediaHost: b.Addr().String(), token: nonce(), mediaToken: nonce()}
+	s := &studio{ctx: ctx, projects: home, exe: exe, controlHost: a.Addr().String(), origin: "http://" + a.Addr().String(), mediaHost: b.Addr().String(), token: nonce(), mediaToken: nonce()}
 	srv := &http.Server{Handler: http.HandlerFunc(s.control), ReadHeaderTimeout: 5 * time.Second}
 	media := &http.Server{Handler: http.HandlerFunc(s.media), ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(a)
 	go media.Serve(b)
-	return s, func() { cancel(); _ = srv.Close(); _ = media.Close(); _ = os.RemoveAll(debugDir) }, nil
+	return s, func() { cancel(); _ = srv.Close(); _ = media.Close(); s.releaseSlot() }, nil
+}
+func (s *studio) releaseSlot() {
+	s.mu.Lock()
+	lock := s.slotLock
+	s.slotLock = nil
+	s.slotName = ""
+	s.slotBase = ""
+	s.mu.Unlock()
+	if lock != nil {
+		_ = lock.Close()
+	}
+}
+func (s *studio) setMinimizer(fn func()) {
+	s.mu.Lock()
+	s.minimize = fn
+	pending := s.pendingMinimize
+	s.pendingMinimize = false
+	s.mu.Unlock()
+	if pending && fn != nil {
+		fn()
+	}
+}
+func (s *studio) requestMinimize() {
+	s.mu.Lock()
+	fn := s.minimize
+	if fn == nil {
+		s.pendingMinimize = true
+	}
+	s.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -257,6 +290,41 @@ func (s *studio) control(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+func (s *studio) runOpenIDE(ctx context.Context, p project, autoMinimize bool) {
+	var msg, reason string
+	targetRoot := p.Root
+	if p.PlayerURL == "" {
+		var err error
+		targetRoot, err = s.prepareSimulator(p)
+		if err != nil {
+			reason = "无法准备本机调试工程：" + err.Error()
+		}
+	}
+	if reason == "" {
+		receipt := openOfficialTarget(ctx, p, targetRoot)
+		if receipt.Status == "opened" {
+			msg = receipt.Detail
+		} else {
+			reason = receipt.Detail
+		}
+		if targetRoot != p.Root {
+			hint := "本机调试期间请保持工作台在任务栏运行，试玩结束后直接关闭即可。"
+			if reason != "" {
+				reason += " " + hint + "也可以先在左侧试玩，或在抖音工具里手动导入：" + receipt.Target
+			} else {
+				msg += " " + hint
+				if autoMinimize && receipt.Compiled {
+					s.requestMinimize()
+				}
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Message = msg
+	s.state.Error = reason
+	s.state.Busy = ""
+}
 func (s *studio) action(p project, action, note string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 4*time.Minute)
 	defer cancel()
@@ -269,29 +337,11 @@ func (s *studio) action(p project, action, note string) {
 		agent = v.Text
 		reason = v.Error
 	case "open-ide":
-		targetRoot := p.Root
-		if p.PlayerURL == "" {
-			var err error
-			targetRoot, err = s.prepareSimulator(p)
-			if err != nil {
-				reason = "无法准备本机调试工程：" + err.Error()
-				break
-			}
-		}
-		receipt := openOfficialTarget(ctx, p, targetRoot)
-		if receipt.Status == "opened" {
-			msg = receipt.Detail
-		} else {
-			reason = receipt.Detail
-		}
-		if targetRoot != p.Root {
-			hint := "本机调试需要保持工作台打开。"
-			if reason != "" {
-				reason += " " + hint + "也可以先在左侧试玩，或在抖音工具里手动导入：" + receipt.Target
-			} else {
-				msg += " " + hint
-			}
-		}
+		s.runOpenIDE(ctx, p, false)
+		return
+	case "open-ide-auto":
+		s.runOpenIDE(ctx, p, true)
+		return
 	case "test":
 		v := localTest(ctx, p, "")
 		rep = &v
@@ -505,10 +555,10 @@ func launch() error {
 			if _, e := s.start("open-ide"); e != nil {
 				return e
 			}
-			go s.action(*loaded, "open-ide", "")
+			go s.action(*loaded, "open-ide-auto", "")
 		}
 	}
-	if e := showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview")); e != nil {
+	if e := showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview"), s.setMinimizer); e != nil {
 		return fmt.Errorf("无法打开手机工作台，请确认已安装 Microsoft Edge WebView2 运行时：%w", e)
 	}
 	return nil

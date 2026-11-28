@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,6 +14,8 @@ import (
 )
 
 type ideCall func(context.Context, string, ...string) (map[string]any, error)
+
+var errEmptyIDEOutput = errors.New("官方工具未返回有效回执")
 
 func callIDE(ctx context.Context, verb string, args ...string) (map[string]any, error) {
 	c, cancel := context.WithTimeout(ctx, 55*time.Second)
@@ -38,11 +41,15 @@ func callIDE(ctx context.Context, verb string, args ...string) (map[string]any, 
 		return nil, errors.New("等待官方 IDE 超时。请查看客户端授权、项目初次信任或登录提示，再重试。")
 	}
 	var v map[string]any
-	dec := json.NewDecoder(strings.NewReader(strings.TrimPrefix(strings.TrimSpace(out), "\ufeff")))
+	cleanOut := strings.TrimPrefix(strings.TrimSpace(out), "\ufeff")
+	dec := json.NewDecoder(strings.NewReader(cleanOut))
 	dec.UseNumber()
 	if err != nil || dec.Decode(&v) != nil || v == nil {
 		if code != "" {
 			return nil, errors.New("官方工具：" + code)
+		}
+		if err == nil && cleanOut == "" {
+			return nil, fmt.Errorf("官方命令 %s 未返回有效回执：%w", verb, errEmptyIDEOutput)
 		}
 		return nil, fmt.Errorf("官方命令 %s 未返回有效回执，请检查 IDE 窗口", verb)
 	}
@@ -54,7 +61,29 @@ func callIDE(ctx context.Context, verb string, args ...string) (map[string]any, 
 	}
 	return v, nil
 }
+func normalizeIDEPath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	unc := strings.HasPrefix(trimmed, `\\`) || strings.HasPrefix(trimmed, "//")
+	slash := strings.ReplaceAll(trimmed, `\`, "/")
+	if len(slash) >= 3 && slash[0] == '/' && ((slash[1] >= 'A' && slash[1] <= 'Z') || (slash[1] >= 'a' && slash[1] <= 'z')) && slash[2] == ':' {
+		slash = slash[1:]
+	}
+	cleaned := path.Clean(slash)
+	if unc {
+		cleaned = "//" + strings.TrimLeft(cleaned, "/")
+	} else if len(cleaned) == 2 && cleaned[1] == ':' {
+		cleaned += "/"
+	}
+	return cleaned
+}
 func windowID(v map[string]any, root string) (string, error) {
+	cleanRoot := normalizeIDEPath(root)
+	if cleanRoot == "" {
+		return "", nil
+	}
 	rows, _ := v["codeWindows"].([]any)
 	if rows == nil {
 		if data, ok := v["data"].(map[string]any); ok {
@@ -70,20 +99,28 @@ func windowID(v map[string]any, root string) (string, error) {
 		matches := false
 		vals := []any{}
 		sources := []map[string]any{m}
+		if uri, ok := m["uri"].(map[string]any); ok {
+			sources = append(sources, uri)
+		}
 		for _, key := range []string{"project", "projectInfo", "info", "openInfo"} {
 			if nested, ok := m[key].(map[string]any); ok {
 				sources = append(sources, nested)
+				if uri, ok := nested["uri"].(map[string]any); ok {
+					sources = append(sources, uri)
+				}
 			}
 		}
 		for _, src := range sources {
-			for _, key := range []string{"path", "projectPath", "projectDir", "rootPath", "projectRoot"} {
+			for _, key := range []string{"path", "fsPath", "projectPath", "projectDir", "rootPath", "projectRoot"} {
 				vals = append(vals, src[key])
 			}
 		}
 		for _, n := range vals {
 			p, ok := n.(string)
-			if ok && strings.EqualFold(filepath.Clean(p), filepath.Clean(root)) {
-				matches = true
+			if ok {
+				if np := normalizeIDEPath(p); np != "" && strings.EqualFold(np, cleanRoot) {
+					matches = true
+				}
 			}
 		}
 		if matches {
@@ -150,7 +187,7 @@ func officialTest(ctx context.Context, p project, call ideCall, add func(string,
 		return ""
 	}
 	if id == "" {
-		if _, e = call(ctx, "open-project-window", "--path", root, "--type", "app", "--mode", "full"); e != nil {
+		if _, e = call(ctx, "open-project-window", "--path", root, "--type", "app", "--mode", "full"); e != nil && !errors.Is(e, errEmptyIDEOutput) {
 			add("官方项目窗口", "manual", e.Error())
 			return ""
 		}

@@ -23,23 +23,53 @@ type openReceipt struct {
 }
 
 func openNativeProject(ctx context.Context, target string, call ideCall) openReceipt {
+	return openNativeProjectWithHooks(ctx, target, call, nil, nil)
+}
+
+func openNativeProjectWithHooks(ctx context.Context, target string, call ideCall, pendingAuth func() bool, focusAuth func()) openReceipt {
 	r := openReceipt{Time: time.Now(), Target: target, Status: "needs-attention", Stage: "precheck"}
-	id, preErr := lookupProjectWindow(ctx, target, call)
-	if preErr != nil {
-		if isFatalIDEBlock(preErr) || isDuplicateWindowError(preErr) {
-			r.Detail = preErr.Error()
-			return r
+	authPending := pendingAuth != nil && pendingAuth()
+	var id string
+	if !authPending {
+		var preErr error
+		id, preErr = lookupProjectWindow(ctx, target, call)
+		if preErr != nil {
+			if isFatalIDEBlock(preErr) || isDuplicateWindowError(preErr) {
+				r.Detail = preErr.Error()
+				return r
+			}
+			// Ignore transient or "IDE not running" precheck failure: open-project-window starts the IDE cleanly.
 		}
-		// Ignore transient or "IDE not running" precheck failure: open-project-window starts the IDE cleanly.
 	}
 	if id == "" {
 		r.Stage = "open-window"
-		if _, err := call(ctx, "open-project-window", "--path", target, "--type", "app", "--mode", "full"); err != nil && !errors.Is(err, errEmptyIDEOutput) {
+		var focusCancel context.CancelFunc
+		if authPending && focusAuth != nil {
+			focusAuth()
+			var focusCtx context.Context
+			focusCtx, focusCancel = context.WithCancel(ctx)
+			go func() {
+				select {
+				case <-focusCtx.Done():
+				case <-time.After(1400 * time.Millisecond):
+					focusAuth()
+				}
+			}()
+		}
+		_, err := call(ctx, "open-project-window", "--path", target, "--type", "app", "--mode", "full")
+		if focusCancel != nil {
+			focusCancel()
+		}
+		if err != nil && !errors.Is(err, errEmptyIDEOutput) {
 			if isFatalIDEBlock(err) || isDuplicateWindowError(err) {
 				r.Detail = err.Error()
 				return r
 			}
 			if errors.Is(err, errIDETimeout) {
+				if pendingAuth != nil && pendingAuth() {
+					r.Detail = errIDEAuthorization.Error() + "。请在任务栏点击「抖音开发者工具」，在弹出的「客户端授权」小窗点「允许 HudongWorkbench」，再点一次「在抖音工具打开」。"
+					return r
+				}
 				recID, recErr := lookupProjectWindow(ctx, target, call)
 				if recErr != nil && (isFatalIDEBlock(recErr) || isDuplicateWindowError(recErr)) {
 					r.Detail = recErr.Error()
@@ -118,7 +148,9 @@ func openOfficialTarget(ctx context.Context, p project, targetRoot string) openR
 		shim = registerIDEShim(ctx)
 	}
 	if shim != "" {
-		r = openNativeProject(ctx, target, callIDE)
+		r = openNativeProjectWithHooks(ctx, target, callIDE, func() bool {
+			return douyinIDEClientPendingAuth("HudongWorkbench")
+		}, focusDouyinIDEWindow)
 	} else if node, sdk := douyinTools(); node != "" && sdk != "" {
 		// Legacy installations have the official tma SDK but no window query or compile API.
 		r.Stage = "legacy-tma"

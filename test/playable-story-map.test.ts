@@ -116,6 +116,17 @@ describe("story options", () => {
     const menu = node("menu", ["home"]);
     menu.signals[0]!.role = "navigation";
     expect(isPlayableStoryEnding(menu)).toBe(true);
+    const interactionOnly = node("ending-inspect", ["inspect"]);
+    interactionOnly.signals[0]!.role = "interaction";
+    expect(isPlayableStoryEnding(interactionOnly)).toBe(true);
+    expect(
+      isPlayableStoryEnding(interactionOnly, edges("ending-inspect.inspect>next")),
+    ).toBe(false);
+    expect(
+      layoutPlayableStory(
+        graph([interactionOnly, node("next", [])], edges("ending-inspect.inspect>next")),
+      ).nodes.find((item) => item.id === "ending-inspect")?.ending,
+    ).toBe(false);
     expect(isPlayableStoryEnding(node("scene", ["next"]))).toBe(false);
     expect(isPlayableStoryEnding(node("scene", ["next"], { story: { ending: true } }))).toBe(true);
   });

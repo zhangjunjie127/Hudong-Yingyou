@@ -2597,10 +2597,25 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           ...context.navigation,
           emit: (signal) => {
             if (!context.navigation.inScene?.(signal)) return context.navigation.emit(signal);
-            if (stepButtons[currentStep]?.getAttribute("data-signal") === signal) {
+            for (const group of root.querySelectorAll<HTMLElement>(".choices.is-made")) {
+              const picked = [...group.querySelectorAll<HTMLElement>("[data-signal].is-picked")];
+              if (
+                picked.some((el) => el.getAttribute("data-signal") === signal) &&
+                picked.every((el) =>
+                  Boolean(context.navigation.inScene?.(el.getAttribute("data-signal") ?? "")),
+                )
+              ) {
+                group.classList.remove("is-made");
+              }
+            }
+            const isStepButton = stepButtons.some((el) => el.getAttribute("data-signal") === signal);
+            const isCurrentStep = stepButtons[currentStep]?.getAttribute("data-signal") === signal;
+            if (isCurrentStep) {
               currentStep++;
               showStep();
-              if (stage?.hasAttribute("data-putenggame-awaiting-input")) this.#resumeSurface(host, root, stage);
+            }
+            if ((!isStepButton || isCurrentStep) && stage?.hasAttribute("data-putenggame-awaiting-input")) {
+              this.#resumeSurface(host, root, stage);
             }
             return Promise.resolve();
           },
@@ -2625,8 +2640,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           const control = target.closest(
             `[data-signal], [${PLAYABLE_MOTION_ATTRIBUTES.mode}="interactive"]`,
           );
-          return Boolean(control && stage?.contains(control) &&
-            !context.navigation.inScene?.(control.getAttribute("data-signal") ?? ""));
+          if (!control || !stage?.contains(control)) return false;
+          const signal = control.getAttribute("data-signal") ?? "";
+          const timeoutSignal =
+            control.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.timeoutSignal) ?? "";
+          return (
+            !context.navigation.inScene?.(signal) ||
+            Boolean(timeoutSignal && context.navigation.connected(timeoutSignal))
+          );
         });
         if (configured && stage?.hasAttribute("data-putenggame-awaiting-input"))
           this.#resumeSurface(host, root, stage);

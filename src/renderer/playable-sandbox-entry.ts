@@ -248,6 +248,9 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
         session.runtime.registerSignal(event.data.command.nodeId, {
           id: event.data.command.signal,
           label: event.data.command.label,
+          ...(event.data.command.signalRole
+            ? { role: event.data.command.signalRole }
+            : {}),
         });
       session.host.controlMedia(event.data.command);
     }

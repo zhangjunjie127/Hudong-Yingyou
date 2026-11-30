@@ -6,9 +6,13 @@ import {
   type PlayableStoryTreeSection,
 } from "./playable-story-tree.js";
 import {
+  isScreenplayNavigationOperation,
   normalizePlayableStoryTreeActionText,
+  playableStoryTreeInSceneActionIds,
   uniquePlayableStoryTreeActions,
 } from "./playable-story-tree-routes.js";
+
+export { isScreenplayNavigationOperation, playableStoryTreeInSceneActionIds };
 
 export interface StoryTreeGenerationRoute extends PlayableStoryTreeLink {
   action?: PlayableStoryTreeSection["beats"][number];
@@ -38,18 +42,13 @@ export function storyTreeGenerationRoutes(
     }
   }
   const remainingRoutes = routes.filter((route) => !route.action);
-  // A pickup or inspection followed by more dialogue and a later choice is
-  // part of the current video. An explicit route matched above always wins.
-  const firstChoice = section.beats.findIndex((beat) => beat.kind === "choice");
-  const inScene = new Set<string>();
-  let hasFollowingContent = false;
-  for (let i = firstChoice - 1; i >= 0; i--) {
-    const beat = section.beats[i]!;
-    if (beat.kind === "plot" || beat.kind === "state") hasFollowingContent = true;
-    else if (hasFollowingContent && beat.kind === "operation" && !beat.affection &&
-      /查看|拾取|观察|检查|阅读|收集|\b(?:inspect|examine|pick up|collect|read)\b/iu.test(beat.text) &&
-      !/跳转|转至|进入|前往|下一[场集]|返回|结局|成功|失败|→|\b(?:go to|jump to|next scene)\b/iu.test(beat.text)) inScene.add(beat.id);
-  }
+  // Pre-choice and mid-scene operations followed by narrative stay in the current
+  // scene unless explicitly routed above.
+  const inScene = playableStoryTreeInSceneActionIds(section, {
+    assignedActionIds: assigned,
+    routeCount: routes.length,
+    requiredRouteActions: remainingRoutes.length,
+  });
   const remainingActions = actions.filter((action) => !assigned.has(action.id) && !inScene.has(action.id));
   if (remainingRoutes.length > 0 && remainingRoutes.length === remainingActions.length) {
     for (const [index, route] of remainingRoutes.entries()) {
@@ -88,7 +87,14 @@ export function storyTreeActionBeat(
   const routeLabels = [linkLabel, targetTitle]
     .filter((value): value is string => Boolean(value))
     .map(normalizePlayableStoryTreeActionText)
-    .filter((value) => value && value !== "继续" && value !== "下一集");
+    .filter(
+      (value) =>
+        value &&
+        value !== "继续" &&
+        value !== "下一集" &&
+        value !== "主线汇合" &&
+        value !== "后续接",
+    );
   const scored = actions.map((beat) => {
     const text = normalizePlayableStoryTreeActionText(beat.text);
     const score = Math.max(

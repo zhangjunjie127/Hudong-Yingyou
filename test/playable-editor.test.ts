@@ -5,6 +5,7 @@ import {
   deletePlayableButtonSignals,
   deletePlayableSignal,
   describePlayableValue,
+  mergePlayableAffectionSignals,
   removeOrphanedPlayableButtonSignals,
   playableAssetId,
   playableAssetType,
@@ -14,6 +15,8 @@ import {
   renamePlayableSignal,
   playableEdgeId,
   setPlayableSignalLabel,
+  setPlayableSignalRole,
+  togglePlayableButtonSignalRole,
 } from "../src/shared/playable-editor.js";
 import { rebasePlayableCodebase, samePlayableGraph, type NodeCodebase } from "../src/shared/playable-codebase.js";
 import type { NodePlayerDefinition } from "../src/shared/playable-player-protocol.js";
@@ -399,5 +402,92 @@ describe("describePlayableValue", () => {
     expect(describePlayableValue({})).toBe("empty");
     expect(describePlayableValue({ name: "" })).toBe("1 field");
     expect(describePlayableValue(null)).toBe("nothing");
+  });
+
+  it("toggles in-scene interaction role without touching navigation signals", () => {
+    const graph = createNodeGraphFixture();
+    graph.nodes[0]!.signals.push(
+      { id: "action-1", label: "Interact" },
+      { id: "story-map", label: "Story map", role: "navigation" },
+    );
+
+    const marked = setPlayableSignalRole(graph, graph.nodes[0]!.id, "action-1", "interaction");
+    expect(marked.nodes[0]!.signals.find((signal) => signal.id === "action-1")?.role).toBe("interaction");
+    expect(setPlayableSignalRole(marked, graph.nodes[0]!.id, "action-1", "interaction")).toBe(marked);
+
+    const cleared = setPlayableSignalRole(marked, graph.nodes[0]!.id, "action-1", undefined);
+    expect(cleared.nodes[0]!.signals.find((signal) => signal.id === "action-1")?.role).toBeUndefined();
+    expect(setPlayableSignalRole(cleared, graph.nodes[0]!.id, "story-map", "interaction")).toBe(cleared);
+    expect(setPlayableSignalRole(cleared, graph.nodes[0]!.id, "story-map", undefined)).toBe(cleared);
+  });
+
+  it("preserves navigation, interaction, and unrelated manual exits when updating affection choices", () => {
+    const merged = mergePlayableAffectionSignals(
+      [
+        { id: "old_choice_met", label: "Old" },
+        { id: "manual-exit", label: "手工普通出口" },
+        { id: "inspect", label: "查看名片", role: "interaction" },
+        { id: "home", label: "Home", role: "navigation" },
+      ],
+      [{ id: "comfort_met", label: "安慰 · Threshold met" }],
+      new Set(["old_choice_met", "old_choice_fallback"]),
+    );
+    expect(merged).toEqual([
+      { id: "comfort_met", label: "安慰 · Threshold met" },
+      { id: "manual-exit", label: "手工普通出口" },
+      { id: "inspect", label: "查看名片", role: "interaction" },
+      { id: "home", label: "Home", role: "navigation" },
+    ]);
+  });
+
+  it("propagates interaction role to an unconnected auto-failure timeout signal while preserving wired failure exits", () => {
+    const graph = createNodeGraphFixture();
+    graph.nodes[0]!.signals.push(
+      { id: "button-1", label: "Hold" },
+      { id: "button-1-failure", label: "Hold失败" },
+      { id: "custom-fail", label: "Custom fail" },
+    );
+
+    const toggledOn = togglePlayableButtonSignalRole(
+      graph,
+      graph.nodes[0]!.id,
+      "button-1",
+      "interaction",
+      "button-1-failure",
+    );
+    expect(toggledOn.blocked).toBe(false);
+    expect(toggledOn.graph.nodes[0]!.signals.find((s) => s.id === "button-1")?.role).toBe("interaction");
+    expect(toggledOn.graph.nodes[0]!.signals.find((s) => s.id === "button-1-failure")?.role).toBe("interaction");
+
+    const toggledOff = togglePlayableButtonSignalRole(
+      toggledOn.graph,
+      graph.nodes[0]!.id,
+      "button-1",
+      undefined,
+      "button-1-failure",
+    );
+    expect(toggledOff.graph.nodes[0]!.signals.find((s) => s.id === "button-1")?.role).toBeUndefined();
+    expect(toggledOff.graph.nodes[0]!.signals.find((s) => s.id === "button-1-failure")?.role).toBeUndefined();
+
+    // Wired auto-failure signal stays an exit; unrelated custom-fail stays untouched.
+    graph.edges.push({
+      id: "e-fail",
+      source: { nodeId: graph.nodes[0]!.id, signal: "button-1-failure" },
+      targetNodeId: graph.nodes[1]!.id,
+      mode: "replace",
+    });
+    const wiredFail = togglePlayableButtonSignalRole(
+      graph,
+      graph.nodes[0]!.id,
+      "button-1",
+      "interaction",
+      "button-1-failure",
+    );
+    expect(wiredFail.graph.nodes[0]!.signals.find((s) => s.id === "button-1")?.role).toBe("interaction");
+    expect(wiredFail.graph.nodes[0]!.signals.find((s) => s.id === "button-1-failure")?.role).toBeUndefined();
+    expect(
+      togglePlayableButtonSignalRole(graph, graph.nodes[0]!.id, "button-1", "interaction", "custom-fail")
+        .graph.nodes[0]!.signals.find((s) => s.id === "custom-fail")?.role,
+    ).toBeUndefined();
   });
 });

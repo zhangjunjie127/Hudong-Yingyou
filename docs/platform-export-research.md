@@ -21,9 +21,9 @@
 
 前三种包的 `resources.json` 记录文件名和剧情引用，同名文件不互相覆盖。抖音小程序使用官方 [web-view 组件](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/component/open-capacity/web-view)：将 `web/` 单独部署到自己的 HTTPS 站点，在开放平台[验证业务域名](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/tutorial/basic-ability/web-view-component)，并在开发者工具中选择自己的小程序 AppID。网址和 AppID 可在导出时填好，也可以解压后配置。此入口不生成小游戏工程，也不执行平台上传或审核。
 
-Windows 用户完整解压后可双击 `open-douyin.cmd`，也可直接在 IDE 中导入 `miniapp/`。包内 `douyin.cjs` 调用作者在 Windows 本机全局安装的官方 [tt-ide-cli](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/dev-tools/developer-instrument/development-assistance/ide-cli)：`size` 输出小程序体积，`preview` 成功后将本次二维码写在工程外的 `qr.png`，`upload "更新说明"` 上传开发版本。预览和上传先查体积；账号登录或 AppID token 均由本机官方工具管理。编辑器和 WSL 只负责生成 ZIP。按官方 web-view 文档，个人类型小程序暂不支持此播放器。
+Windows 用户完整解压后可双击 `open-douyin.cmd`，无需提前安装 Node.js 或全局 CLI：它会优先通过本机抖音开发者工具 4.5.7+ 的 `douyinide.cmd` 以完整模式打开并触发编译；若导出时未填写作品网址，还会自动用 Windows PowerShell 启动本地静态服务并生成 `.hudong-debug/miniapp/` 调试工程。在命令行安装了官方 [tt-ide-cli](https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/dev-tools/developer-instrument/development-assistance/ide-cli) 的作者也可使用包内 `douyin.cjs`：`size` 输出小程序体积，`preview` 成功后将本次二维码写在工程外的 `qr.png`，`upload "更新说明"` 上传开发版本。预览和上传先查体积；账号登录或 AppID token 均由本机官方工具管理。编辑器和 WSL 只负责生成 ZIP。按官方 web-view 文档，个人类型小程序暂不支持此播放器。
 
-若正式校验仅发现剧情出口未连接，界面会列出出口并提供「导出预览工程」。预览包的文件名、工程标题和说明都标明预览，保留原图且不会自动补线；其 Windows 助手也会拒绝上传。文件缺失、脚本编译错误等其他问题仍须修复。
+若正式校验仅发现剧情出口未连接，弹窗会在底部固定提示区列出出口明细，并明确提供对应包型（抖音 ZIP / 一键导入 EXE / 本机试玩 EXE）的预览导出按钮；在补好连线前，会暂禁用重复触发相同拦截的正式导出按钮。预览包的文件名、工程标题和说明都标明预览，保留原图且不会自动补线；其 Windows 助手也会拒绝上传。文件缺失、脚本编译错误等其他问题仍须修复。
 
 | 平台                                                | 官方交付形态                                                        | 当前工具能否直接导出可上架包                                                        |
 | --------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |

@@ -40,6 +40,21 @@ it("requests write permission and exports into the chosen folder", async () => {
     await act(async () => button("导出所选格式").click());
     expect(container.textContent).toContain("未获得文件夹写入权限");
     expect(onExport).toHaveBeenCalledTimes(1);
+
+    let resolvePermission!: (value: PermissionState) => void;
+    permission.mockImplementationOnce(() => new Promise<PermissionState>((resolve) => {
+      resolvePermission = resolve;
+    }));
+    await act(async () => {
+      button("导出所选格式").click();
+      button("导出所选格式").click();
+    });
+    expect(permission).toHaveBeenCalledTimes(3);
+    expect(onExport).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolvePermission("granted");
+    });
+    expect(onExport).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
     container.remove();

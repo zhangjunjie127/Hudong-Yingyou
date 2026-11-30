@@ -14,6 +14,7 @@ import { removePlayableStoryTreeContent } from "../shared/playable-story-tree-co
 import { storyTreeGenerationRoutes, storyTreeOperationMotion, type StoryTreeGenerationRoute } from "../shared/playable-story-tree-actions.js";
 import {
   completePlayableStoryTreeRoutes,
+  normalizePlayableStoryTreeActionText,
   playableStoryTreeExitLabel,
 } from "../shared/playable-story-tree-routes.js";
 import { addPlayableNodeAsset } from "../shared/playable-editor.js";
@@ -713,7 +714,7 @@ export async function syncPlayableStoryTree(
         label,
         undefined,
         undefined,
-        storyExitButtonPosition(routeIndex, routeCount),
+        storyExitButtonPosition(routeIndex, routeCount, html),
       );
       if (!inserted) {
         throw new NodeCodebaseError(
@@ -827,48 +828,28 @@ export async function syncPlayableStoryTree(
         desiredLinks,
         sections,
       );
-      const shouldConfigureAffection = selectedPreset === "affection" ||
-        readPlayableAffectionConfig(currentHtml) !== undefined;
-      if (shouldConfigureAffection && affectionConfig) {
-        const configured = writePlayableAffectionConfig(currentHtml, affectionConfig);
-        if (configured && configured !== currentHtml) {
-          createdSources[node.source.html] = configured;
-          sourceHtmlCache.set(node.source.html, configured);
-          if (!createdNodeIds.has(node.id)) markUpdated(node.id);
-        }
-        const configuredSignals = new Set(affectionSignalIds(affectionConfig));
-        for (const signalId of configuredSignals) {
-          const existing = node.signals.find((signal) => signal.id === signalId);
-          if (!existing) node.signals.push({ id: signalId, label: signalId });
-        }
-        node.signals = node.signals.filter((signal) =>
-          !readPlayableAffectionConfig(currentHtml) ||
-          configuredSignals.has(signal.id) || Boolean(signal.role),
-        );
-      }
       if (mode === "generate" && oldSection?.canvasNodeId && !newlyCreated.has(section.id)) {
         targetSection.canvasNodeId = nodeId;
         const snapshot = oldSection.canvasSnapshot ?? {
           title: node.title,
           exits: [],
         };
-        const exits = [...snapshot.exits];
+        let exits = [...snapshot.exits];
         const managedTargets = new Set(
           exits.map((exit) => exit.targetSectionId),
         );
+        const html = await sourceHtml(node);
+        const liveAffectionConfig = readPlayableAffectionConfig(html);
+        const affectionNode = liveAffectionConfig !== undefined;
         const linksToNewScenes = desiredLinks.filter(
           (link) =>
             link.fromSectionId === section.id &&
             newlyCreated.has(link.toSectionId) &&
             !managedTargets.has(link.toSectionId),
         );
-        const html = await sourceHtml(node);
-        const affectionNode = Boolean(
-          affectionConfig && readPlayableAffectionConfig(html) !== undefined,
-        );
         const canReuseNext =
           linksToNewScenes.length === 1 &&
-          node.signals.some((signal) => signal.id === "next") &&
+          node.signals.some((signal) => signal.id === "next" && !signal.role) &&
           !graph.edges.some(
             (edge) =>
               edge.source.nodeId === nodeId &&
@@ -879,46 +860,87 @@ export async function syncPlayableStoryTree(
         for (const [routeIndex, link] of linksToNewScenes.entries()) {
           const targetNodeId = nodeIds.get(link.toSectionId);
           if (!targetNodeId) continue;
-          const label = storyTreeRouteExitLabel(link, treeSections.get(link.toSectionId)?.title);
+          const targetTitle = treeSections.get(link.toSectionId)?.title;
+          const label = storyTreeRouteExitLabel(link, targetTitle);
           const actionBeat = link.action;
           const buttonText = actionBeat
             ? storyTreeActionLabel(actionBeat)
-            : storyExitButtonText(
-            link.label,
-            treeSections.get(link.toSectionId)?.title,
-          );
+            : storyExitButtonText(link.label, targetTitle);
+          const liveAffectionSignal = affectionNode
+            ? resolveLiveAffectionSignal(
+                liveAffectionConfig,
+                link,
+                targetTitle,
+                assignedSignals,
+              )
+            : undefined;
+          if (affectionNode && !liveAffectionSignal) continue;
+          const existingActionButton = actionBeat
+            ? snapshot.storyButtons?.find((button) => button.beatId === actionBeat.id)
+            : undefined;
+          const existingUnconnectedActionSignal =
+            !affectionNode &&
+            existingActionButton &&
+            exits.some((exit) => exit.id === existingActionButton.signal && !exit.targetSectionId) &&
+            !graph.edges.some(
+              (edge) =>
+                edge.source.nodeId === nodeId &&
+                edge.source.signal === existingActionButton.signal,
+            )
+              ? existingActionButton.signal
+              : undefined;
           const reusableButtonSignal = findReusableStoryButtonSignal(
             node.signals,
             html,
             assignedSignals,
             link.label,
-            treeSections.get(link.toSectionId)?.title,
+            targetTitle,
             routeIndex,
-            linksToNewScenes.length,
+            desiredLinks.length,
           );
           const signalId = affectionNode
-            ? affectionSignalForRoute(affectionConfig, link) ?? storySignalId(link.id)
-            : nextIsAvailable
-            ? "next"
-            : reusableButtonSignal ??
-              uniqueStorySignalId(
-                storySignalId(link.id),
-                new Set(node.signals.map((signal) => signal.id)),
-              );
+            ? liveAffectionSignal!
+            : existingUnconnectedActionSignal ??
+              (nextIsAvailable
+                ? "next"
+                : reusableButtonSignal ??
+                  uniqueStorySignalId(
+                    storySignalId(link.id),
+                    new Set(node.signals.map((signal) => signal.id)),
+                  ));
           nextIsAvailable = false;
+          if (
+            assignedSignals.has(signalId) ||
+            graph.edges.some(
+              (edge) =>
+                edge.source.nodeId === nodeId && edge.source.signal === signalId,
+            )
+          ) {
+            continue;
+          }
           assignedSignals.add(signalId);
           const signal = node.signals.find(
             (candidate) => candidate.id === signalId,
           );
-          if (signal) signal.label = label;
-          else node.signals.push({ id: signalId, label });
+          if (signal) {
+            signal.label = label;
+            if (
+              (existingUnconnectedActionSignal || affectionNode) &&
+              signal.role === "interaction"
+            ) {
+              delete signal.role;
+            }
+          } else {
+            node.signals.push({ id: signalId, label });
+          }
           if (!affectionNode && shouldGenerateStoryExitButton(link, branchCount)) {
+            const desiredIndex = desiredLinks.indexOf(link);
             await ensureExitButton(
               node,
               signalId,
               buttonText,
-              routeIndex,
-              linksToNewScenes.length,
+              desiredIndex >= 0 ? desiredIndex : routeIndex,
+              desiredLinks.length,
               actionBeat?.kind === "operation"
                 ? storyTreeOperationMotion(actionBeat, signalId)
                 : undefined,
@@ -933,24 +955,64 @@ export async function syncPlayableStoryTree(
             targetNodeId,
             mode: "replace",
           });
+          if (existingUnconnectedActionSignal || affectionNode) {
+            exits = exits.filter(
+              (exit) => !(exit.id === signalId && !exit.targetSectionId),
+            );
+          }
           exits.push({
             id: signalId,
             label,
             targetSectionId: link.toSectionId,
           });
         }
+        const removedExitTargetIds = computeRemovedExitTargetIds(snapshot, exits);
         targetSection.canvasSnapshot = {
           ...snapshot,
-          ...(affectionConfig
-            ? { affectionConfigSignature: fingerprint(JSON.stringify(affectionConfig)) }
+          ...(liveAffectionConfig
+            ? {
+                affectionConfigSignature:
+                  snapshot.affectionConfigSignature ??
+                  fingerprint(JSON.stringify(liveAffectionConfig)),
+              }
             : {}),
           exits,
+          ...(removedExitTargetIds.length ? { removedExitTargetIds } : {}),
           storyButtons: storyButtonSnapshots(
             await sourceHtml(node),
             exits.map((exit) => exit.id),
           ),
         };
         continue;
+      }
+
+      const previousAffectionConfig = readPlayableAffectionConfig(currentHtml);
+      const shouldConfigureAffection = selectedPreset === "affection" ||
+        previousAffectionConfig !== undefined;
+      const configuredAffectionSignals = shouldConfigureAffection && affectionConfig
+        ? new Set(affectionSignalIds(affectionConfig))
+        : undefined;
+      const inSceneAffectionSignalIds = shouldConfigureAffection && affectionConfig
+        ? new Set(
+            desiredLinks
+              .filter((link) => link.inScene && link.action)
+              .map((link) =>
+                oldSection?.canvasSnapshot?.storyButtons?.find((button) => button.beatId === link.action!.id)?.signal ??
+                storySignalId(link.id),
+              ),
+          )
+        : undefined;
+      if (shouldConfigureAffection && affectionConfig && configuredAffectionSignals) {
+        const configured = writePlayableAffectionConfig(currentHtml, affectionConfig);
+        if (configured && configured !== currentHtml) {
+          createdSources[node.source.html] = configured;
+          sourceHtmlCache.set(node.source.html, configured);
+          if (!createdNodeIds.has(node.id)) markUpdated(node.id);
+        }
+        for (const signalId of configuredAffectionSignals) {
+          const existing = node.signals.find((signal) => signal.id === signalId);
+          if (!existing) node.signals.push({ id: signalId, label: signalId });
+        }
       }
       delete node.storyTreeDetached;
 
@@ -1144,6 +1206,22 @@ export async function syncPlayableStoryTree(
           }
         }
       }
+      if (previousAffectionConfig && configuredAffectionSignals) {
+        const obsoleteAffectionSignals = new Set(affectionSignalIds(previousAffectionConfig));
+        const connectedSignals = new Set(
+          graph.edges
+            .filter((edge) => edge.source.nodeId === nodeId)
+            .map((edge) => edge.source.signal),
+        );
+        node.signals = node.signals.filter(
+          (signal) =>
+            configuredAffectionSignals.has(signal.id) ||
+            Boolean(inSceneAffectionSignalIds?.has(signal.id)) ||
+            Boolean(signal.role) ||
+            connectedSignals.has(signal.id) ||
+            !obsoleteAffectionSignals.has(signal.id),
+        );
+      }
       if (!createdNodeIds.has(nodeId)) {
         for (const [routeIndex, link] of desiredLinks.entries()) {
           const oldActionButton = oldSection?.canvasSnapshot?.storyButtons?.find(
@@ -1227,6 +1305,10 @@ export async function syncPlayableStoryTree(
         sourceHtmlCache.set(node.source.html, contentSync.html);
         if (!createdNodeIds.has(nodeId)) markUpdated(nodeId);
       }
+      const removedExitTargetIds = computeRemovedExitTargetIds(
+        oldSection?.canvasSnapshot,
+        exits,
+      );
       targetSection.canvasNodeId = nodeId;
       targetSection.canvasSnapshot = {
         title: node.title,
@@ -1234,6 +1316,7 @@ export async function syncPlayableStoryTree(
           ? { affectionConfigSignature: fingerprint(JSON.stringify(affectionConfig)) }
           : {}),
         exits,
+        ...(removedExitTargetIds.length ? { removedExitTargetIds } : {}),
         beats: createdNodeIds.has(nodeId) ? [] : contentSync.beats,
         storyButtons: storyButtonSnapshots(
           await sourceHtml(node),
@@ -1483,7 +1566,7 @@ export async function assignPlayableStoryTreeVideos(
   await changeNodeCodebase(workspacePath, async (codebase) => {
     const canvasEndingNodeIds = new Set(
       codebase.graph.nodes
-        .filter(isPlayableStoryEnding)
+        .filter((node) => isPlayableStoryEnding(node, codebase.graph.edges))
         .map((node) => node.id),
     );
     if (
@@ -1633,7 +1716,7 @@ function buildStoryTreeAffectionConfig(
     );
     const condition = route.affectionConditions?.[0];
     return [{
-      id: storyTreeAffectionChoiceId(route.id),
+      id: storyTreeAffectionChoiceId(route.action?.id ?? route.id),
       label: route.action ? storyTreeActionLabel(route.action) : storyExitButtonText(
         route.label,
         sections.find((item) => item.id === route.toSectionId)?.title,
@@ -1686,11 +1769,71 @@ function affectionSignalForRoute(
   route: StoryTreeGenerationRoute,
 ): string | undefined {
   if (!config) return undefined;
+  const candidateIds = [
+    ...(route.action ? [storyTreeAffectionChoiceId(route.action.id)] : []),
+    storyTreeAffectionChoiceId(route.id),
+  ];
+  for (const candidateId of candidateIds) {
+    const matched = config.choices.find((choice) => choice.id === candidateId);
+    if (matched) return matched.successSignal;
+  }
   return config.choices.find((choice) =>
-    choice.id === storyTreeAffectionChoiceId(route.id),
-  )?.successSignal ?? config.choices.find((choice) =>
     choice.fallbackSignal === storySignalId(route.id),
   )?.fallbackSignal;
+}
+
+function resolveLiveAffectionSignal(
+  config: PlayableAffectionConfig | undefined,
+  route: StoryTreeGenerationRoute,
+  targetTitle: string | undefined,
+  assigned: ReadonlySet<string>,
+): string | undefined {
+  if (!config) return undefined;
+  const exact = affectionSignalForRoute(config, route);
+  if (exact && !assigned.has(exact)) return exact;
+  const label = route.action
+    ? storyTreeActionLabel(route.action)
+    : storyExitButtonText(route.label, targetTitle);
+  const normalizedAction = normalizePlayableStoryTreeActionText(route.action?.text ?? route.label);
+  const matchesLabel = (choice: PlayableAffectionConfig["choices"][number]) =>
+    choice.label === label ||
+    Boolean(normalizedAction && normalizePlayableStoryTreeActionText(choice.label) === normalizedAction);
+  const aff = route.action?.affection;
+  if (aff) {
+    const byAffection = config.choices.find(
+      (choice) =>
+        !assigned.has(choice.successSignal) &&
+        matchesLabel(choice) &&
+        choice.characterId === aff.characterId &&
+        choice.delta === aff.delta &&
+        (choice.threshold ?? 0) === (aff.threshold ?? 0),
+    );
+    return byAffection?.successSignal;
+  }
+  const matched = config.choices.find(
+    (choice) => !assigned.has(choice.successSignal) && matchesLabel(choice),
+  );
+  return matched?.successSignal;
+}
+
+function computeRemovedExitTargetIds(
+  oldSnapshot: PlayableStoryTree["chapters"][number]["episodes"][number]["sections"][number]["canvasSnapshot"],
+  currentExits: ReadonlyArray<{ targetSectionId: string }>,
+): string[] {
+  const activeTargets = new Set(
+    currentExits.map((exit) => exit.targetSectionId).filter(Boolean),
+  );
+  const removed = new Set(
+    (oldSnapshot?.removedExitTargetIds ?? []).filter(
+      (targetId) => Boolean(targetId) && !activeTargets.has(targetId),
+    ),
+  );
+  for (const exit of oldSnapshot?.exits ?? []) {
+    if (exit.targetSectionId && !activeTargets.has(exit.targetSectionId)) {
+      removed.add(exit.targetSectionId);
+    }
+  }
+  return [...removed];
 }
 
 function storyTreeAffectionChoiceId(routeId: string): string {
@@ -2013,6 +2156,7 @@ function findReusableStoryButtonSignal(
   const candidates = signals.filter(
     (signal) =>
       signal.role !== "navigation" &&
+      signal.role !== "interaction" &&
       !assigned.has(signal.id) &&
       htmlHasSignal(html, signal.id),
   );
@@ -2048,14 +2192,41 @@ function uniqueStoryButtonId(signalId: string, html: string): string {
 function storyExitButtonPosition(
   index: number,
   count: number,
+  existingHtml?: string,
 ): { x: number; y: number } {
-  const row = Math.floor(index / 4);
-  const column = index % 4;
-  const columns = Math.min(4, count - row * 4);
-  return {
-    x: columns === 1 ? 50 : 18 + (64 * column) / (columns - 1),
-    y: Math.max(8, 84 - row * 14),
+  const slot = (slotIndex: number, total: number): { x: number; y: number } => {
+    const row = Math.floor(slotIndex / 4);
+    const column = slotIndex % 4;
+    const columns = Math.min(4, total - row * 4);
+    return {
+      x: columns === 1 ? 50 : 18 + (64 * column) / (columns - 1),
+      y: Math.max(8, 84 - row * 14),
+    };
   };
+  const preferred = slot(index, count);
+  if (!existingHtml) return preferred;
+  const occupied: Array<{ x: number; y: number }> = [];
+  for (const tag of existingHtml.match(/<[^>]*\bdata-signal\b[^>]*>/gi) ?? []) {
+    const style = /\bstyle=(["'])([^"']*)\1/i.exec(tag)?.[2];
+    if (!style) continue;
+    const left = /\bleft\s*:\s*([\d.]+)\s*(?:cqw|%)/i.exec(style)?.[1];
+    const top = /\btop\s*:\s*([\d.]+)\s*(?:cqh|%)/i.exec(style)?.[1];
+    if (left && top) occupied.push({ x: Number(left), y: Number(top) });
+  }
+  const overlaps = (pos: { x: number; y: number }) =>
+    occupied.some(
+      (used) => Math.abs(used.x - pos.x) < 10 && Math.abs(used.y - pos.y) < 10,
+    );
+  if (!overlaps(preferred)) return preferred;
+  for (let i = 0; i < count; i += 1) {
+    const candidate = slot(i, count);
+    if (!overlaps(candidate)) return candidate;
+  }
+  for (let i = count; i < count + 40; i += 1) {
+    const candidate = slot(i, Math.max(count, i + 1));
+    if (!overlaps(candidate)) return candidate;
+  }
+  return preferred;
 }
 
 function compareExitTarget(

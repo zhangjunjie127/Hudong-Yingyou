@@ -27,6 +27,7 @@ import {
   playableStoryTreeCanvasStatus,
   reconcilePlayableStoryTree,
 } from "../src/shared/playable-story-tree.js";
+import { completePlayableStoryTreeRoutes } from "../src/shared/playable-story-tree-routes.js";
 import { addPlayableNodeAsset } from "../src/shared/playable-editor.js";
 import { setPlayableBackdrop } from "../src/shared/playable-backdrop.js";
 import { readPlayableAffectionConfig } from "../src/shared/playable-affection.js";
@@ -2559,6 +2560,480 @@ describe("playable story tree canvas sync", () => {
     expect(preview.applied).toBe(false);
     expect(preview.confirmations[0]!.changes)
       .toContain("The Scene's tree connections will be updated.");
+  });
+
+  it("generalizes in-scene operations across arbitrary verbs, linear scenes, endings, affection nodes, and generate mode", async () => {
+    const workspace = await createWorkspace();
+    const tree = parseScreenplayText([
+      "第1集",
+      "1-1 山坡埋伏",
+      "△【按钮：扔石头】",
+      "△石头砸中对手，他踉跄后退。",
+      "选项一：【独自逃走】",
+      "选项二：【去救同伴】",
+      "1-2A 独自逃走",
+      "按钮：【拨开藤蔓】",
+      "△藤蔓后面露出暗门。",
+      "按钮：【推开暗门】",
+      "1-2B 去救同伴",
+      "选项一：安慰林，林好感度+2",
+      "选项二：先撤离",
+      "1-3 终点",
+      "【按钮：看拈花佛手】",
+      "主角：原来这就是真相。",
+      "第一季终。",
+    ], "generalize.txt").tree;
+    const sections = playableStoryTreeSections(tree);
+    const [ambush, flee, rescue, ending] = sections;
+    rescue!.beats.unshift(
+      { id: "grab-rock", kind: "operation", text: "【按钮：抓住石头】" },
+      { id: "grab-plot", kind: "plot", text: "△他抓住凸起的石头稳住身形。" },
+    );
+    tree.links = [
+      { id: "flee-route", fromSectionId: ambush!.id, toSectionId: flee!.id, label: "选项一：【独自逃走】", status: "suggested" },
+      { id: "rescue-route", fromSectionId: ambush!.id, toSectionId: rescue!.id, label: "选项二：【去救同伴】", status: "suggested" },
+      { id: "flee-to-end", fromSectionId: flee!.id, toSectionId: ending!.id, label: "继续", status: "suggested" },
+      { id: "rescue-a", fromSectionId: rescue!.id, toSectionId: ending!.id, label: "安慰林", status: "suggested" },
+      { id: "rescue-b", fromSectionId: rescue!.id, toSectionId: ending!.id, label: "先撤离", status: "suggested" },
+    ];
+
+    const first = await syncPlayableStoryTree(workspace, undefined, tree, false, "generate");
+    const generated = await readNodeCodebase(workspace);
+    const bySection = (id: string) => {
+      const section = playableStoryTreeSections(first.tree!).find((item) => item.id === id)!;
+      return generated.graph.nodes.find((node) => node.id === section.canvasNodeId)!;
+    };
+
+    const ambushNode = bySection(ambush!.id);
+    expect(ambushNode.signals.find((s) => s.label.includes("扔石头"))?.role).toBe("interaction");
+
+    const fleeNode = bySection(flee!.id);
+    expect(fleeNode.signals.find((s) => s.label.includes("拨开藤蔓"))?.role).toBe("interaction");
+    expect(fleeNode.signals.find((s) => s.label.includes("推开暗门"))?.role).toBeUndefined();
+    expect(generated.graph.edges.filter((e) => e.source.nodeId === fleeNode.id)).toHaveLength(1);
+
+    const rescueNode = bySection(rescue!.id);
+    expect(rescueNode.signals.find((s) => s.label.includes("抓住石头"))?.role).toBe("interaction");
+
+    const endingNode = bySection(ending!.id);
+    expect(endingNode.signals.find((s) => s.label.includes("看拈花佛手"))?.role).toBe("interaction");
+
+    const validation = await validatePlayableProject(workspace, "export");
+    expect(validation.issues.filter((issue) => issue.code === "unconnected-signal")).toEqual([]);
+
+    const repeated = await syncPlayableStoryTree(workspace, first.tree, first.tree!);
+    expect(repeated).toMatchObject({ applied: true, updatedNodes: 0, confirmations: [] });
+
+    // Generate mode must leave existing affection node signals & HTML intact when adding a new scene.
+    rescueNode.signals.push({ id: "custom-note", label: "Custom", role: "interaction" });
+    const rescueHtmlPath = path.join(workspace, rescueNode.source.html);
+    const modifiedRescueHtml = `${await readFile(rescueHtmlPath, "utf8")}\n<!-- authored -->`;
+    await writeFile(rescueHtmlPath, modifiedRescueHtml);
+    await writeNodeCodebase(workspace, { graph: generated.graph, editorLayout: generated.editorLayout });
+
+    const extraSection = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-4 彩蛋", "番外剧情。"], "generalize.txt").tree,
+    )[0]!;
+    const withNewScene = structuredClone(first.tree!);
+    withNewScene.chapters[0]!.episodes[0]!.sections.push(extraSection);
+    const genSecond = await syncPlayableStoryTree(workspace, first.tree, withNewScene, false, "generate");
+    expect(genSecond.addedNodes).toBe(1);
+    const afterGen = await readNodeCodebase(workspace);
+    expect(await readFile(rescueHtmlPath, "utf8")).toBe(modifiedRescueHtml);
+    expect(
+      afterGen.graph.nodes.find((node) => node.id === rescueNode.id)!.signals.some((s) => s.id === "custom-note"),
+    ).toBe(true);
+  });
+
+  it("keeps navigation-keyword ops and post-choice convergent operations as explicit exits instead of masking choices", async () => {
+    const workspace = await createWorkspace();
+    const tree = parseScreenplayText([
+      "第1集",
+      "1-1 赌坊",
+      "【按钮：前往密室】",
+      "△准备挑一项技艺。",
+      "选项一：【字画】",
+      "选项二：【陶瓷】",
+      "△选择任一专项后",
+      "按钮：【都略懂】",
+      "△双方展开较量。",
+      "1-2 后续",
+      "剧情。",
+    ], "ambiguous.txt").tree;
+    const [gamble, next] = playableStoryTreeSections(tree);
+    tree.links = [
+      { id: "c1", fromSectionId: gamble!.id, toSectionId: next!.id, label: "选项一：【字画】", status: "suggested" },
+      { id: "c2", fromSectionId: gamble!.id, toSectionId: next!.id, label: "选项二：【陶瓷】", status: "suggested" },
+    ];
+
+    const result = await syncPlayableStoryTree(workspace, undefined, tree, false, "generate");
+    const codebase = await readNodeCodebase(workspace);
+    const node = codebase.graph.nodes.find(
+      (item) => item.id === playableStoryTreeSections(result.tree!)[0]!.canvasNodeId,
+    )!;
+    expect(node.signals.find((s) => s.label.includes("前往密室"))?.role).toBeUndefined();
+    expect(node.signals.find((s) => s.label.includes("都略懂"))?.role).toBeUndefined();
+    const issues = (await validatePlayableProject(workspace, "export")).issues
+      .filter((issue) => issue.code === "unconnected-signal");
+    expect(issues).toHaveLength(2);
+  });
+
+  it("does not wire unreachable affection edges or duplicate existing single-scene action buttons in generate mode", async () => {
+    const workspace = await createWorkspace();
+    const tree = parseScreenplayText([
+      "第1集",
+      "1-1 看守点",
+      "选项一：安慰林，林好感度+2",
+      "选项二：先撤离",
+      "1-2 看纸条",
+      "按钮：【看纸条】",
+      "△纸条背面写着日期。",
+      "1-3 安慰后续",
+      "剧情。",
+      "1-4 撤离后续",
+      "剧情。",
+    ], "generate-guards.txt").tree;
+    const [watch, note, comfortNext, leaveNext] = playableStoryTreeSections(tree);
+    tree.links = [
+      { id: "c1", fromSectionId: watch!.id, toSectionId: comfortNext!.id, label: "安慰林", status: "confirmed" },
+      { id: "c2", fromSectionId: watch!.id, toSectionId: leaveNext!.id, label: "先撤离", status: "confirmed" },
+    ];
+    const first = await syncPlayableStoryTree(workspace, undefined, tree, false, "generate");
+
+    // 1) Adding a 3rd affection choice + target scene and running generate must NOT wire an orphan edge.
+    const nextTree = structuredClone(first.tree!);
+    const nextSections = playableStoryTreeSections(nextTree);
+    nextSections[0]!.beats.push({ id: "choice-3", kind: "choice", text: "选项三：威胁他" });
+    const thirdTarget = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-5 第三线", "剧情。"], "generate-guards.txt").tree,
+    )[0]!;
+    nextTree.chapters[0]!.episodes[0]!.sections.push(thirdTarget);
+    nextTree.links.push({
+      id: "c3",
+      fromSectionId: watch!.id,
+      toSectionId: thirdTarget.id,
+      label: "选项三：威胁他",
+      status: "suggested",
+    });
+
+    // 2) Appending a continuation after a single-scene interaction button reuses its signal instead of duplicating it.
+    const followUp = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-6 后续", "剧情。"], "generate-guards.txt").tree,
+    )[0]!;
+    nextTree.chapters[0]!.episodes[0]!.sections.push(followUp);
+    nextTree.links.push({
+      id: "note-next",
+      fromSectionId: note!.id,
+      toSectionId: followUp.id,
+      label: "继续",
+      status: "suggested",
+    });
+
+    await syncPlayableStoryTree(workspace, first.tree, nextTree, false, "generate");
+    const afterGen = await readNodeCodebase(workspace);
+    const watchNode = afterGen.graph.nodes.find((n) => n.id === nextSections[0]!.canvasNodeId)!;
+    const watchEdges = afterGen.graph.edges.filter((e) => e.source.nodeId === watchNode.id);
+    expect(watchEdges).toHaveLength(2);
+
+    const noteNode = afterGen.graph.nodes.find((n) => n.id === nextSections[1]!.canvasNodeId)!;
+    expect(noteNode.signals).toHaveLength(1);
+    expect(noteNode.signals[0]!.role).toBeUndefined();
+    const noteHtml = await readFile(path.join(workspace, noteNode.source.html), "utf8");
+    expect(noteHtml.match(/data-putenggame-story-tree-beat-id=/g)).toHaveLength(1);
+    expect(afterGen.graph.edges.filter((e) => e.source.nodeId === noteNode.id)).toHaveLength(1);
+  });
+
+  it("keeps explicit missing-destination syntax such as 后续接 blocking release export", async () => {
+    const workspace = await createWorkspace();
+    const tree = parseScreenplayText([
+      "第1集",
+      "1-1 撤离点",
+      "按钮：【撤离，后续接2-1】",
+      "△等待接应信号。",
+      "1-2 后续",
+      "剧情。",
+    ], "explicit-missing.txt").tree;
+    const synced = await syncPlayableStoryTree(workspace, undefined, tree, false, "generate");
+    const firstSection = playableStoryTreeSections(synced.tree!)[0]!;
+    const codebase = await readNodeCodebase(workspace);
+    const node = codebase.graph.nodes.find((item) => item.id === firstSection.canvasNodeId)!;
+    expect(node.signals[0]!.role).toBeUndefined();
+    expect(codebase.graph.edges.filter((edge) => edge.source.nodeId === node.id)).toEqual([]);
+    const issues = (await validatePlayableProject(workspace, "export")).issues
+      .filter((issue) => issue.code === "unconnected-signal");
+    expect(issues).toHaveLength(1);
+  });
+
+  it("wires positional A/B branch operations to their two buttons without leaving an unconnected signal", async () => {
+    const workspace = await createWorkspace();
+    const tree = parseScreenplayText([
+      "第1集",
+      "1-1 岔路",
+      "按钮：【操作一：走小路】",
+      "△小路幽深。",
+      "按钮：【操作二：走大路】",
+      "1-2A 左侧林地",
+      "剧情。",
+      "1-2B 右侧官道",
+      "剧情。",
+      "1-3 大结局",
+      "结局。",
+    ], "ab-branch-buttons.txt").tree;
+    const synced = await syncPlayableStoryTree(workspace, undefined, tree, false, "generate");
+    const [start, left, right] = playableStoryTreeSections(synced.tree!);
+    const codebase = await readNodeCodebase(workspace);
+    const node = codebase.graph.nodes.find((item) => item.id === start!.canvasNodeId)!;
+    const edges = codebase.graph.edges.filter((edge) => edge.source.nodeId === node.id);
+    expect(node.signals).toHaveLength(2);
+    expect(node.signals.every((signal) => !signal.role)).toBe(true);
+    expect(edges).toHaveLength(2);
+    const buttons = start!.canvasSnapshot?.storyButtons ?? [];
+    const firstBtn = buttons.find((item) => item.beatId === start!.beats[0]!.id);
+    const secondBtn = buttons.find((item) => item.beatId === start!.beats[2]!.id);
+    expect(firstBtn).toBeDefined();
+    expect(secondBtn).toBeDefined();
+    expect(edges.find((edge) => edge.source.signal === firstBtn!.signal)?.targetNodeId).toBe(
+      left!.canvasNodeId,
+    );
+    expect(edges.find((edge) => edge.source.signal === secondBtn!.signal)?.targetNodeId).toBe(
+      right!.canvasNodeId,
+    );
+    const issues = (await validatePlayableProject(workspace, "export")).issues
+      .filter((issue) => issue.code === "unconnected-signal");
+    expect(issues).toEqual([]);
+  });
+
+  it("wires existing affection choices added later in generate mode without duplicating routes", async () => {
+    const workspace = await createWorkspace();
+    const initialTree = parseScreenplayText([
+      "第1集",
+      "1-1 决策",
+      "选项一：安慰林，林好感度+2",
+      "选项二：先撤离",
+    ], "affection-late.txt").tree;
+    const first = await syncPlayableStoryTree(workspace, undefined, initialTree, false, "generate");
+
+    const withTargets = structuredClone(first.tree!);
+    const source = playableStoryTreeSections(withTargets)[0]!;
+    const comfort = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-2 安慰线", "剧情。"], "affection-late.txt").tree,
+    )[0]!;
+    comfort.kind = "ending";
+    const leave = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-3 撤离线", "剧情。"], "affection-late.txt").tree,
+    )[0]!;
+    leave.kind = "ending";
+    withTargets.chapters[0]!.episodes[0]!.sections.push(comfort, leave);
+    withTargets.links.push(
+      { id: "r1", fromSectionId: source.id, toSectionId: comfort.id, label: "安慰林", status: "confirmed" },
+      { id: "r2", fromSectionId: source.id, toSectionId: leave.id, label: "先撤离", status: "confirmed" },
+    );
+
+    const second = await syncPlayableStoryTree(workspace, first.tree, withTargets, false, "generate");
+    expect(second.addedNodes).toBe(2);
+    const afterWire = await readNodeCodebase(workspace);
+    const sourceNode = afterWire.graph.nodes.find((item) => item.id === source.canvasNodeId)!;
+    expect(afterWire.graph.edges.filter((edge) => edge.source.nodeId === sourceNode.id)).toHaveLength(2);
+    const exportIssues = (await validatePlayableProject(workspace, "export")).issues
+      .filter((issue) => issue.code === "unconnected-signal");
+    expect(exportIssues).toEqual([]);
+
+    // Retargeting an existing wired affection choice and running generate must not emit duplicate-route.
+    const retargeted = structuredClone(second.tree!);
+    const alt = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-4 改线", "剧情。"], "affection-late.txt").tree,
+    )[0]!;
+    alt.kind = "ending";
+    retargeted.chapters[0]!.episodes[0]!.sections.push(alt);
+    retargeted.links.find((link) => link.id === "r1")!.toSectionId = alt.id;
+    await syncPlayableStoryTree(workspace, second.tree, retargeted, false, "generate");
+    const afterRetarget = await validatePlayableProject(workspace, "export");
+    expect(afterRetarget.issues.filter((issue) => issue.code === "duplicate-route")).toEqual([]);
+  });
+
+  it("blocks missing standalone 后续接2-1 after op+narrative, places 3rd incremental button cleanly, disambiguates equal affection labels, and preserves manual exits on affection update", async () => {
+    // 1. Standalone 后续接2-1 after op + narrative must remain an unconnected exit blocking export.
+    const missingWs = await createWorkspace();
+    const missingTree = parseScreenplayText([
+      "第1集",
+      "1-1 门前",
+      "按钮：【敲门】",
+      "△里面传来回应。",
+      "后续接2-1",
+    ], "missing-standalone.txt").tree;
+    const missingSynced = await syncPlayableStoryTree(missingWs, undefined, missingTree, false, "generate");
+    const missingNode = (await readNodeCodebase(missingWs)).graph.nodes.find(
+      (node) => node.id === playableStoryTreeSections(missingSynced.tree!)[0]!.canvasNodeId,
+    )!;
+    expect(missingNode.signals.some((signal) => signal.role === "interaction")).toBe(false);
+    expect((await validatePlayableProject(missingWs, "export")).issues.filter((i) => i.code === "unconnected-signal").length).toBeGreaterThanOrEqual(1);
+
+    // 2. Appending a 3rd choice to a 2-button branch node in generate mode does not overlap existing buttons.
+    const overlapWs = await createWorkspace();
+    const twoBranchTree = parseScreenplayText([
+      "第1集",
+      "1-1 路口",
+      "选项一：往左",
+      "选项二：往右",
+      "1-2A 左侧",
+      "结局。",
+      "1-2B 右侧",
+      "结局。",
+    ], "overlap-gen.txt").tree;
+    const firstGen = await syncPlayableStoryTree(overlapWs, undefined, twoBranchTree, false, "generate");
+    const threeBranchTree = structuredClone(firstGen.tree!);
+    const branchStart = playableStoryTreeSections(threeBranchTree)[0]!;
+    branchStart.beats.push({
+      id: "ep-01-scene-01-beat-extra",
+      kind: "choice",
+      text: "选项三：居中",
+    });
+    const middle = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-2C 中路", "结局。"], "overlap-gen.txt").tree,
+    )[0]!;
+    middle.kind = "ending";
+    threeBranchTree.chapters[0]!.episodes[0]!.sections.splice(1, 0, middle);
+    threeBranchTree.links.push({
+      id: "r-mid",
+      fromSectionId: branchStart.id,
+      toSectionId: middle.id,
+      label: "选项三：居中",
+      status: "confirmed",
+    });
+    await syncPlayableStoryTree(overlapWs, firstGen.tree, threeBranchTree, false, "generate");
+    const branchHtml = await readFile(
+      path.join(overlapWs, ...(await readNodeCodebase(overlapWs)).graph.nodes.find((n) => n.id === branchStart.canvasNodeId)!.source.html.split("/")),
+      "utf8",
+    );
+    const coords = [...branchHtml.matchAll(/\bleft:([\d.]+)cqw;\s*top:([\d.]+)cqh/gi)].map((m) => `${m[1]},${m[2]}`);
+    expect(coords).toHaveLength(3);
+    expect(new Set(coords).size).toBe(3);
+
+    // 3. Equal display labels (+1 vs +3) wire the exact affection choice when connected later.
+    const eqWs = await createWorkspace();
+    const eqInitial = parseScreenplayText([
+      "第1集",
+      "1-1 安抚",
+      "选项一：安慰林，林好感度+1",
+      "选项二：安慰林，林好感度+3",
+    ], "eq-aff.txt").tree;
+    const eqFirst = await syncPlayableStoryTree(eqWs, undefined, eqInitial, false, "generate");
+    const eqSecondTree = structuredClone(eqFirst.tree!);
+    const eqSrc = playableStoryTreeSections(eqSecondTree)[0]!;
+    const eqEnd = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-2 好结局", "结局。"], "eq-aff.txt").tree,
+    )[0]!;
+    eqEnd.kind = "ending";
+    eqSecondTree.chapters[0]!.episodes[0]!.sections.push(eqEnd);
+    eqSecondTree.links.push({
+      id: "r-three",
+      fromSectionId: eqSrc.id,
+      toSectionId: eqEnd.id,
+      label: "选项二：安慰林，林好感度+3",
+      status: "confirmed",
+    });
+    const eqSecond = await syncPlayableStoryTree(eqWs, eqFirst.tree, eqSecondTree, false, "generate");
+    const eqCodebase = await readNodeCodebase(eqWs);
+    const eqNode = eqCodebase.graph.nodes.find((n) => n.id === eqSrc.canvasNodeId)!;
+    const eqConfig = readPlayableAffectionConfig(
+      await readFile(path.join(eqWs, ...eqNode.source.html.split("/")), "utf8"),
+    )!;
+    const plusThreeSignal = eqConfig.choices.find((c) => c.delta === 3)!.successSignal;
+    expect(eqCodebase.graph.edges.filter((e) => e.source.nodeId === eqNode.id).map((e) => e.source.signal)).toEqual([
+      plusThreeSignal,
+    ]);
+
+    // 4. Updating an affection node with a manually added exit + edge must keep that manual signal intact.
+    const syncedEqEnd = playableStoryTreeSections(eqSecond.tree!).find((s) => s.id === eqEnd.id)!;
+    eqNode.signals.push({ id: "manual", label: "手动出口" });
+    eqCodebase.graph.edges.push({
+      id: "manual-edge",
+      source: { nodeId: eqNode.id, signal: "manual" },
+      targetNodeId: syncedEqEnd.canvasNodeId!,
+      mode: "replace",
+    });
+    await writeNodeCodebase(eqWs, { graph: eqCodebase.graph, editorLayout: eqCodebase.editorLayout });
+    await syncPlayableStoryTree(eqWs, eqSecond.tree, eqSecond.tree!, false, "update");
+    const afterManualUpdate = await readNodeCodebase(eqWs);
+    expect(
+      afterManualUpdate.graph.nodes.find((n) => n.id === eqNode.id)!.signals.some((s) => s.id === "manual"),
+    ).toBe(true);
+    expect(
+      (await validatePlayableProject(eqWs, "export")).issues.filter((i) => i.code === "missing-signal"),
+    ).toEqual([]);
+
+    // 5. Incrementally adding a new +3 choice with same display label onto a +1-only node must not steal +1's signal.
+    const incWs = await createWorkspace();
+    const incOne = parseScreenplayText([
+      "第1集",
+      "1-1 抉择",
+      "选项一：安慰林，林好感度+1",
+    ], "inc-eq.txt").tree;
+    const incFirst = await syncPlayableStoryTree(incWs, undefined, incOne, false, "generate");
+    const incSecondTree = structuredClone(incFirst.tree!);
+    const incSrc = playableStoryTreeSections(incSecondTree)[0]!;
+    incSrc.beats.push({
+      id: "ep-01-scene-01-beat-plus3",
+      kind: "choice",
+      text: "选项二：安慰林，林好感度+3",
+      affection: { characterId: "lin", characterName: "林", delta: 3, trigger: "choice", sourceText: "林好感度+3" },
+    });
+    const incEnd = playableStoryTreeSections(
+      parseScreenplayText(["第1集", "1-2 新分支", "结局。"], "inc-eq.txt").tree,
+    )[0]!;
+    incEnd.kind = "ending";
+    incSecondTree.chapters[0]!.episodes[0]!.sections.push(incEnd);
+    incSecondTree.links.push({
+      id: "r-new-3",
+      fromSectionId: incSrc.id,
+      toSectionId: incEnd.id,
+      label: "选项二：安慰林，林好感度+3",
+      status: "confirmed",
+    });
+    await syncPlayableStoryTree(incWs, incFirst.tree, incSecondTree, false, "generate");
+    const incCodebase = await readNodeCodebase(incWs);
+    expect(incCodebase.graph.edges.filter((edge) => edge.source.nodeId === incSrc.canvasNodeId)).toEqual([]);
+
+    // 6. Multi-round deletion of 后续接1-3 stays deleted (1 -> 0 -> 0) and screenplay re-import never re-adds 1-1 -> 1-2.
+    const multiWs = await createWorkspace();
+    const refScript = [
+      "第1集",
+      "1-1 起点",
+      "剧情。",
+      "后续接1-3",
+      "1-2 过场",
+      "结局。",
+      "1-3 目标",
+      "结局。",
+    ];
+    const parsed1 = completePlayableStoryTreeRoutes(parseScreenplayText(refScript, "multi-ref.txt").tree);
+    playableStoryTreeSections(parsed1)[1]!.kind = "ending";
+    const sync1 = await syncPlayableStoryTree(multiWs, undefined, parsed1, false, "generate");
+    const multiStartId = playableStoryTreeSections(sync1.tree!)[0]!.canvasNodeId!;
+    expect((await readNodeCodebase(multiWs)).graph.edges.filter((e) => e.source.nodeId === multiStartId)).toHaveLength(1);
+
+    const deletedTree = structuredClone(sync1.tree!);
+    deletedTree.links = deletedTree.links.filter((l) => l.fromSectionId !== "ep-01-scene-01");
+    const sync2 = await syncPlayableStoryTree(multiWs, sync1.tree, deletedTree, true, "update");
+    expect((await readNodeCodebase(multiWs)).graph.edges.filter((e) => e.source.nodeId === multiStartId)).toHaveLength(0);
+
+    const recomputedAfterDelete = completePlayableStoryTreeRoutes(sync2.tree!);
+    await syncPlayableStoryTree(multiWs, sync2.tree, recomputedAfterDelete, true, "update");
+    expect((await readNodeCodebase(multiWs)).graph.edges.filter((e) => e.source.nodeId === multiStartId)).toHaveLength(0);
+
+    // Re-importing the same script before deletion keeps 1 edge (1-1 -> 1-3) without adding 1-1 -> 1-2.
+    const reWs = await createWorkspace();
+    const re1 = completePlayableStoryTreeRoutes(parseScreenplayText(refScript, "re-sync.txt").tree);
+    playableStoryTreeSections(re1)[1]!.kind = "ending";
+    const reSync1 = await syncPlayableStoryTree(reWs, undefined, re1, false, "generate");
+    const reStartId = playableStoryTreeSections(reSync1.tree!)[0]!.canvasNodeId!;
+    const reimportedIncoming = parseScreenplayText(refScript, "re-sync.txt").tree;
+    playableStoryTreeSections(reimportedIncoming)[1]!.kind = "ending";
+    const re2 = completePlayableStoryTreeRoutes(reconcilePlayableStoryTree(reSync1.tree!, reimportedIncoming).tree);
+    await syncPlayableStoryTree(reWs, reSync1.tree, re2, true, "update");
+    const reEdges = (await readNodeCodebase(reWs)).graph.edges.filter((e) => e.source.nodeId === reStartId);
+    expect(reEdges).toHaveLength(1);
+    expect(reEdges[0]!.targetNodeId).toBe(playableStoryTreeSections(reSync1.tree!)[2]!.canvasNodeId);
   });
 });
 

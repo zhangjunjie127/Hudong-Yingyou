@@ -32,6 +32,7 @@ import {
   type NodeGraph,
   type PlayableAssetDefinition,
   type PlayableNode,
+  type PlayableSignal,
 } from "../shared/playable-nodes.js";
 import { playableNodeById } from "../shared/playable-graph.js";
 import type {
@@ -217,6 +218,7 @@ export function PlayableNodeWorkbench({
   onDeleteSharedAnswerSignals,
   onWriteButtonSignal,
   onWriteButtonSignalLabel,
+  onWriteButtonSignalRole,
   onWriteButtonAssetScale,
   onWriteMove,
   onWriteTransform,
@@ -284,6 +286,7 @@ export function PlayableNodeWorkbench({
     buttonText?: string,
     fontFamily?: string,
     buttonAction?: PlayableButtonAction,
+    signalRole?: PlayableSignal["role"],
   ) => Promise<
     {
       id: string;
@@ -303,6 +306,11 @@ export function PlayableNodeWorkbench({
     pick: PlayablePickResult,
     signalId: string,
     label: string,
+  ) => Promise<boolean>;
+  onWriteButtonSignalRole?: (
+    pick: PlayablePickResult,
+    signalId: string,
+    role?: PlayableSignal["role"],
   ) => Promise<boolean>;
   onWriteButtonAssetScale: (
     pick: PlayablePickResult,
@@ -1171,6 +1179,33 @@ export function PlayableNodeWorkbench({
     [onWriteButtonSignalLabel, reserveRuntimeRefreshSkip, showToast],
   );
 
+  const editButtonSignalRole = useCallback(
+    async (
+      pick: PlayablePickResult,
+      signalId: string,
+      role?: PlayableSignal["role"],
+    ): Promise<boolean> => {
+      if (!onWriteButtonSignalRole) return false;
+      try {
+        if (!(await onWriteButtonSignalRole(pick, signalId, role))) {
+          showToast({
+            tone: "error",
+            text: t("playableWorkbench.errorSaveButtonExit"),
+          });
+          return false;
+        }
+        return true;
+      } catch (cause) {
+        showToast({
+          tone: "error",
+          text: `${t("playableWorkbench.errorSaveButtonExit")}: ${errorMessage(cause)}`,
+        });
+        return false;
+      }
+    },
+    [onWriteButtonSignalRole, showToast],
+  );
+
   const createSharedAnswerOutputs = useCallback(async () => {
     const releaseRefreshSkip = reserveRuntimeRefreshSkip();
     try {
@@ -1205,6 +1240,7 @@ export function PlayableNodeWorkbench({
       buttonText?: string,
       fontFamily?: string,
       buttonAction?: PlayableButtonAction,
+      signalRole?: PlayableSignal["role"],
     ) => {
     const releaseRefreshSkip = reserveRuntimeRefreshSkip();
     try {
@@ -1217,6 +1253,7 @@ export function PlayableNodeWorkbench({
         buttonText,
         fontFamily,
         buttonAction,
+        signalRole,
       );
       if (!preset) {
         releaseRefreshSkip();
@@ -1227,6 +1264,12 @@ export function PlayableNodeWorkbench({
         command: "insert-button-preset",
         nodeId: node.id,
         ...preset,
+        ...(signalRole === "interaction" || buttonAction === "story-map"
+          ? {
+              signalRole:
+                buttonAction === "story-map" ? "navigation" : "interaction",
+            }
+          : {}),
         ...(buttonText !== undefined ? { buttonText } : {}),
         ...(buttonAction ? { buttonAction } : {}),
         ...(fontFamily ? { fontFamily } : {}),
@@ -2011,9 +2054,14 @@ export function PlayableNodeWorkbench({
             onDeleteSharedAnswerSignals={deleteSharedAnswerOutputs}
             onWriteButtonSignal={setSelectedButtonSignal}
             onWriteButtonSignalLabel={editButtonSignalLabel}
-            buttonSignals={node.signals.map(({ id, label }) => ({
+            onWriteButtonSignalRole={onWriteButtonSignalRole ? editButtonSignalRole : undefined}
+            buttonSignals={node.signals.map(({ id, label, role }) => ({
               id,
               label,
+              ...(role ? { role } : {}),
+              connected: graph.edges.some(
+                (edge) => edge.source.nodeId === node.id && edge.source.signal === id,
+              ),
             }))}
             onPreviewMotionBarScale={previewMotionBarScale}
             onCommitButtonAssetScale={commitButtonAssetScale}
@@ -2282,6 +2330,7 @@ export function PreviewToolbar({
   onDeleteSharedAnswerSignals,
   onWriteButtonSignal,
   onWriteButtonSignalLabel,
+  onWriteButtonSignalRole,
   onEditButtonLabel,
   buttonSignals = [],
   onPreviewElementScale,
@@ -2348,6 +2397,7 @@ export function PreviewToolbar({
     buttonText?: string,
     fontFamily?: string,
     buttonAction?: PlayableButtonAction,
+    signalRole?: PlayableSignal["role"],
   ) => Promise<void>;
   onCreateSharedAnswerSignals?: () => Promise<boolean>;
   onDeleteSharedAnswerSignals?: () => Promise<boolean>;
@@ -2360,11 +2410,21 @@ export function PreviewToolbar({
     signalId: string,
     label: string,
   ) => Promise<boolean>;
+  onWriteButtonSignalRole?: (
+    pick: PlayablePickResult,
+    signalId: string,
+    role?: PlayableSignal["role"],
+  ) => Promise<boolean>;
   onEditButtonLabel?: (
     pick: PlayablePickResult,
     text: string,
   ) => Promise<boolean>;
-  buttonSignals?: readonly { id: string; label: string }[];
+  buttonSignals?: readonly {
+    id: string;
+    label: string;
+    role?: PlayableSignal["role"];
+    connected?: boolean;
+  }[];
   onPreviewElementScale?: (
     pick: PlayablePickResult,
     scale: number,
@@ -2878,6 +2938,7 @@ export function PreviewToolbar({
         onDeleteSharedAnswerSignals={onDeleteSharedAnswerSignals}
         onWriteButtonSignal={onWriteButtonSignal}
         onWriteButtonSignalLabel={onWriteButtonSignalLabel}
+        onWriteButtonSignalRole={onWriteButtonSignalRole}
         onEditButtonLabel={onEditButtonLabel}
         onPreviewBarScale={onPreviewMotionBarScale}
         buttonSignals={buttonSignals}
@@ -3026,6 +3087,7 @@ function MotionLibraryPopover({
   onDeleteSharedAnswerSignals,
   onWriteButtonSignal,
   onWriteButtonSignalLabel,
+  onWriteButtonSignalRole,
   onEditButtonLabel,
   onApplyButtonAppearance,
   onPreviewBarScale,
@@ -3053,7 +3115,12 @@ function MotionLibraryPopover({
   onResetButtonImages?: () => void;
   resetButtonDisabled?: boolean;
   signals: readonly { id: string; label: string }[];
-  buttonSignals?: readonly { id: string; label: string }[];
+  buttonSignals?: readonly {
+    id: string;
+    label: string;
+    role?: PlayableSignal["role"];
+    connected?: boolean;
+  }[];
   onApply: (
     config: PlayableMotionConfig,
     applyButtonPreset?: boolean,
@@ -3070,6 +3137,7 @@ function MotionLibraryPopover({
     buttonText?: string,
     fontFamily?: string,
     buttonAction?: PlayableButtonAction,
+    signalRole?: PlayableSignal["role"],
   ) => Promise<void>;
   onCreateSharedAnswerSignals?: () => Promise<boolean>;
   onDeleteSharedAnswerSignals?: () => Promise<boolean>;
@@ -3081,6 +3149,11 @@ function MotionLibraryPopover({
     pick: PlayablePickResult,
     signalId: string,
     label: string,
+  ) => Promise<boolean>;
+  onWriteButtonSignalRole?: (
+    pick: PlayablePickResult,
+    signalId: string,
+    role?: PlayableSignal["role"],
   ) => Promise<boolean>;
   onEditButtonLabel?: (
     pick: PlayablePickResult,
@@ -3109,8 +3182,8 @@ function MotionLibraryPopover({
   const [selectedButtonSignal, setSelectedButtonSignal] = useState(
     selection?.signal ?? "",
   );
-  const selectedSignalLabel =
-    buttonSignals.find((item) => item.id === selectedButtonSignal)?.label ?? "";
+  const selectedSignal = buttonSignals.find((item) => item.id === selectedButtonSignal);
+  const selectedSignalLabel = selectedSignal?.label ?? "";
   const [buttonExitLabel, setButtonExitLabel] = useState(selectedSignalLabel);
   const [effectPreset, setEffectPreset] = useState("");
   const [mode, setMode] = useState<"visual" | "interactive">("visual");
@@ -3136,7 +3209,15 @@ function MotionLibraryPopover({
   const [swipeBehavior, setSwipeBehavior] =
     useState<NonNullable<PlayableMotionConfig["swipeBehavior"]>>("one-way");
   const [disappearAfterSwipe, setDisappearAfterSwipe] = useState(false);
-  const [reuseExistingSignals, setReuseExistingSignals] = useState(false);
+  const [buttonExitKind, setButtonExitKind] = useState<
+    "individual" | "shared" | "interaction"
+  >("individual");
+  const allowInSceneExit = !buttonAction;
+  const effectiveButtonExitKind =
+    !allowInSceneExit && buttonExitKind === "interaction"
+      ? "individual"
+      : buttonExitKind;
+  const reuseExistingSignals = effectiveButtonExitKind === "shared";
   const [buttonSignal, setButtonSignal] = useState("");
   const [sharedExitNotice, setSharedExitNotice] = useState("");
   const hasSharedAnswerSignals = ["answer-correct", "answer-incorrect"].every(
@@ -3165,7 +3246,7 @@ function MotionLibraryPopover({
     [selection?.cssPath, selectedButtonSignal, selectedSignalLabel],
   );
   useEffect(() => {
-    setReuseExistingSignals(false);
+    setButtonExitKind("individual");
     setButtonSignal("");
   }, [selection?.cssPath]);
 
@@ -3562,6 +3643,7 @@ function MotionLibraryPopover({
           feedback: "hover-press",
         });
         setButtonAction(action);
+        setButtonExitKind((previous) => (previous === "interaction" ? "individual" : previous));
         return;
       }
       if (value === "builtin:button-back" && !selection) {
@@ -3572,6 +3654,7 @@ function MotionLibraryPopover({
           feedback: "hover-press",
         });
         setButtonAction("back");
+        setButtonExitKind((previous) => (previous === "interaction" ? "individual" : previous));
         return;
       }
       if (
@@ -3696,6 +3779,9 @@ function MotionLibraryPopover({
         : buttonLabelValue.trim(),
       undefined,
       selection ? undefined : buttonAction,
+      ...(!selection && effectiveButtonExitKind === "interaction" && allowInSceneExit
+        ? ["interaction" as const]
+        : []),
     );
   };
 
@@ -3837,6 +3923,41 @@ function MotionLibraryPopover({
               />
             </label>
           ) : null}
+          {selectedButton &&
+          selectedButtonSignal &&
+          onWriteButtonSignalRole &&
+          selectedSignal &&
+          selectedSignal.role !== "navigation" ? (
+            <label
+              className="playable-preview-motion-preset-checkbox"
+              title={
+                selectedSignal.connected && selectedSignal.role !== "interaction"
+                  ? t("playableWorkbench.disconnectExitForInteraction")
+                  : undefined
+              }
+            >
+              <input
+                type="checkbox"
+                aria-label={t("playableWorkbench.inSceneInteractionToggle")}
+                checked={selectedSignal.role === "interaction"}
+                disabled={
+                  Boolean(selectedSignal.connected) &&
+                  selectedSignal.role !== "interaction"
+                }
+                onChange={(event) => {
+                  const nextRole = event.currentTarget.checked
+                    ? "interaction"
+                    : undefined;
+                  void onWriteButtonSignalRole(
+                    selectedButton,
+                    selectedButtonSignal,
+                    nextRole,
+                  );
+                }}
+              />
+              <span>{t("playableWorkbench.inSceneInteractionToggle")}</span>
+            </label>
+          ) : null}
         </>
       ) : null}
       {!selection ? (
@@ -3845,13 +3966,20 @@ function MotionLibraryPopover({
             <span>{translateText("Button exits")}</span>
             <select
               aria-label={translateText("Button exits")}
-              value={reuseExistingSignals ? "shared" : "individual"}
+              value={effectiveButtonExitKind}
               onChange={(event) =>
-                setReuseExistingSignals(event.target.value === "shared")
+                setButtonExitKind(
+                  event.target.value as "individual" | "shared" | "interaction",
+                )
               }
             >
               <option value="individual">{translateText("Create a separate exit")}</option>
               <option value="shared">{translateText("Reuse existing exits")}</option>
+              {allowInSceneExit ? (
+                <option value="interaction">
+                  {t("playableWorkbench.inSceneInteractionExit")}
+                </option>
+              ) : null}
             </select>
           </label>
           {reuseExistingSignals ? (

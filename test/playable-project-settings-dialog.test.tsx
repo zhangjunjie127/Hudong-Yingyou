@@ -190,9 +190,13 @@ describe("Playable project settings dialog", () => {
 
     await act(async () => download.click());
     expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {});
-    expect(container.querySelector('form [role="alert"]')?.textContent).toContain("没有下一场景");
+    const blocker = container.querySelector(".playable-settings-export-blocker");
+    expect(blocker).not.toBeNull();
+    expect(blocker?.closest(".playable-settings-export-scroll")).toBeNull();
+    expect(blocker?.textContent).toContain("没有下一场景");
+    expect(download.disabled).toBe(true);
 
-    await act(async () => button("导出预览工程（保留未连接的出口）").click());
+    await act(async () => button("导出抖音 ZIP 预览工程（保留未连接出口）").click());
     expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", { previewUnconnected: true });
     expect(container.querySelector('footer [role="status"]')?.textContent).toContain("浏览器的下载列表");
   });
@@ -206,6 +210,83 @@ describe("Playable project settings dialog", () => {
     expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
   });
 
+  it("pins explicit preview actions for Douyin IDE EXE after unconnected exits block release export", async () => {
+    const onExport = vi.fn(async () => {});
+    onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));
+    const graphWithExit = createNodeGraphFixture();
+    graphWithExit.nodes[0]!.signals = [
+      ...graphWithExit.nodes[0]!.signals,
+      { id: "next", label: "继续剧情" },
+    ];
+    const renderDialog = (graph = graphWithExit, exporting = false) =>
+      root.render(
+        <PlayableProjectSettingsDialog
+          project={{ id: "sample", name: "Sample" } as never}
+          graph={graph}
+          canExport={!exporting}
+          exporting={exporting}
+          beforeWebPreview={async () => {}}
+          onSave={async () => {}}
+          onClose={() => {}}
+          onExport={onExport}
+        />,
+      );
+    await act(async () => renderDialog());
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
+    await act(async () => button("导出一键导入 EXE").click());
+    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, undefined, "windows-exe");
+    const blocker = container.querySelector(".playable-settings-export-blocker")!;
+    expect(blocker.textContent).toContain("Main menu / 继续剧情");
+    expect(button("导出一键导入 EXE").disabled).toBe(true);
+    expect(button("导出本机试玩 EXE").disabled).toBe(true);
+    expect(button("导出小程序 ZIP").disabled).toBe(true);
+
+    await act(async () => button("导出一键导入 EXE 预览工程（保留未连接出口）").click());
+    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", { previewUnconnected: true }, undefined, "windows-exe");
+    expect(container.querySelector(".playable-settings-export-blocker")).not.toBeNull();
+
+    let finishZipPreview!: () => void;
+    onExport.mockImplementationOnce(
+      () => new Promise<void>((resolve) => {
+        finishZipPreview = resolve;
+      }),
+    );
+    const zipPreviewButton = button("导出抖音 ZIP 预览工程（保留未连接出口）");
+    zipPreviewButton.focus();
+    await act(async () => {
+      zipPreviewButton.click();
+      zipPreviewButton.click();
+    });
+    expect(onExport).toHaveBeenCalledTimes(3);
+    await act(async () => renderDialog(graphWithExit, true));
+    expect(zipPreviewButton.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(zipPreviewButton);
+    await act(async () => zipPreviewButton.click());
+    expect(onExport).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      finishZipPreview();
+    });
+    await act(async () => renderDialog(graphWithExit, false));
+    expect(onExport).toHaveBeenNthCalledWith(3, "douyin-mini-app", { previewUnconnected: true });
+    expect(document.activeElement).toBe(zipPreviewButton);
+    expect(zipPreviewButton.getAttribute("aria-disabled")).toBeNull();
+
+    onExport.mockRejectedValueOnce(new Error("Preview compile failed"));
+    await act(async () => zipPreviewButton.click());
+    expect(container.querySelector(".playable-settings-export-blocker .project-settings-error")?.textContent).toContain("Preview compile failed");
+    expect(container.querySelector(".playable-settings-export-blocker")).not.toBeNull();
+
+    await act(async () => renderDialog(createNodeGraphFixture()));
+    expect(container.querySelector(".playable-settings-export-blocker")).toBeNull();
+    expect(button("导出一键导入 EXE").disabled).toBe(false);
+    expect(button("导出本机试玩 EXE").disabled).toBe(false);
+    expect(button("导出小程序 ZIP").disabled).toBe(false);
+
+    await act(async () => button("导出小程序 ZIP").click());
+    expect(onExport).toHaveBeenNthCalledWith(5, "douyin-mini-app", {});
+  });
+
   it("exports a local playable EXE without a URL or AppID and keeps that choice when retrying an unfinished story", async () => {
     const onExport = vi.fn(async () => {});
     onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));
@@ -213,7 +294,7 @@ describe("Playable project settings dialog", () => {
     await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
     await act(async () => button("导出本机试玩 EXE").click());
     expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, undefined, "windows-preview-exe");
-    await act(async () => button("导出预览工程（保留未连接的出口）").click());
+    await act(async () => button("导出本机试玩 EXE 预览工程（保留未连接出口）").click());
     expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", {previewUnconnected:true}, undefined, "windows-preview-exe");
     expect(container.textContent).toContain("双击 EXE 即可在手机画面中试玩");
   });

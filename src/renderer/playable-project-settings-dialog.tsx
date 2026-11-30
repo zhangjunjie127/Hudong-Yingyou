@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import type { ProjectState } from "../shared/contracts.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import {
@@ -78,18 +78,45 @@ export function PlayableProjectSettingsDialog({
   const [playerUrl, setPlayerUrl] = useState("");
   const [appId, setAppId] = useState("");
   const [canPreviewUnconnected, setCanPreviewUnconnected] = useState(false);
+  const [unconnectedExits, setUnconnectedExits] = useState<string[]>([]);
   const [exportFormat, setExportFormat] = useState<StoryExportFormat>(STORY_EXPORT_FORMATS[0]);
   const [windowsMode, setWindowsMode] = useState<WindowsStoryContainer>();
+  const [exportPending, setExportPending] = useState(false);
+  const exportPendingRef = useRef(false);
   const withSimulator = exportFormat === "douyin-mini-app";
   const viewport = selection ? canvasFormatPreset(selection).viewport : graph.viewport;
   const changed = viewport.width !== graph.viewport.width || viewport.height !== graph.viewport.height;
-  const busy = saving || exporting;
+  const busy = saving || exporting || exportPending;
   const exportDisabled = !canExport || busy || changed;
+  const strictFooterDisabled = exportDisabled || (withSimulator && canPreviewUnconnected);
+  const graphExitSignature = useMemo(
+    () =>
+      JSON.stringify([
+        graph.nodes.map((node) => [
+          node.id,
+          node.title,
+          node.signals.map((signal) => [signal.id, signal.label, signal.role ?? ""]),
+        ]),
+        graph.edges.map((edge) => [edge.source.nodeId, edge.source.signal, edge.targetNodeId]),
+      ]),
+    [graph],
+  );
+  useEffect(() => {
+    setCanPreviewUnconnected(false);
+    setUnconnectedExits([]);
+  }, [graphExitSignature]);
 
   function chooseExportFormat(format: StoryExportFormat): void {
     setExportFormat(format);
     setError(undefined);
     setCanPreviewUnconnected(false);
+    setUnconnectedExits([]);
+  }
+
+  function previewTargetLabel(target?: WindowsStoryContainer): string {
+    if (target === "windows-exe") return t("storySettings.exportPreviewWindowsExe");
+    if (target === "windows-preview-exe") return t("storySettings.exportPreviewLocalExe");
+    return t("storySettings.exportPreviewDouyinZip");
   }
 
   async function submit(event: FormEvent): Promise<void> {
@@ -108,11 +135,16 @@ export function PlayableProjectSettingsDialog({
   }
 
   async function exportProject(previewUnconnected = false, container?: WindowsStoryContainer): Promise<void> {
-    if (exportDisabled) return;
+    if (exportDisabled || exportPendingRef.current) return;
+    exportPendingRef.current = true;
+    setExportPending(true);
     setWindowsMode(container);
     setError(undefined);
     setRequestedFormat(undefined);
-    setCanPreviewUnconnected(false);
+    if (!previewUnconnected) {
+      setCanPreviewUnconnected(false);
+      setUnconnectedExits([]);
+    }
     try {
       if (exportFolder && await exportFolder.requestPermission({ mode: "readwrite" }) !== "granted") {
         setError(t("storySettings.exportFolderDenied"));
@@ -150,7 +182,7 @@ export function PlayableProjectSettingsDialog({
             .filter((signal) => !signal.role && !routes.has(JSON.stringify([node.id, signal.id])))
             .map((signal) => `${node.title} / ${signal.label || signal.id}`),
         );
-        setError(t("storySettings.unconnectedExits", { exits: exits.join("; ") || cause.message }));
+        setUnconnectedExits(exits.length ? exits : [cause.message]);
         setCanPreviewUnconnected(true);
       } else if (cause instanceof ApiError && cause.code === "export_no_resources") {
         setError(t(exportFormat === "video-assets" ? "storySettings.noVideos" : exportFormat === "ui-assets" ? "storySettings.noUi" : "storySettings.noResources"));
@@ -158,6 +190,9 @@ export function PlayableProjectSettingsDialog({
         const detail = cause instanceof Error ? cause.message : String(cause);
         setError(detail === "Failed to fetch" ? t("storySettings.exportRequestFailed") : detail);
       }
+    } finally {
+      exportPendingRef.current = false;
+      setExportPending(false);
     }
   }
 
@@ -185,7 +220,8 @@ export function PlayableProjectSettingsDialog({
           : "project-settings-browser"
       }
       type="button"
-      disabled={exportDisabled}
+      disabled={strictFooterDisabled}
+      title={withSimulator && canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : undefined}
       onClick={() => void exportProject()}
     >
       {exporting ? (
@@ -383,24 +419,51 @@ export function PlayableProjectSettingsDialog({
                 </>
               )}
             </fieldset>
-            {error ? (
+            {error && !(canPreviewUnconnected && withSimulator) ? (
               <p className="project-settings-error" role="alert">
                 {error}
               </p>
             ) : null}
-            {canPreviewUnconnected && exportFormat === "douyin-mini-app" ? (
-              <button
-                type="button"
-                className="project-settings-browser"
-                disabled={exportDisabled}
-                onClick={() => void exportProject(true, windowsMode)}
-              >
-                {t("storySettings.exportPreviewProject")}
-              </button>
-            ) : null}
           </div>
         </form>
       </div>
+      {canPreviewUnconnected && withSimulator ? (
+        <section className="playable-settings-export-blocker" role="alert" aria-live="polite">
+          <p className="playable-settings-export-blocker-title">
+            {t("storySettings.unconnectedExitsSummary", { count: unconnectedExits.length })}
+          </p>
+          <ul className="playable-settings-export-blocker-list">
+            {unconnectedExits.map((exit, index) => (
+              <li key={`${index}-${exit}`}>{exit}</li>
+            ))}
+          </ul>
+          {error ? (
+            <p className="project-settings-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="playable-settings-export-blocker-actions">
+            {(
+              [undefined, "windows-exe", "windows-preview-exe"] as const
+            ).map((candidate) => (
+              <button
+                key={candidate ?? "zip"}
+                type="button"
+                className={
+                  candidate === windowsMode
+                    ? "project-settings-submit playable-settings-export-blocker-primary"
+                    : "playable-settings-export-blocker-secondary"
+                }
+                aria-disabled={exportDisabled || undefined}
+                onClick={() => void exportProject(true, candidate)}
+              >
+                <Download size={14} aria-hidden="true" />
+                {previewTargetLabel(candidate)}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <footer>
         {withSimulator && downloadStatus}
         <button type="button" disabled={busy} onClick={onClose}>
@@ -420,10 +483,10 @@ export function PlayableProjectSettingsDialog({
           </button>
         )}
         {withSimulator && downloadAction}
-        {withSimulator && <button type="button" disabled={exportDisabled} onClick={() => void exportProject(false, "windows-exe")} title={t("storyPreview.windowsExportHint")}>
+        {withSimulator && <button type="button" disabled={strictFooterDisabled} onClick={() => void exportProject(false, "windows-exe")} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsExportHint")}>
           <Download size={14} />{t(exporting && windowsMode === "windows-exe" ? "storyPreview.windowsPacking" : "storyPreview.windowsExport")}
         </button>}
-        {withSimulator && <button type="button" className="project-settings-submit" disabled={exportDisabled} onClick={() => void exportProject(false, "windows-preview-exe")} title={t("storyPreview.windowsLocalExportHint")}>
+        {withSimulator && <button type="button" className="project-settings-submit" disabled={strictFooterDisabled} onClick={() => void exportProject(false, "windows-preview-exe")} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsLocalExportHint")}>
           <Download size={14} />{t(exporting && windowsMode === "windows-preview-exe" ? "storyPreview.windowsPacking" : "storyPreview.windowsLocalExport")}
         </button>}
       </footer>

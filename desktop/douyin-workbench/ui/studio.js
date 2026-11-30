@@ -1,22 +1,67 @@
 "use strict";
-const token = location.hash.slice(1);
-history.replaceState(null, "", "/");
+const STORAGE_KEY = "hudong_workbench_token";
+const hashToken = location.hash.slice(1);
+if (hashToken) {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, hashToken);
+  } catch {}
+  history.replaceState(null, "", "/");
+}
+const token =
+  hashToken ||
+  (() => {
+    try {
+      return sessionStorage.getItem(STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  })();
 const $ = (s) => document.querySelector(s);
 let key = "",
   timer,
   working = false,
+  pollNeeded = false,
+  initialized = false,
+  hasProject = false,
+  retryDelay = 1200,
   lastQR = "",
   seq = 0,
   afterImport = false,
   evidenceKey = "",
   evidenceURL = "";
+function syncButtons(busy) {
+  for (const b of document.querySelectorAll("[data-act]"))
+    b.disabled = !hasProject || busy;
+  $("#import").disabled = busy;
+  $("#import-test").disabled = busy;
+  $("#pick").disabled = busy;
+  $("#rotate").disabled = !hasProject;
+  $("#restart").disabled = !hasProject;
+}
 async function api(path, opts = {}) {
   const r = await fetch("/api/" + path, {
     ...opts,
     headers: { "X-Workbench-Session": token, ...opts.headers },
   });
-  const x = await r.json();
-  if (!r.ok) throw new Error(typeof x === "string" ? x : "操作失败");
+  const raw = await r.text();
+  let x = null;
+  if (raw) {
+    try {
+      x = JSON.parse(raw);
+    } catch {}
+  }
+  if (!r.ok) {
+    const err = new Error(
+      typeof x === "string" && x
+        ? x
+        : r.status === 403
+          ? "工作台会话已失效，请关闭并重新打开 EXE"
+          : "操作失败（HTTP " + r.status + "）",
+    );
+    err.status = r.status;
+    throw err;
+  }
+  if (x === null) throw new Error("工作台返回数据无效");
   return x;
 }
 function tell(s, error = false) {
@@ -26,7 +71,8 @@ function tell(s, error = false) {
 let decisionID = "";
 const tasks = {
   agent: "Codex 正在运行联调会话…",
-  "open-ide": "正在打开抖音开发者工具并编译… 首次使用请在官方工具中确认「客户端授权」或项目信任提示。",
+  "open-ide":
+    "正在打开抖音开发者工具并编译… 首次使用请留意抖音工具里的「客户端授权」、项目信任或登录弹窗。",
   test: "正在校验作品并调用 Windows 抖音开发者工具…",
   codex: "正在调用本机官方工具，然后由 Codex 分析回执…",
   desktop: "正在打开桌面 Codex…",
@@ -36,17 +82,15 @@ const tasks = {
 };
 async function render(s) {
   clearTimeout(timer);
+  initialized = true;
+  retryDelay = 1200;
   decisionID = s.approval || "";
   $("#approval").hidden = !decisionID;
   const p = s.project;
+  hasProject = !!p;
   working = !!s.busy;
-  for (const b of document.querySelectorAll("[data-act]"))
-    b.disabled = !p || working;
-  $("#import").disabled = working;
-  $("#import-test").disabled = working;
-  $("#pick").disabled = working;
-  $("#rotate").disabled = !p;
-  $("#restart").disabled = !p;
+  pollNeeded = !!s.busy;
+  syncButtons(working);
   if (p) {
     $("#title").textContent = p.title;
     $("#name").textContent = p.title;
@@ -65,7 +109,7 @@ async function render(s) {
   }
   tell(
     s.busy
-      ? tasks[s.busy]
+      ? tasks[s.busy] || "工作台正在处理中…"
       : s.error || s.message || (!p ? "等待导入作品。" : "作品已就绪。"),
     !s.busy && !!s.error,
   );
@@ -119,12 +163,31 @@ async function render(s) {
   if (s.busy) timer = setTimeout(refresh, 650);
 }
 async function refresh() {
+  clearTimeout(timer);
   const n = ++seq;
   try {
     const state = await api("state");
     if (n === seq) await render(state);
+    return true;
   } catch (e) {
-    tell(e.message, true);
+    if (n !== seq) return false;
+    const msg = e && e.message ? e.message : "连接工作台失败";
+    if (e && e.status === 403) {
+      pollNeeded = false;
+      working = false;
+      syncButtons(false);
+      tell(msg, true);
+      return false;
+    }
+    if (pollNeeded || working || !initialized) {
+      tell("正在重新连接工作台…（" + msg + "）", true);
+      timer = setTimeout(refresh, retryDelay);
+      retryDelay = Math.min(4000, retryDelay + 500);
+    } else {
+      syncButtons(false);
+      tell(msg, true);
+    }
+    return false;
   }
 }
 $("#import").onclick = $("#pick").onclick = () => {
@@ -140,7 +203,8 @@ $("#file").onchange = async (e) => {
   e.target.value = "";
   if (!f) return;
   tell(tasks.import);
-  $("#import").disabled = true;
+  pollNeeded = true;
+  syncButtons(true);
   try {
     await render(await api("import", { method: "POST", body: f }));
     if (afterImport) {
@@ -148,8 +212,9 @@ $("#file").onchange = async (e) => {
       document.querySelector('[data-act="agent"]').click();
     }
   } catch (err) {
-    await refresh();
-    tell(err.message, true);
+    pollNeeded = true;
+    const ok = await refresh();
+    if (ok) tell(err.message, true);
   }
 };
 $("#rotate").onclick = () => {
@@ -170,6 +235,8 @@ for (const b of document.querySelectorAll("[data-act]"))
     )
       return;
     working = true;
+    pollNeeded = true;
+    syncButtons(true);
     try {
       await render(
         await api("action", {
@@ -182,8 +249,9 @@ for (const b of document.querySelectorAll("[data-act]"))
         }),
       );
     } catch (e) {
-      await refresh();
-      tell(e.message, true);
+      pollNeeded = true;
+      const ok = await refresh();
+      if (ok && e && e.message) tell(e.message, true);
     }
   };
 for (const [id, allow] of [

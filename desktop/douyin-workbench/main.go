@@ -101,7 +101,18 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }
-func (s *studio) setProject(p project) {
+func (s *studio) finish(action string, apply func(*appState)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Busy != action {
+		return
+	}
+	if apply != nil {
+		apply(&s.state)
+	}
+	s.state.Busy = ""
+}
+func (s *studio) completeImport(p project) appState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.mediaToken = nonce()
@@ -111,6 +122,10 @@ func (s *studio) setProject(p project) {
 	if jsonFile(filepath.Join(p.Root, ".hudong", "last-test.json"), 1<<20, &r) == nil && r.Root == p.Root {
 		s.state.Report = &r
 	}
+	return s.state
+}
+func (s *studio) setProject(p project) {
+	_ = s.completeImport(p)
 }
 func (s *studio) copyState() appState { s.mu.Lock(); defer s.mu.Unlock(); return s.state }
 func (s *studio) start(action string) (*project, error) {
@@ -240,7 +255,7 @@ func (s *studio) control(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 409, e.Error())
 			return
 		}
-		defer func() { s.mu.Lock(); s.state.Busy = ""; s.mu.Unlock() }()
+		defer s.finish("import", nil)
 		tmp, e := os.CreateTemp("", "douyin-import-*.zip")
 		if e != nil {
 			writeJSON(w, 500, "无法创建临时文件")
@@ -258,8 +273,7 @@ func (s *studio) control(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, e.Error())
 			return
 		}
-		s.setProject(p)
-		writeJSON(w, 200, s.copyState())
+		writeJSON(w, 200, s.completeImport(p))
 	case "/api/action":
 		if r.Method != "POST" {
 			w.WriteHeader(405)
@@ -290,43 +304,76 @@ func (s *studio) control(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+func applyOpenIDEEffect(s *studio, projectRoot, targetRoot string, autoMinimize bool, receipt openReceipt) (msg, reason string) {
+	switch receipt.Status {
+	case "opened":
+		msg = receipt.Detail
+		if targetRoot != projectRoot {
+			msg += " 本机调试期间请保持工作台在任务栏运行，试玩结束后直接关闭即可。"
+		}
+		if receipt.Window != "" {
+			s.requestMinimize()
+		}
+	case "requested":
+		msg = receipt.Detail
+	default:
+		reason = receipt.Detail
+		if !autoMinimize && receipt.Window != "" && !strings.Contains(receipt.Detail, "授权") && !strings.Contains(receipt.Detail, "登录") {
+			s.requestMinimize()
+		}
+		if targetRoot != projectRoot {
+			hint := "本机调试期间请保持工作台在任务栏运行。"
+			if receipt.Window == "" {
+				hint += "也可以先在左侧试玩，或在抖音工具里手动导入：" + receipt.Target
+			} else {
+				hint += "请在已打开的抖音开发者工具左上角点一次「编译」。"
+			}
+			reason += " " + hint
+		}
+	}
+	return msg, reason
+}
+
 func (s *studio) runOpenIDE(ctx context.Context, p project, autoMinimize bool) {
 	var msg, reason string
+	if liveURL, cfgErr := readMiniappPlayerURL(filepath.Join(p.Root, "miniapp", "config.js")); cfgErr != nil {
+		reason = cfgErr.Error()
+		_ = saveJSON(p.Root, "last-open.json", openReceipt{
+			Time:   time.Now(),
+			Target: filepath.Join(p.Root, "miniapp"),
+			Status: "needs-attention",
+			Stage:  "config",
+			Detail: reason,
+		})
+	} else {
+		p.PlayerURL = liveURL
+	}
 	targetRoot := p.Root
-	if p.PlayerURL == "" {
+	if reason == "" && p.PlayerURL == "" {
 		var err error
 		targetRoot, err = s.prepareSimulator(p)
 		if err != nil {
 			reason = "无法准备本机调试工程：" + err.Error()
+			_ = saveJSON(p.Root, "last-open.json", openReceipt{
+				Time:   time.Now(),
+				Target: filepath.Join(p.Root, "miniapp"),
+				Status: "needs-attention",
+				Stage:  "prepare-simulator",
+				Detail: reason,
+			})
 		}
 	}
 	if reason == "" {
 		receipt := openOfficialTarget(ctx, p, targetRoot)
-		if receipt.Status == "opened" {
-			msg = receipt.Detail
-		} else {
-			reason = receipt.Detail
-		}
-		if targetRoot != p.Root {
-			hint := "本机调试期间请保持工作台在任务栏运行，试玩结束后直接关闭即可。"
-			if reason != "" {
-				reason += " " + hint + "也可以先在左侧试玩，或在抖音工具里手动导入：" + receipt.Target
-			} else {
-				msg += " " + hint
-				if autoMinimize && receipt.Compiled {
-					s.requestMinimize()
-				}
-			}
-		}
+		msg, reason = applyOpenIDEEffect(s, p.Root, targetRoot, autoMinimize, receipt)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.state.Message = msg
-	s.state.Error = reason
-	s.state.Busy = ""
+	s.finish("open-ide", func(st *appState) {
+		st.Message = msg
+		st.Error = reason
+	})
 }
 func (s *studio) action(p project, action, note string) {
-	ctx, cancel := context.WithTimeout(s.ctx, 4*time.Minute)
+	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute)
 	defer cancel()
 	var rep *report
 	var msg, reason, agent, qr string
@@ -385,21 +432,20 @@ func (s *studio) action(p project, action, note string) {
 			msg = "真机预览码已生成，可使用抖音扫码。"
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if rep != nil {
-		s.state.Report = rep
-	}
-	if action == "codex" || action == "agent" {
-		s.state.Codex = agent
-	}
-	if qr != "" {
-		s.qr = qr
-		s.state.QR = true
-	}
-	s.state.Message = msg
-	s.state.Error = reason
-	s.state.Busy = ""
+	s.finish(action, func(st *appState) {
+		if rep != nil {
+			st.Report = rep
+		}
+		if action == "codex" || action == "agent" {
+			st.Codex = agent
+		}
+		if qr != "" {
+			s.qr = qr
+			st.QR = true
+		}
+		st.Message = msg
+		st.Error = reason
+	})
 }
 func (s *studio) approveTest(ctx context.Context) bool {
 	ch := make(chan bool, 1)
@@ -462,9 +508,13 @@ func (s *studio) media(w http.ResponseWriter, r *http.Request) {
 	// Only the published definition and media come from the import. Never serve its HTML or executable scripts.
 	if n == "manifest.json" || n == "playable.json" || strings.HasPrefix(n, "assets/media/") {
 		if strings.HasPrefix(n, "assets/media/") {
-			if !regexp.MustCompile(`^assets/media/[a-zA-Z0-9_-]+\.(mp4|webm|mov|m4v|png|jpe?g|webp|gif|avif|mp3|wav|ogg|m4a|aac|woff2?|ttf|glb|bin)$`).MatchString(n) {
+			if !regexp.MustCompile(`^assets/media/[a-zA-Z0-9_-]+\.(mp4|webm|mov|m4v|png|jpe?g|webp|gif|avif|svg|mp3|wav|ogg|m4a|aac|woff2?|ttf|glb|bin)$`).MatchString(n) {
 				http.NotFound(w, r)
 				return
+			}
+			if strings.EqualFold(path.Ext(n), ".svg") {
+				w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+				w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 			}
 		}
 		f, e := safeFile(filepath.Join(p.Root, "web"), n)
@@ -534,7 +584,7 @@ func launch() error {
 			return e
 		}
 		if mode == ideFooterMagic && len(os.Args) == 1 && p.PlayerURL != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			receipt := openOfficialTarget(ctx, p, p.Root)
 			if receipt.Status != "opened" {
@@ -549,16 +599,17 @@ func launch() error {
 		return e
 	}
 	defer close()
+	autoOpenIDE := loaded != nil && mode == ideFooterMagic && len(os.Args) == 1
 	if loaded != nil {
 		s.setProject(*loaded)
-		if mode == ideFooterMagic && len(os.Args) == 1 {
+		if autoOpenIDE {
 			if _, e := s.start("open-ide"); e != nil {
 				return e
 			}
 			go s.action(*loaded, "open-ide-auto", "")
 		}
 	}
-	if e := showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview"), s.setMinimizer); e != nil {
+	if e := showWindow(s.origin+"/#"+s.token, filepath.Join(base, "webview"), !autoOpenIDE, s.setMinimizer); e != nil {
 		return fmt.Errorf("无法打开手机工作台，请确认已安装 Microsoft Edge WebView2 运行时：%w", e)
 	}
 	return nil

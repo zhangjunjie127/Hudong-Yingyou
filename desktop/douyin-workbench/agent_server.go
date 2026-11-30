@@ -192,7 +192,7 @@ func driveCodex(ctx context.Context, p project, note string, approve func(contex
 					result = "The user did not approve the local test. Stop; do not run an alternative tool."
 					out.Error = "没有获得本次测试许可，未执行官方工具。"
 				} else {
-					c, cancel := context.WithTimeout(ctx, 145*time.Second)
+					c, cancel := context.WithTimeout(ctx, 180*time.Second)
 					rep := localTest(c, p, "")
 					cancel()
 					out.Report = &rep

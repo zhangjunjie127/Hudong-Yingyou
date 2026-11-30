@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	webview "github.com/jchv/go-webview2"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -107,10 +109,10 @@ func minimizeNativeWindow(hwnd unsafe.Pointer) {
 		_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(hwnd), 6)
 	}
 }
-func showWindow(url, cache string, onReady func(minimize func())) error {
+func showWindow(url, cache string, focus bool, onReady func(minimize func())) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	v := webview.NewWithOptions(webview.WebViewOptions{DataPath: cache, AutoFocus: true, WindowOptions: webview.WindowOptions{Title: "互动影游 · 抖音工作台", Width: 1320, Height: 850, Center: true}})
+	v := webview.NewWithOptions(webview.WebViewOptions{DataPath: cache, AutoFocus: focus, WindowOptions: webview.WindowOptions{Title: "互动影游 · 抖音工作台", Width: 1320, Height: 850, Center: true}})
 	if v == nil {
 		return os.ErrNotExist
 	}
@@ -144,12 +146,64 @@ func ideShim() string {
 	}
 	return ""
 }
-func officialOutput(ctx context.Context, shim string, args ...string) (string, error) {
-	parts := []string{shim}
+
+func registerIDEShim(ctx context.Context) string {
+	if s := ideShim(); s != "" {
+		return s
+	}
+	reg := filepath.Join(os.Getenv("SystemRoot"), "System32", "reg.exe")
+	hasProto := false
+	for _, key := range []string{`HKCU\Software\Classes\bytedanceide`, `HKCR\bytedanceide`} {
+		qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		cmd := exec.CommandContext(qctx, reg, "query", key)
+		quietCommand(cmd)
+		err := cmd.Run()
+		cancel()
+		if err == nil {
+			hasProto = true
+			break
+		}
+	}
+	if !hasProto {
+		return ""
+	}
+	sys := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	launch := exec.CommandContext(actx, sys, "/d", "/s", "/c", `start "" "bytedanceide://"`)
+	quietCommand(launch)
+	if launch.Run() != nil {
+		return ""
+	}
+	for i := 0; i < 10; i++ {
+		if s := ideShim(); s != "" {
+			return s
+		}
+		select {
+		case <-ctx.Done():
+			return ideShim()
+		case <-actx.Done():
+			return ideShim()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return ideShim()
+}
+
+func officialOutput(ctx context.Context, shim string, args ...string) (officialCmdOutput, error) {
+	if shim == "" {
+		return officialCmdOutput{}, errors.New("未找到 douyinide.cmd 启动入口")
+	}
+	parts := make([]string, 0, 1+len(args))
+	parts = append(parts, shim)
 	parts = append(parts, args...)
 	for i, v := range parts {
 		if strings.ContainsAny(v, "\x22%\r\n!^") {
-			return "", fmt.Errorf("命令路径含有不受支持的字符")
+			label := "命令行参数"
+			if i == 0 {
+				label = "抖音工具路径"
+			}
+			return officialCmdOutput{}, fmt.Errorf("%w（%s）；请将工程移到普通路径或直接在抖音工具手动导入", errUnsafeCmdArg, label)
 		}
 		parts[i] = "\"" + v + "\""
 	}
@@ -157,15 +211,37 @@ func officialOutput(ctx context.Context, shim string, args ...string) (string, e
 	cmd := exec.CommandContext(ctx, sys)
 	cmd.Dir = os.Getenv("SystemRoot")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CmdLine: "cmd.exe /d /v:off /s /c \"" + strings.Join(parts, " ") + "\""}
-	var o capped
-	cmd.Stdout = &o
-	cmd.Stderr = &o
-	cmd.WaitDelay = 2 * time.Second
+	var stdoutBuf, stderrBuf capped
+	cmd.Stdout = &stdoutBuf
+	cmd.Stderr = &stderrBuf
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			tk := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe"), "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
+			quietCommand(tk)
+			_ = tk.Run()
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 3 * time.Second
 	e := cmd.Run()
+	exitCode := 0
+	var exitErr *exec.ExitError
+	if errors.As(e, &exitErr) {
+		exitCode = exitErr.ExitCode()
+	}
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	if ctx.Err() != nil {
 		e = ctx.Err()
 	}
-	return o.b.String(), e
+	return officialCmdOutput{
+		Stdout:          stdoutBuf.b.String(),
+		Stderr:          stderrBuf.b.String(),
+		ExitCode:        exitCode,
+		TimedOut:        timedOut,
+		StdoutTruncated: stdoutBuf.truncated,
+		StderrTruncated: stderrBuf.truncated,
+	}, e
 }
 
 func openCodexDraft(root string) error {

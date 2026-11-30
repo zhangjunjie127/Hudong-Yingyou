@@ -125,6 +125,36 @@ func safeFile(root, rel string) (string, error) {
 	}
 	return real, nil
 }
+
+var moduleExportsPrefix = regexp.MustCompile(`^module\.exports\s*=\s*`)
+
+func readMiniappPlayerURL(configPath string) (string, error) {
+	file, e := os.Open(configPath)
+	if e != nil {
+		if os.IsNotExist(e) {
+			return "", nil
+		}
+		return "", e
+	}
+	defer file.Close()
+	b, e := io.ReadAll(io.LimitReader(file, 1<<20))
+	if e != nil {
+		return "", e
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
+	if !moduleExportsPrefix.MatchString(text) {
+		return "", errors.New("miniapp/config.js 格式无法识别（需为 module.exports = {...}）")
+	}
+	body := strings.TrimSpace(strings.TrimSuffix(moduleExportsPrefix.ReplaceAllString(text, ""), ";"))
+	var v struct {
+		PlayerURL string `json:"playerUrl"`
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		return "", fmt.Errorf("miniapp/config.js JSON 解析失败：%w", err)
+	}
+	return strings.TrimSpace(v.PlayerURL), nil
+}
+
 func inspect(root string) (project, manifest, error) {
 	var p project
 	var m manifest
@@ -158,20 +188,8 @@ func inspect(root string) (project, manifest, error) {
 	if p.Title == "" {
 		p.Title = "互动影游"
 	}
-	file, e := os.Open(filepath.Join(root, "miniapp", "config.js"))
-	if e == nil {
-		defer file.Close()
-		b, _ := io.ReadAll(io.LimitReader(file, 1<<20))
-		var v struct {
-			PlayerURL string `json:"playerUrl"`
-		}
-		text := strings.TrimSpace(string(b))
-		if strings.HasPrefix(text, "module.exports = ") {
-			text = strings.TrimSuffix(strings.TrimPrefix(text, "module.exports = "), ";")
-			if json.Unmarshal([]byte(text), &v) == nil {
-				p.PlayerURL = v.PlayerURL
-			}
-		}
+	if u, err := readMiniappPlayerURL(filepath.Join(root, "miniapp", "config.js")); err == nil {
+		p.PlayerURL = u
 	}
 	return p, m, nil
 }

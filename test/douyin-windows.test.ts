@@ -65,6 +65,13 @@ it("opens and sizes the extracted miniapp without an account, but checks the URL
   expect(ps1).toContain("Assert-NoReparsePoint");
   expect(ps1).toContain("^module\\.exports\\s*=");
   expect(ps1).toContain("缺少 miniapp/config.js");
+  expect(ps1).toContain("$preInfo");
+  expect(ps1).toContain("90000");
+  expect(ps1).toContain("65000");
+  expect(ps1).toContain("20000");
+  expect(ps1).toContain("timedOut");
+  expect(ps1).toContain("^file://");
+  expect(ps1).toContain("未登录");
   expect(ps1).not.toContain("< > ( )");
   expect(ps1).toContain("$mediaToken");
   expect(ps1).toContain("416");

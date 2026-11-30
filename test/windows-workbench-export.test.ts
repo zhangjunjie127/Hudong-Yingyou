@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
+import { douyinWorkbenchDownloads } from "../scripts/douyin-workbench-vite.js";
 import { windowsStoryDownload, wrapWindowsStory } from "../src/renderer/windows-workbench-export.js";
 
 it.each([
@@ -61,4 +65,161 @@ it("prepares a fresh ZIP only after the launcher is ready, including a retry for
     release(new Response(bytes));
     vi.unstubAllGlobals();
   }
+});
+
+it("recovers studio UI polling after a transient /api/state failure and retains token across reloads", async () => {
+  const src = await readFile(path.resolve("desktop/douyin-workbench/ui/studio.js"), "utf8");
+  const storage = new Map<string, string>();
+  const makeEl = (extra: Record<string, unknown> = {}) => ({
+    disabled: false,
+    hidden: false,
+    textContent: "",
+    src: "",
+    value: "",
+    dataset: {} as Record<string, string>,
+    classList: { toggle: () => false },
+    replaceChildren: () => {},
+    append: () => {},
+    click: () => {},
+    ...extra,
+  });
+  const openBtn = makeEl({ dataset: { act: "open-ide" } });
+  const importBtn = makeEl();
+  const importTestBtn = makeEl();
+  const pickBtn = makeEl();
+  const rotateBtn = makeEl();
+  const restartBtn = makeEl();
+  const fileEl = makeEl();
+  const messageEl = makeEl();
+  const otherEls: Record<string, ReturnType<typeof makeEl>> = {
+    "#approval": makeEl(),
+    "#import": importBtn,
+    "#import-test": importTestBtn,
+    "#pick": pickBtn,
+    "#rotate": rotateBtn,
+    "#restart": restartBtn,
+    "#file": fileEl,
+    "#message": messageEl,
+    "#title": makeEl(),
+    "#name": makeEl(),
+    "#meta": makeEl(),
+    "#frame": makeEl(),
+    "#empty": makeEl(),
+    "#checks": makeEl(),
+    "#ai": makeEl(),
+    "#qr": makeEl(),
+    "#official": makeEl(),
+    "#evidence": makeEl(),
+    "#note": makeEl(),
+    "#allow": makeEl(),
+    "#deny": makeEl(),
+  };
+  let nextTimer: (() => void) | undefined;
+  let stateCall = 0;
+  const seenHeaders: string[] = [];
+  const runOnce = (hash: string) => {
+    nextTimer = undefined;
+    const context = {
+      location: { hash },
+      history: { replaceState: () => { context.location.hash = ""; } },
+      sessionStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, v); },
+      },
+      document: {
+        querySelector: (sel: string) => otherEls[sel] ?? makeEl(),
+        querySelectorAll: () => [openBtn],
+        createElement: () => makeEl(),
+      },
+      fetch: async (url: string, opts?: { headers?: Record<string, string> }) => {
+        seenHeaders.push(String(opts?.headers?.["X-Workbench-Session"] ?? ""));
+        if (url === "/api/state") {
+          stateCall++;
+          if (stateCall === 1) {
+            return {
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify({
+                project: { title: "Demo", scenes: 1, media: 0, appId: "testappId" },
+                preview: "http://127.0.0.1:17890/abc/index.html",
+                busy: "open-ide",
+              }),
+            };
+          }
+          if (stateCall === 2) {
+            throw new Error("loopback reset");
+          }
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({
+              project: { title: "Demo", scenes: 1, media: 0, appId: "testappId" },
+              preview: "http://127.0.0.1:17890/abc/index.html",
+              busy: "",
+              message: "抖音开发者工具已打开",
+            }),
+          };
+        }
+        return { ok: true, status: 200, text: async () => "{}" };
+      },
+      setTimeout: (fn: () => void) => { nextTimer = fn; return 1; },
+      clearTimeout: () => { nextTimer = undefined; },
+      confirm: () => true,
+      URL: { revokeObjectURL: () => {}, createObjectURL: () => "blob:x" },
+    };
+    runInNewContext(src, context);
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  runOnce("#secret-token");
+  await flush();
+  await flush();
+  expect(openBtn.disabled).toBe(true);
+  expect(nextTimer).toBeTypeOf("function");
+  nextTimer?.();
+  await flush();
+  await flush();
+  expect(messageEl.textContent).toContain("正在重新连接");
+  expect(nextTimer).toBeTypeOf("function");
+  nextTimer?.();
+  await flush();
+  await flush();
+  expect(openBtn.disabled).toBe(false);
+  expect(messageEl.textContent).toBe("抖音开发者工具已打开");
+  // Simulate reload with empty location.hash — token is retained via sessionStorage.
+  runOnce("");
+  await flush();
+  expect(seenHeaders.at(-1)).toBe("secret-token");
+});
+
+it("invalidates Vite workbench dev build cache when source inputs change", async () => {
+  let stamp = "v1";
+  let resolveFirst!: () => void;
+  const build = vi.fn<() => Promise<void>>()
+    .mockImplementationOnce(() => new Promise<void>((r) => { resolveFirst = r; }))
+    .mockResolvedValueOnce(undefined);
+  const plugin = douyinWorkbenchDownloads({ computeStamp: async () => stamp, build });
+  let middleware!: (req: { url?: string; method?: string }, res: { writeHead: (c: number) => { end: (s?: string) => void }; setHeader: () => void; end: () => void }, next: () => void) => Promise<void>;
+  const configure = plugin.configureServer as unknown as (s: {
+    middlewares: { use: (fn: typeof middleware) => void };
+  }) => void;
+  configure({
+    middlewares: { use: (fn) => { middleware = fn; } },
+  });
+  const callHead = () => {
+    const res = {
+      status: 200,
+      writeHead(c: number) { this.status = c; return { end: () => {} }; },
+      setHeader: () => {},
+      end: () => {},
+    };
+    return middleware({ url: "/downloads/DouyinWorkbench.json", method: "HEAD" }, res, () => {});
+  };
+  const p1 = callHead();
+  const p2 = callHead();
+  await vi.waitFor(() => expect(build).toHaveBeenCalledTimes(1));
+  resolveFirst();
+  await Promise.all([p1, p2]);
+  stamp = "v2";
+  await callHead();
+  expect(build).toHaveBeenCalledTimes(2);
 });

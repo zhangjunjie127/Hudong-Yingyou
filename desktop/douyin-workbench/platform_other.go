@@ -26,15 +26,20 @@ func tryLockFile(path string) (io.Closer, error) {
 func quietCommand(*exec.Cmd)        {}
 func codexCLI() string              { return "" }
 func douyinTools() (string, string) { return "", "" }
-func showWindow(string, string, func(func())) error {
+func showWindow(string, string, bool, func(func())) error {
 	return fmt.Errorf("请在 Windows 运行工作台")
 }
 func openFolder(string) error         { return fmt.Errorf("请在 Windows 运行工作台") }
 func notifyError(s string)            { fmt.Println(s) }
 func showImportReceipt(r openReceipt) { fmt.Println(r.Detail, r.Target) }
 func ideShim() string                 { return "" }
-func officialOutput(context.Context, string, ...string) (string, error) {
-	return "", fmt.Errorf("抖音开发者工具需要 Windows")
+func registerIDEShim(context.Context) string {
+	return ""
 }
+func officialOutput(context.Context, string, ...string) (officialCmdOutput, error) {
+	return officialCmdOutput{}, fmt.Errorf("抖音开发者工具需要 Windows")
+}
+func douyinIDEClientPendingAuth(string) bool { return false }
+func focusDouyinIDEWindow()                  {}
 
 func openCodexDraft(string) error { return fmt.Errorf("请在 Windows 运行工作台") }

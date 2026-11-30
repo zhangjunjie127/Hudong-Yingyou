@@ -60,15 +60,24 @@ func saveJSON(root, name string, v any) error {
 	return os.Rename(p, filepath.Join(d, name))
 }
 
-type capped struct{ b bytes.Buffer }
+type capped struct {
+	b         bytes.Buffer
+	truncated bool
+}
 
 func (c *capped) Write(p []byte) (int, error) {
 	n := len(p)
+	if n == 0 {
+		return 0, nil
+	}
 	if avail := (128 << 10) - c.b.Len(); avail > 0 {
 		if len(p) > avail {
 			p = p[:avail]
+			c.truncated = true
 		}
 		c.b.Write(p)
+	} else {
+		c.truncated = true
 	}
 	return n, nil
 }
@@ -226,7 +235,7 @@ func reportEvidence(r report) string {
 // resulting evidence; no unattended agent approval or access to IDE credentials is needed.
 func codexTest(ctx context.Context, p project, note string) agentResult {
 	var out agentResult
-	runCtx, cancel := context.WithTimeout(ctx, 145*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
 	rep := localTest(runCtx, p, "")
 	cancel()
 	out.Report = &rep

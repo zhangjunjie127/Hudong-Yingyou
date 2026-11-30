@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
-import { cp, mkdir, readFile, rm, writeFile, copyFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rename, rm, writeFile, copyFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -34,6 +34,7 @@ for (const name of [
 await mkdir(cache, { recursive: true });
 const filename = "DouyinWorkbench.exe";
 const exe = path.join(cache, filename);
+const exeTmp = path.join(cache, `.${filename}.${process.pid}.tmp`);
 run(
   "go",
   [
@@ -43,13 +44,13 @@ run(
     "-buildvcs=false",
     "-ldflags=-s -w -H=windowsgui -buildid=",
     "-o",
-    exe,
+    exeTmp,
     ".",
   ],
   source,
   { ...process.env, CGO_ENABLED: "0", GOOS: "windows", GOARCH: "amd64" },
 );
-const bytes = await readFile(exe);
+const bytes = await readFile(exeTmp);
 if (
   bytes.toString("ascii", 0, 2) !== "MZ" ||
   bytes.toString(
@@ -57,19 +58,28 @@ if (
     bytes.readUInt32LE(60),
     bytes.readUInt32LE(60) + 2,
   ) !== "PE"
-)
+) {
+  await rm(exeTmp, { force: true });
   throw Error("Invalid Windows executable");
+}
+await rename(exeTmp, exe);
 const meta =
   JSON.stringify({
     format: "HDIDE001",
     bytes: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   }) + "\n";
-await writeFile(path.join(cache, "DouyinWorkbench.json"), meta);
+const metaTmp = path.join(cache, `.DouyinWorkbench.json.${process.pid}.tmp`);
+await writeFile(metaTmp, meta);
+await rename(metaTmp, path.join(cache, "DouyinWorkbench.json"));
 if (out !== cache) {
   await mkdir(out, { recursive: true });
-  await copyFile(exe, path.join(out, filename));
-  await writeFile(path.join(out, "DouyinWorkbench.json"), meta);
+  const outExeTmp = path.join(out, `.${filename}.${process.pid}.tmp`);
+  const outMetaTmp = path.join(out, `.DouyinWorkbench.json.${process.pid}.tmp`);
+  await copyFile(exe, outExeTmp);
+  await rename(outExeTmp, path.join(out, filename));
+  await writeFile(outMetaTmp, meta);
+  await rename(outMetaTmp, path.join(out, "DouyinWorkbench.json"));
 }
 console.log("Windows workbench:", bytes.length, "bytes");
 

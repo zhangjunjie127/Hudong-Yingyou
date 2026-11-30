@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { PlayableNodeContext } from "../src/shared/playable-nodes.js";
 import { DocumentPlayableSurfaceHost } from "../src/shared/playable-sandbox.js";
 import {
+  insertPlayableButtonPreset,
   PLAYABLE_MOTION_ATTRIBUTES,
   type PlayableMotionConfig,
 } from "../src/shared/playable-motion.js";
@@ -347,4 +348,348 @@ it("shows the back preset after the backdrop video ends and returns to the prior
   button.click();
   await Promise.resolve();
   expect(back).toHaveBeenCalledOnce();
+});
+
+it("unlocks downstream choices when a timed in-scene interaction times out without a failure exit, and resumes wait mode for manual interaction presets", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  let now = 0;
+  vi.spyOn(window.performance, "now").mockImplementation(() => now);
+  const rafQueue: Array<(t: number) => void> = [];
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+
+  const emit = vi.fn(async () => {});
+  const fail = vi.fn(async () => {});
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+
+  const timed = insertPlayableButtonPreset(
+    '<main data-putenggame-no-input-mode="wait"></main>',
+    "nodes/timed/index.html",
+    "putenggame-button-lock",
+    "unlock",
+    "2秒内双击开锁",
+    {
+      kind: "countdown",
+      mode: "interactive",
+      duration: 2,
+      timeoutDuration: 2,
+      interaction: "double-click",
+      signal: "unlock",
+    },
+  )!.html.replace("<button ", '<button data-putenggame-story-tree-generated="true" ');
+  const html = timed.replace(
+    "</main>",
+    '<button data-putenggame-story-tree-generated="true" data-putenggame-button-preset data-signal="choose">Choose</button></main>',
+  );
+  await host.mountNode(
+    { id: "timed", html, css: "", javascript: "", inputs: [] },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit,
+        back: async () => {},
+        fail,
+        connected: (signal) => signal === "choose",
+        inScene: (signal) => signal === "unlock",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const timedRoot = document.querySelector<HTMLElement>('[data-playable-surface="timed"]')!.shadowRoot!;
+  const choice = timedRoot.querySelector<HTMLButtonElement>('[data-signal="choose"]')!;
+  expect(choice.hasAttribute("data-playable-step-hidden")).toBe(true);
+
+  now = 2500;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  await Promise.resolve();
+  expect(choice.hasAttribute("data-playable-step-hidden")).toBe(false);
+  expect(fail).not.toHaveBeenCalled();
+
+  const manualHtml = insertPlayableButtonPreset(
+    '<main data-putenggame-no-input-mode="wait"></main>',
+    "nodes/manual/index.html",
+    "putenggame-button-tap",
+    "tap",
+    "Tap",
+  )!.html;
+  await host.mountNode(
+    { id: "manual", html: manualHtml, css: "", javascript: "", inputs: [] },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit,
+        back: async () => {},
+        fail,
+        connected: () => false,
+        inScene: (signal) => signal === "tap",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const manualRoot = document.querySelector<HTMLElement>('[data-playable-surface="manual"]')!.shadowRoot!;
+  const stage = manualRoot.querySelector("main")!;
+  expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(true);
+  manualRoot.querySelector<HTMLButtonElement>("button")!.click();
+  await Promise.resolve();
+  expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(false);
+  expect(emit).not.toHaveBeenCalled();
+
+  // P1 #3: timed in-scene control WITH a connected failure exit in wait mode pauses its timeout until player acts.
+  const timedWithFail = insertPlayableButtonPreset(
+    '<main data-putenggame-no-input-mode="wait"></main>',
+    "nodes/timed-fail/index.html",
+    "putenggame-button-lock-fail",
+    "unlock",
+    "2秒内双击开锁",
+    {
+      kind: "countdown",
+      mode: "interactive",
+      duration: 2,
+      timeoutDuration: 2,
+      interaction: "double-click",
+      signal: "unlock",
+      timeoutSignal: "unlock-failure",
+    },
+  )!.html.replace("<button ", '<button data-putenggame-story-tree-generated="true" ');
+  await host.mountNode(
+    {
+      id: "timed-fail",
+      html: timedWithFail.replace(
+        "</main>",
+        '<button data-putenggame-story-tree-generated="true" data-putenggame-button-preset data-signal="choose">Choose</button></main>',
+      ),
+      css: "",
+      javascript: "",
+      inputs: [],
+    },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit,
+        back: async () => {},
+        fail,
+        connected: (signal) => signal === "choose" || signal === "unlock-failure",
+        inScene: (signal) => signal === "unlock",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const waitFailRoot = document.querySelector<HTMLElement>('[data-playable-surface="timed-fail"]')!.shadowRoot!;
+  const waitFailChoice = waitFailRoot.querySelector<HTMLButtonElement>('[data-signal="choose"]')!;
+  now = 5000;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  await Promise.resolve();
+  expect(fail).not.toHaveBeenCalled();
+  expect(waitFailChoice.hasAttribute("data-playable-step-hidden")).toBe(true);
+  waitFailRoot.querySelector<HTMLButtonElement>('[data-signal="unlock"]')!.dispatchEvent(
+    new MouseEvent("dblclick", { bubbles: true, cancelable: true }),
+  );
+  await Promise.resolve();
+  expect(waitFailChoice.hasAttribute("data-playable-step-hidden")).toBe(false);
+  expect(waitFailRoot.querySelector("main")!.hasAttribute("data-putenggame-awaiting-input")).toBe(false);
+
+  // P1 #2: wait-mode timed in-scene hold control (1s duration, 2s timeout) works after 10s wait and fails if timed out after hold start.
+  const holdInSceneHtml = insertPlayableButtonPreset(
+    '<main data-putenggame-no-input-mode="wait"></main>',
+    "nodes/hold-wait/index.html",
+    "putenggame-button-hold-wait",
+    "unlock",
+    "长按蓄力",
+    {
+      kind: "hold-charge",
+      mode: "interactive",
+      duration: 1,
+      timeoutDuration: 2,
+      interaction: "hold",
+      signal: "unlock",
+      timeoutSignal: "unlock-failure",
+    },
+  )!.html.replace("<button ", '<button data-putenggame-story-tree-generated="true" ');
+  await host.mountNode(
+    {
+      id: "hold-wait",
+      html: holdInSceneHtml.replace(
+        "</main>",
+        '<button data-putenggame-story-tree-generated="true" data-putenggame-button-preset data-signal="choose">Choose</button></main>',
+      ),
+      css: "",
+      javascript: "",
+      inputs: [],
+    },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit,
+        back: async () => {},
+        fail,
+        connected: (signal) => signal === "choose" || signal === "unlock-failure",
+        inScene: (signal) => signal === "unlock",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const holdRoot = document.querySelector<HTMLElement>('[data-playable-surface="hold-wait"]')!.shadowRoot!;
+  const holdBtn = holdRoot.querySelector<HTMLButtonElement>('[data-signal="unlock"]')!;
+  const holdChoice = holdRoot.querySelector<HTMLButtonElement>('[data-signal="choose"]')!;
+  now = 10_000;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  expect(fail).not.toHaveBeenCalled();
+  expect(holdChoice.hasAttribute("data-playable-step-hidden")).toBe(true);
+
+  holdBtn.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true, composed: true }));
+  now = 11_100;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  await Promise.resolve();
+  expect(fail).not.toHaveBeenCalled();
+  expect(holdChoice.hasAttribute("data-playable-step-hidden")).toBe(false);
+
+  // If the player releases early after starting the hold and lets timeout expire, fail() fires cleanly.
+  const holdFailHtml = holdInSceneHtml;
+  now = 0;
+  rafQueue.length = 0;
+  fail.mockClear();
+  await host.mountNode(
+    {
+      id: "hold-wait-fail",
+      html: holdFailHtml,
+      css: "",
+      javascript: "",
+      inputs: [],
+    },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit,
+        back: async () => {},
+        fail,
+        connected: (signal) => signal === "unlock-failure",
+        inScene: (signal) => signal === "unlock",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const holdFailBtn = document
+    .querySelector<HTMLElement>('[data-playable-surface="hold-wait-fail"]')!
+    .shadowRoot!.querySelector<HTMLButtonElement>('[data-signal="unlock"]')!;
+  now = 10_000;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  expect(fail).not.toHaveBeenCalled();
+  holdFailBtn.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true, composed: true }));
+  now = 10_200;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  holdFailBtn.dispatchEvent(new Event("pointerup", { bubbles: true, cancelable: true, composed: true }));
+  now = 12_500;
+  for (const cb of rafQueue.splice(0, rafQueue.length)) cb(now);
+  await Promise.resolve();
+  expect(fail).toHaveBeenCalledWith("unlock-failure");
+});
+
+it("allows clicking an in-scene Choice preset option without locking remaining exit options", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const choicePreset = playablePreset("choice")!.source("Choice Scene");
+  const emit = vi.fn(async () => {});
+  const body = choicePreset.javascript
+    .replace(/^import .*$/m, "")
+    .replace("export function mount(context)", "function mount(context)") + "\nreturn { mount };";
+  const loader = new Function("showBackdrop", body) as (
+    showBackdrop: () => { cleanup: () => void },
+  ) => { mount: (ctx: PlayableNodeContext) => () => void };
+  const choiceHost = new DocumentPlayableSurfaceHost(document, async () =>
+    loader(() => ({ cleanup: () => {} })),
+  );
+  host = choiceHost;
+  await choiceHost.mountNode(
+    { id: "choice-in-scene", html: choicePreset.html, css: choicePreset.css, javascript: choicePreset.javascript, inputs: [] },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit,
+        back: async () => {},
+        fail: async () => {},
+        connected: (signal) => signal === "option-b",
+        inScene: (signal) => signal === "option-a",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const root = document.querySelector<HTMLElement>('[data-playable-surface="choice-in-scene"]')!.shadowRoot!;
+  root.querySelector<HTMLButtonElement>('[data-signal="option-a"]')!.click();
+  await Promise.resolve();
+  expect(emit).not.toHaveBeenCalled();
+  expect(root.querySelector(".choices")!.classList.contains("is-made")).toBe(false);
+
+  root.querySelector<HTMLButtonElement>('[data-signal="option-b"]')!.click();
+  await Promise.resolve();
+  expect(emit).toHaveBeenCalledWith("option-b");
+  expect(root.querySelector(".choices")!.classList.contains("is-made")).toBe(true);
+
+  // Legacy already-saved Choice script (adds .is-made unconditionally) must also remain unlocked for option-b.
+  const legacyLoader = new Function(
+    "showBackdrop",
+    `function mount(context) {
+      const choices = context.root.querySelector(".choices");
+      const options = [...context.root.querySelectorAll("[data-signal]")];
+      const choose = (option) => {
+        if (choices.classList.contains("is-made")) return;
+        choices.classList.add("is-made");
+        option.classList.add("is-picked");
+        void context.navigation.emit(option.dataset.signal);
+      };
+      for (const option of options) option.addEventListener("click", (e) => choose(e.currentTarget));
+      return () => {};
+    }\nreturn { mount };`,
+  ) as (showBackdrop: () => { cleanup: () => void }) => { mount: (ctx: PlayableNodeContext) => () => void };
+  const legacyEmit = vi.fn(async () => {});
+  const legacyHost = new DocumentPlayableSurfaceHost(document, async () =>
+    legacyLoader(() => ({ cleanup: () => {} })),
+  );
+  host = legacyHost;
+  await legacyHost.mountNode(
+    { id: "choice-legacy", html: choicePreset.html, css: choicePreset.css, javascript: "", inputs: [] },
+    {
+      assets: { url: () => "" },
+      state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+      session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+      story: { map: () => ({ nodes: [], edges: [] }) },
+      lifecycle: { signal: new AbortController().signal },
+      navigation: {
+        emit: legacyEmit,
+        back: async () => {},
+        fail: async () => {},
+        connected: (signal) => signal === "option-b",
+        inScene: (signal) => signal === "option-a",
+      },
+    } as Omit<PlayableNodeContext, "root">,
+  );
+  const legacyRoot = document.querySelector<HTMLElement>('[data-playable-surface="choice-legacy"]')!.shadowRoot!;
+  legacyRoot.querySelector<HTMLButtonElement>('[data-signal="option-a"]')!.click();
+  await Promise.resolve();
+  expect(legacyEmit).not.toHaveBeenCalled();
+  expect(legacyRoot.querySelector(".choices")!.classList.contains("is-made")).toBe(false);
+  legacyRoot.querySelector<HTMLButtonElement>('[data-signal="option-b"]')!.click();
+  await Promise.resolve();
+  expect(legacyEmit).toHaveBeenCalledWith("option-b");
+  expect(legacyRoot.querySelector(".choices")!.classList.contains("is-made")).toBe(true);
 });

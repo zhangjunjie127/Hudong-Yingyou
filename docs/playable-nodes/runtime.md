@@ -133,10 +133,11 @@ instead of drawing a line. Routing and the compiler ignore it; the Runtime
 reads it only for the [save](#save-and-session) and the
 [Story Map](#story-map).
 
-A generated in-scene operation can declare `"role": "interaction"`. Without
-an edge, it completes in the mounted scene and does not enter the navigation
-history. The canvas shows its label without a connection handle. An explicitly
-wired signal still follows its authored edge.
+An in-scene interaction Signal can declare `"role": "interaction"` (from story
+tree generation or the Workbench button exit settings). Without an edge, it
+completes in the mounted scene and does not enter the navigation history. The
+canvas shows its label without a connection handle. An explicitly wired signal
+still follows its authored edge.
 
 A Signal may also have a `when`, one sentence saying when the node emits it,
 such as `"if trust is 3 or more"`, and the graph may have `variables`, a map
@@ -447,7 +448,7 @@ holds at any screen size and arranging the canvas does not change it:
   row is ordered by where those nodes sit. `column` counts from the left of
   its row of `rowSize` nodes.
 - A node is an ending when `story.ending` says so, or else when every Signal
-  it declares is navigation.
+  it declares is navigation or in-scene interaction.
 - An edge is seen when the first graph edge of its step was taken and its
   target was seen.
 
@@ -554,8 +555,8 @@ actionable `message`. It checks that:
 - `initialState` is a JSON object;
 - every key in `variables` exists in `initialState`;
 - modes are only `replace` and `push`;
-- in `export` mode, every declared Signal other than navigation ones has an
-  edge.
+- in `export` mode, every declared Signal other than navigation or in-scene
+  interaction ones has an edge.
 
 Limits: 500 nodes, 2,000 edges, 1,000 assets, 100 Signals per node, 500 asset dependencies per surface, 5 MiB per source file, and
 16 MiB per compiled surface.

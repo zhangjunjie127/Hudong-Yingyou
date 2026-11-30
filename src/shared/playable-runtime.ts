@@ -25,6 +25,7 @@ import {
   type PlayableNavigationMode,
   type PlayableNodeContext,
   type NodeRuntimeContext,
+  type PlayableSignal,
   type PlayableStateService,
 } from "./playable-nodes.js";
 import {
@@ -431,7 +432,7 @@ export class NodeRuntime {
 
   registerSignal(
     nodeId: string,
-    signal: { id: string; label: string },
+    signal: { id: string; label: string; role?: PlayableSignal["role"] },
   ): boolean {
     const node = this.#graph.nodes.find((candidate) => candidate.id === nodeId);
     if (
@@ -442,7 +443,11 @@ export class NodeRuntime {
       node.signals.some((candidate) => candidate.id === signal.id)
     )
       return false;
-    node.signals.push({ id: signal.id, label: signal.label });
+    node.signals.push({
+      id: signal.id,
+      label: signal.label,
+      ...(signal.role ? { role: signal.role } : {}),
+    });
     this.#changed();
     return true;
   }

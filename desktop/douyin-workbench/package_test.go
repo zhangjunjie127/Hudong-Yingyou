@@ -738,3 +738,16 @@ func TestOpenIDEEffectHandoffAndVisibilityRules(t *testing.T) {
 		t.Fatalf("requested status should not surface as error: msg=%q reason=%q", msg, reason)
 	}
 }
+
+func TestPendingClientAuthSkipsPrecheckAndSurfacesAuthorization(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "miniapp")
+	focused := 0
+	var verbs []string
+	r := openNativeProjectWithHooks(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		verbs = append(verbs, verb)
+		return nil, fmt.Errorf("%w (90s)", errIDETimeout)
+	}, func() bool { return true }, func() { focused++ })
+	if r.Status != "needs-attention" || !strings.Contains(r.Detail, "客户端授权") || focused == 0 || len(verbs) != 1 || verbs[0] != "open-project-window" {
+		t.Fatalf("expected pending auth to skip precheck, focus IDE, and explain authorization: receipt=%+v focused=%d verbs=%v", r, focused, verbs)
+	}
+}

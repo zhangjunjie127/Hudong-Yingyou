@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	webview "github.com/jchv/go-webview2"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -108,6 +110,84 @@ func minimizeNativeWindow(hwnd unsafe.Pointer) {
 	if hwnd != nil {
 		_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(hwnd), 6)
 	}
+}
+func focusDouyinIDEWindow() {
+	user32 := syscall.NewLazyDLL("user32.dll")
+	enumWindows := user32.NewProc("EnumWindows")
+	isWindowVisible := user32.NewProc("IsWindowVisible")
+	getWindowText := user32.NewProc("GetWindowTextW")
+	isIconic := user32.NewProc("IsIconic")
+	showWindowProc := user32.NewProc("ShowWindow")
+	setForeground := user32.NewProc("SetForegroundWindow")
+	bringToTop := user32.NewProc("BringWindowToTop")
+	var authHWND, ideHWND uintptr
+	cb := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		vis, _, _ := isWindowVisible.Call(hwnd)
+		if vis == 0 {
+			return 1
+		}
+		var buf [256]uint16
+		n, _, _ := getWindowText.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if n == 0 {
+			return 1
+		}
+		title := syscall.UTF16ToString(buf[:n])
+		if strings.Contains(title, "客户端授权") && authHWND == 0 {
+			authHWND = hwnd
+			return 0
+		}
+		if strings.Contains(title, "抖音开发者工具") && ideHWND == 0 {
+			ideHWND = hwnd
+		}
+		return 1
+	})
+	_, _, _ = enumWindows.Call(cb, 0)
+	target := authHWND
+	if target == 0 {
+		target = ideHWND
+	}
+	if target != 0 {
+		if iconic, _, _ := isIconic.Call(target); iconic != 0 {
+			_, _, _ = showWindowProc.Call(target, 9)
+		}
+		_, _, _ = bringToTop.Call(target)
+		_, _, _ = setForeground.Call(target)
+	}
+}
+func douyinIDEClientPendingAuth(client string) bool {
+	infoPath := os.Getenv("DOUYIN_IDE_SERVER_INFO_PATH")
+	if infoPath == "" {
+		appData := os.Getenv("APPDATA")
+		if appData == "" {
+			return false
+		}
+		infoPath = filepath.Join(appData, "@byted", "vela", "douyinide.json")
+	}
+	var info struct {
+		Port    int      `json:"port"`
+		Clients []string `json:"clients"`
+	}
+	if jsonFile(infoPath, 64<<10, &info) != nil || info.Port <= 0 || info.Port > 65535 {
+		return false
+	}
+	for _, c := range info.Clients {
+		if strings.EqualFold(strings.TrimSpace(c), client) {
+			return false
+		}
+	}
+	hc := &http.Client{Timeout: 650 * time.Millisecond}
+	resp, err := hc.Get(fmt.Sprintf("http://127.0.0.1:%d/health", info.Port))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return false
+	}
+	var health struct {
+		OK bool `json:"ok"`
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&health) == nil && health.OK
 }
 func showWindow(url, cache string, focus bool, onReady func(minimize func())) error {
 	runtime.LockOSThread()

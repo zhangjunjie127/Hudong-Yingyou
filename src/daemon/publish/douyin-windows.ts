@@ -103,7 +103,7 @@ function Find-DouyinIdeShim {
   return $null
 }
 
-function Invoke-DouyinIde([string]$shim, [string[]]$cliArgs) {
+function Invoke-DouyinIde([string]$shim, [string[]]$cliArgs, [int]$timeoutMs = 65000) {
   Assert-SafeCmdArg $shim "抖音工具路径"
   $parts = @('"' + $shim + '"', '"' + $cliArgs[0] + '"', '"-c"', '"HudongWorkbench"')
   for ($i = 1; $i -lt $cliArgs.Length; $i++) {
@@ -126,10 +126,10 @@ function Invoke-DouyinIde([string]$shim, [string[]]$cliArgs) {
     $null = $proc.Start()
     $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
     $stderrTask = $proc.StandardError.ReadToEndAsync()
-    if (-not $proc.WaitForExit(55000)) {
+    if (-not $proc.WaitForExit($timeoutMs)) {
       try { & (Join-Path $env:SystemRoot "System32\taskkill.exe") /T /F /PID $proc.Id 2>$null | Out-Null } catch {}
       try { $proc.Kill() } catch {}
-      throw "等待抖音开发者工具超时。请查看工具中是否有「客户端授权」、项目信任或登录提示。"
+      return @{ ok = $false; timedOut = $true; detail = "等待抖音开发者工具超时。请查看工具中是否有「客户端授权」、项目信任或登录提示。" }
     }
     $null = [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($stdoutTask, $stderrTask), 2000)
     $out = if ($stdoutTask.IsCompleted -and -not $stdoutTask.IsFaulted -and -not $stdoutTask.IsCanceled) { [string]$stdoutTask.Result } else { "" }
@@ -155,7 +155,7 @@ function Invoke-DouyinIde([string]$shim, [string[]]$cliArgs) {
     if ($errLower.Contains("authoriz") -or $errCode.Contains("客户端授权")) {
       throw "请在抖音开发者工具弹出的「客户端授权」中允许 HudongWorkbench 后重试。"
     }
-    if ($errLower.Contains("login") -or $errLower.Contains("not_logged_in")) {
+    if ($errLower.Contains("login") -or $errLower.Contains("not_logged_in") -or $errLower.Contains("not logged in") -or $errCode.Contains("未登录")) {
       throw "请先在抖音开发者工具完成登录，再重试。"
     }
     if ($exitCode -ne 0 -or ($null -ne $parsed.ok -and -not $parsed.ok) -or $null -ne $parsed.error) {
@@ -167,7 +167,7 @@ function Invoke-DouyinIde([string]$shim, [string[]]$cliArgs) {
   if ($lower.Contains("authoriz") -or $combined.Contains("客户端授权")) {
     throw "请在抖音开发者工具弹出的「客户端授权」中允许 HudongWorkbench 后重试。"
   }
-  if ($lower.Contains("login") -or $lower.Contains("not_logged_in")) {
+  if ($lower.Contains("login") -or $lower.Contains("not_logged_in") -or $lower.Contains("not logged in") -or $combined.Contains("未登录")) {
     throw "请先在抖音开发者工具完成登录，再重试。"
   }
   if ($exitCode -ne 0) {
@@ -180,6 +180,17 @@ function Invoke-DouyinIde([string]$shim, [string[]]$cliArgs) {
 function Normalize-CandidatePath([string]$rawPath) {
   if ([string]::IsNullOrWhiteSpace($rawPath)) { return $null }
   $trimmed = $rawPath.Trim()
+  if ($trimmed -match '^file://') {
+    try {
+      $u = [System.Uri]$trimmed
+      if ($u.IsFile) { $trimmed = $u.LocalPath }
+    } catch {}
+  }
+  if ($trimmed.StartsWith("\\?\UNC\", [System.StringComparison]::OrdinalIgnoreCase)) {
+    $trimmed = "\\" + $trimmed.Substring(8)
+  } elseif ($trimmed.StartsWith("\\?\")) {
+    $trimmed = $trimmed.Substring(4)
+  }
   if ($trimmed -match '^/[A-Za-z]:/') {
     $trimmed = $trimmed.Substring(1)
   }
@@ -194,17 +205,18 @@ function Find-WindowId([object]$info, [string]$targetPath) {
   $cleanTarget = [System.IO.Path]::GetFullPath($targetPath).TrimEnd([char[]]@("\", "/"))
   $matchedIds = New-Object System.Collections.Generic.List[string]
   foreach ($row in $rows) {
-    $candidates = @($row.path, $row.projectPath, $row.projectDir, $row.rootPath, $row.projectRoot)
+    $candidates = @()
     if ($null -ne $row.uri) {
       $candidates += @($row.uri.fsPath, $row.uri.path)
     }
+    $candidates += @($row.fsPath, $row.projectPath, $row.projectDir, $row.rootPath, $row.projectRoot, $row.path)
     foreach ($nestedName in @("project", "projectInfo", "info", "openInfo")) {
       $nested = $row.$nestedName
       if ($null -ne $nested) {
-        $candidates += @($nested.path, $nested.projectPath, $nested.projectDir, $nested.rootPath, $nested.projectRoot)
         if ($null -ne $nested.uri) {
           $candidates += @($nested.uri.fsPath, $nested.uri.path)
         }
+        $candidates += @($nested.fsPath, $nested.projectPath, $nested.projectDir, $nested.rootPath, $nested.projectRoot, $nested.path)
       }
     }
     $hit = $false
@@ -236,22 +248,34 @@ function Find-WindowId([object]$info, [string]$targetPath) {
 function Open-And-Compile([string]$targetPath) {
   $shim = Find-DouyinIdeShim
   if ($shim) {
-    $openRes = Invoke-DouyinIde $shim @("open-project-window", "--path", $targetPath, "--type", "app", "--mode", "full")
-    if (($openRes.ok -is [bool]) -and (-not $openRes.ok) -and (-not $openRes.empty)) {
-      Write-Warning ("抖音工具未接受打开请求：" + $openRes.detail)
-      return $false
-    }
     $windowId = $null
-    for ($i = 0; $i -lt 10; $i++) {
-      $info = Invoke-DouyinIde $shim @("get-project-windows-info")
+    $preInfo = Invoke-DouyinIde $shim @("get-project-windows-info") 20000
+    if ($preInfo) {
+      $windowId = Find-WindowId $preInfo $targetPath
+    }
+    if (-not $windowId) {
+      $openRes = Invoke-DouyinIde $shim @("open-project-window", "--path", $targetPath, "--type", "app", "--mode", "full") 90000
+      if (($openRes.ok -is [bool]) -and (-not $openRes.ok) -and (-not $openRes.empty)) {
+        if ($openRes.timedOut) {
+          $recInfo = Invoke-DouyinIde $shim @("get-project-windows-info") 20000
+          $windowId = Find-WindowId $recInfo $targetPath
+        }
+        if (-not $windowId) {
+          Write-Warning ("抖音工具未接受打开请求：" + $openRes.detail)
+          return $false
+        }
+      }
+    }
+    for ($i = 0; (-not $windowId) -and ($i -lt 20); $i++) {
+      $info = Invoke-DouyinIde $shim @("get-project-windows-info") 20000
       $windowId = Find-WindowId $info $targetPath
       if ($windowId) { break }
-      Start-Sleep -Milliseconds 650
+      Start-Sleep -Milliseconds 750
     }
     if ($windowId) {
       Write-Host "已打开抖音开发者工具窗口 $windowId，正在触发编译…"
       for ($attempt = 0; $attempt -lt 2; $attempt++) {
-        $compiled = Invoke-DouyinIde $shim @("simulator-compile", "--window-id", $windowId)
+        $compiled = Invoke-DouyinIde $shim @("simulator-compile", "--window-id", $windowId) 65000
         if ($compiled -and ($compiled.ok -is [bool]) -and $compiled.ok) {
           Write-Host "已触发自动编译。首次打开工程若提示「是否信任此项目」，请选择信任。"
           return $true

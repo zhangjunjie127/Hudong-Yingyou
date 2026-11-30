@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -235,19 +236,25 @@ func TestOneClickImportStaysInTargetAndSeparatesAuthorization(t *testing.T) {
 			t.Fatalf("unexpected import: %s %v", verb, args)
 		}
 	}
+	// Case 1: window not open yet -> precheck (empty) -> open -> poll -> compile.
 	calls := 0
 	r := openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
 		switch calls {
 		case 1:
+			if verb != "get-project-windows-info" {
+				t.Fatalf("expected precheck first, got: %s", verb)
+			}
+			return map[string]any{"codeWindows": []any{}}, nil
+		case 2:
 			checkOpen(verb, args...)
 			return map[string]any{"ok": true}, nil
-		case 2:
+		case 3:
 			if verb != "get-project-windows-info" {
 				t.Fatalf("unexpected action: %s", verb)
 			}
 			return map[string]any{"codeWindows": []any{map[string]any{"id": "other", "path": filepath.Dir(target)}, map[string]any{"id": "mine", "path": target}}}, nil
-		case 3:
+		case 4:
 			if verb != "simulator-compile" || strings.Join(args, "|") != "--window-id|mine" {
 				t.Fatalf("unexpected compile: %s %v", verb, args)
 			}
@@ -257,74 +264,137 @@ func TestOneClickImportStaysInTargetAndSeparatesAuthorization(t *testing.T) {
 			return nil, nil
 		}
 	})
-	if r.Status != "opened" || !r.Compiled || r.Window != "mine" || calls != 3 || !strings.Contains(r.Detail, "编译") {
+	if r.Status != "opened" || !r.Compiled || r.Window != "mine" || calls != 4 || !strings.Contains(r.Detail, "编译") {
 		t.Fatalf("did not verify and compile exact project: %+v", r)
 	}
+	// Case 2: already open window is reused without re-issuing open-project-window.
 	calls = 0
 	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
-		checkOpen(verb, args...)
-		return nil, fmt.Errorf("authorization pending")
+		switch calls {
+		case 1:
+			if verb != "get-project-windows-info" {
+				t.Fatalf("expected precheck first, got %s", verb)
+			}
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "reused", "path": target}}}, nil
+		case 2:
+			if verb != "simulator-compile" || strings.Join(args, "|") != "--window-id|reused" {
+				t.Fatalf("unexpected compile: %s %v", verb, args)
+			}
+			return map[string]any{"ok": true}, nil
+		default:
+			t.Fatalf("unexpected extra call %d: %s", calls, verb)
+			return nil, nil
+		}
 	})
-	if calls != 1 || r.Status != "needs-attention" || r.Compiled || r.Window != "" {
-		t.Fatalf("authorization was not respected: %+v", r)
+	if r.Status != "opened" || !r.Compiled || r.Window != "reused" || calls != 2 {
+		t.Fatalf("expected existing window reuse without open-project-window: %+v calls=%d", r, calls)
 	}
+	// Case 3: authorization failure aborts without polling or switching client.
 	calls = 0
 	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
 		if calls == 1 {
-			return map[string]any{"ok": true}, nil
+			return nil, errIDENotRunning
+		}
+		checkOpen(verb, args...)
+		return nil, fmt.Errorf("authorization pending")
+	})
+	if calls != 2 || r.Status != "needs-attention" || r.Compiled || r.Window != "" {
+		t.Fatalf("authorization was not respected: %+v calls=%d", r, calls)
+	}
+	// Case 4: compile authorization failure stops after first compile attempt.
+	calls = 0
+	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		if calls == 1 {
+			return map[string]any{"codeWindows": []any{}}, nil
 		}
 		if calls == 2 {
+			return map[string]any{"ok": true}, nil
+		}
+		if calls == 3 {
 			return map[string]any{"codeWindows": []any{map[string]any{"id": "mine", "path": target}}}, nil
 		}
 		return nil, fmt.Errorf("抖音 IDE 尚未授权此客户端。请在官方工具中允许 HudongWorkbench，再点一次联调。")
 	})
-	if r.Status != "needs-attention" || r.Compiled || calls != 3 {
-		t.Fatalf("compile auth block was not surfaced: %+v", r)
+	if r.Status != "needs-attention" || r.Compiled || calls != 4 {
+		t.Fatalf("compile auth block was not surfaced: %+v calls=%d", r, calls)
 	}
+	// Case 5: compile busy retries once and stays needs-attention while preserving opened Window.
 	calls = 0
 	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
 		if calls == 1 {
-			return map[string]any{"ok": true}, nil
+			return map[string]any{"codeWindows": []any{}}, nil
 		}
 		if calls == 2 {
+			return map[string]any{"ok": true}, nil
+		}
+		if calls == 3 {
 			return map[string]any{"codeWindows": []any{map[string]any{"id": "mine", "path": target}}}, nil
 		}
 		return nil, fmt.Errorf("compile busy")
 	})
-	if r.Status != "needs-attention" || r.Compiled || calls != 4 || !strings.Contains(r.Detail, "编译") {
+	if r.Status != "needs-attention" || r.Compiled || r.Window != "mine" || calls != 5 || !strings.Contains(r.Detail, "编译") {
 		t.Fatalf("compile failure should stay visible for user action: %+v calls=%d", r, calls)
 	}
+	// Case 6: uri.fsPath match & strict ok:true compile confirmation.
 	calls = 0
 	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
 		if calls == 1 {
-			return map[string]any{"ok": true}, nil
+			return map[string]any{"codeWindows": []any{}}, nil
 		}
 		if calls == 2 {
+			return map[string]any{"ok": true}, nil
+		}
+		if calls == 3 {
 			return map[string]any{"codeWindows": []any{map[string]any{"id": "uri-win", "project": map[string]any{"uri": map[string]any{"fsPath": target}}}}}, nil
 		}
 		return map[string]any{}, nil
 	})
-	if r.Status != "needs-attention" || r.Compiled || r.Window != "uri-win" || calls != 4 {
+	if r.Status != "needs-attention" || r.Compiled || r.Window != "uri-win" || calls != 5 {
 		t.Fatalf("expected uri.fsPath match and strict ok:true compile confirmation: %+v calls=%d", r, calls)
 	}
+	// Case 7: empty open output + transient query error recovers during poll & matches /c:/ URI path.
 	winTarget := `C:\Users\demo\作品 (1)\miniapp`
 	calls = 0
 	r = openNativeProject(context.Background(), winTarget, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		calls++
-		if calls == 1 {
+		switch calls {
+		case 1:
+			return nil, errIDENotRunning
+		case 2:
 			return nil, fmt.Errorf("wrap: %w", errEmptyIDEOutput)
-		}
-		if calls == 2 {
+		case 3:
+			return nil, fmt.Errorf("transient ipc warm-up")
+		case 4:
 			return map[string]any{"codeWindows": []any{map[string]any{"id": "win-uri-path", "project": map[string]any{"uri": map[string]any{"path": "/c:/Users/demo/作品 (1)/miniapp"}}}}}, nil
+		default:
+			return map[string]any{"ok": true}, nil
 		}
-		return map[string]any{"ok": true}, nil
 	})
-	if r.Status != "opened" || !r.Compiled || r.Window != "win-uri-path" || calls != 3 {
-		t.Fatalf("expected empty open output poll and /c:/ uri.path match: %+v calls=%d", r, calls)
+	if r.Status != "opened" || !r.Compiled || r.Window != "win-uri-path" || calls != 5 {
+		t.Fatalf("expected empty open output poll recovery and /c:/ uri.path match: %+v calls=%d", r, calls)
+	}
+	// Case 8: open-project-window timeout recovers if target window actually appeared.
+	calls = 0
+	r = openNativeProject(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
+		calls++
+		switch calls {
+		case 1:
+			return map[string]any{"codeWindows": []any{}}, nil
+		case 2:
+			return nil, fmt.Errorf("%w (90s)", errIDETimeout)
+		case 3:
+			return map[string]any{"codeWindows": []any{map[string]any{"id": "late-win", "path": target}}}, nil
+		default:
+			return map[string]any{"ok": true}, nil
+		}
+	})
+	if r.Status != "opened" || !r.Compiled || r.Window != "late-win" || calls != 4 {
+		t.Fatalf("expected timeout recovery via window lookup: %+v calls=%d", r, calls)
 	}
 }
 
@@ -516,5 +586,155 @@ func TestOfflineSimulatorUsesCurrentPlayerWithoutEditingRelease(t *testing.T) {
 	r.Body.Close()
 	if r.StatusCode != 404 {
 		t.Fatal("stale simulator URL still serves content")
+	}
+}
+
+func TestInterpretIDEResponseDiagnosticsAndTimeouts(t *testing.T) {
+	if ideTimeout("open-project-window") < 90*time.Second || ideTimeout("simulator-compile") < 65*time.Second || ideTimeout("get-project-windows-info") > 30*time.Second {
+		t.Fatalf("unexpected IDE timeout budgets: open=%v compile=%v info=%v", ideTimeout("open-project-window"), ideTimeout("simulator-compile"), ideTimeout("get-project-windows-info"))
+	}
+	// Stderr noise does not break valid stdout JSON parsing.
+	v, err := interpretIDEResponse("open-project-window", 90*time.Second, officialCmdOutput{
+		Stdout: "\ufeff{\"ok\":true,\"id\":\"win1\"}",
+		Stderr: "Warning: Electron deprecated flag",
+	}, nil, false)
+	if err != nil || v["ok"] != true {
+		t.Fatalf("stderr noise broke valid JSON response: v=%v err=%v", v, err)
+	}
+	// Chinese and English login errors are classified distinctly.
+	for _, stderr := range []string{"抖音开发者工具未登录，请先登录后再打开项目", "Error: Douyin IDE is not logged in"} {
+		_, err = interpretIDEResponse("open-project-window", 90*time.Second, officialCmdOutput{Stderr: stderr, ExitCode: 1}, errors.New("exit status 1"), false)
+		if !errors.Is(err, errIDELogin) {
+			t.Fatalf("expected errIDELogin for %q, got %v", stderr, err)
+		}
+	}
+	// Unsafe arg error is preserved verbatim.
+	unsafeErr := fmt.Errorf("%w（命令行参数）", errUnsafeCmdArg)
+	_, err = interpretIDEResponse("open-project-window", 90*time.Second, officialCmdOutput{}, unsafeErr, false)
+	if !errors.Is(err, errUnsafeCmdArg) {
+		t.Fatalf("unsafe arg error was masked: %v", err)
+	}
+	// Client authorization error triggers errIDEAuthorization.
+	_, err = interpretIDEResponse("open-project-window", 90*time.Second, officialCmdOutput{
+		Stdout:   `{"ok":false,"error":"client_not_authorized"}`,
+		ExitCode: 1,
+	}, errors.New("exit status 1"), false)
+	if !errors.Is(err, errIDEAuthorization) {
+		t.Fatalf("expected errIDEAuthorization, got %v", err)
+	}
+	// Timeout vs parent cancel remain distinct.
+	_, err = interpretIDEResponse("open-project-window", 90*time.Second, officialCmdOutput{TimedOut: true}, context.DeadlineExceeded, false)
+	if !errors.Is(err, errIDETimeout) {
+		t.Fatalf("expected errIDETimeout, got %v", err)
+	}
+	_, err = interpretIDEResponse("open-project-window", 90*time.Second, officialCmdOutput{}, context.Canceled, true)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestWindowIDPathNormalizationAndDeduplication(t *testing.T) {
+	target := `C:\Users\Demo\work\miniapp`
+	payload := map[string]any{
+		"codeWindows": []any{
+			map[string]any{"id": "w1", "project": map[string]any{"uri": map[string]any{"path": "file:///C:/Users/Demo/work/miniapp"}}},
+			map[string]any{"id": "w1", "path": `\\?\C:\Users\Demo\work\miniapp`},
+		},
+	}
+	id, err := windowID(payload, target)
+	if err != nil || id != "w1" {
+		t.Fatalf("expected deduplicated match w1 across file:// and \\\\?\\ paths, got id=%q err=%v", id, err)
+	}
+	uncPayload := map[string]any{
+		"codeWindows": []any{
+			map[string]any{"id": "unc1", "path": `file://fileserver/share/story/miniapp`},
+		},
+	}
+	id, err = windowID(uncPayload, `\\fileserver\share\story\miniapp`)
+	if err != nil || id != "unc1" {
+		t.Fatalf("expected UNC file:// path match unc1, got id=%q err=%v", id, err)
+	}
+}
+
+func TestMediaServesSanitizedSVGAndFinishPreservesNewBusy(t *testing.T) {
+	home := t.TempDir()
+	exe := filepath.Join(home, "workbench.exe")
+	if err := os.WriteFile(exe, []byte("host"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>`
+	graph := `{"graph":{"title":"SVG测试","nodes":[{}]}}`
+	man := map[string]any{
+		"version":    1,
+		"runtime":    "playable-nodes",
+		"definition": map[string]any{"path": "./playable.json", "integrity": digestFor(graph)},
+		"assets": map[string]any{
+			"icon": map[string]any{"path": "./assets/media/icon.svg", "integrity": digestFor(svg), "size": len(svg)},
+		},
+	}
+	manBytes, _ := json.Marshal(man)
+	z := fixtureZip(t, map[string]string{
+		"miniapp/config.js":         "\ufeff  module.exports  =  {\"playerUrl\":\" https://example.org/play \"};  ",
+		"web/playable.json":         graph,
+		"web/manifest.json":         string(manBytes),
+		"web/assets/media/icon.svg": svg,
+	})
+	p, err := importZIP(bytes.NewReader(z), int64(len(z)), home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.PlayerURL != "https://example.org/play" {
+		t.Fatalf("expected BOM + whitespace config.js parsing, got %q", p.PlayerURL)
+	}
+	s, shutdown, err := newStudio(home, exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shutdown()
+	s.setProject(p)
+	svgURL := strings.TrimSuffix(s.copyState().Preview, "index.html") + "assets/media/icon.svg"
+	resp, err := http.Get(svgURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "image/svg+xml") || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") || string(body) != svg {
+		t.Fatalf("unexpected SVG response status=%d ct=%q csp=%q", resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Security-Policy"))
+	}
+	if _, err := s.start("open-ide"); err != nil {
+		t.Fatal(err)
+	}
+	s.finish("import", func(st *appState) { st.Error = "stale" })
+	st := s.copyState()
+	if st.Busy != "open-ide" || st.Error != "" {
+		t.Fatalf("finish(import) clobbered active open-ide action: %+v", st)
+	}
+}
+
+func TestOpenIDEEffectHandoffAndVisibilityRules(t *testing.T) {
+	minimized := 0
+	s := &studio{}
+	s.setMinimizer(func() { minimized++ })
+
+	// Manual open-ide hands off focus when target window is confirmed open, even if compile needs manual click.
+	msg, reason := applyOpenIDEEffect(s, "/proj", "/dbg", false, openReceipt{Status: "needs-attention", Window: "w1", Detail: "compile pending", Target: "/dbg/miniapp"})
+	if minimized != 1 || msg != "" || !strings.Contains(reason, "编译") {
+		t.Fatalf("expected manual handoff minimize when window open: minimized=%d msg=%q reason=%q", minimized, msg, reason)
+	}
+	// Auth failure never minimizes workbench.
+	_, _ = applyOpenIDEEffect(s, "/proj", "/dbg", false, openReceipt{Status: "needs-attention", Window: "w1", Detail: "尚未授权", Target: "/dbg/miniapp"})
+	if minimized != 1 {
+		t.Fatalf("auth failure must not minimize workbench: minimized=%d", minimized)
+	}
+	// Auto-open minimizes once opened & compiled.
+	msg, reason = applyOpenIDEEffect(s, "/proj", "/dbg", true, openReceipt{Status: "opened", Compiled: true, Window: "w1", Detail: "已打开"})
+	if minimized != 2 || reason != "" || !strings.Contains(msg, "任务栏") {
+		t.Fatalf("expected auto-open minimize + taskbar notice: minimized=%d msg=%q reason=%q", minimized, msg, reason)
+	}
+	// Legacy tma requested state shows as non-error message.
+	msg, reason = applyOpenIDEEffect(s, "/proj", "/proj", false, openReceipt{Status: "requested", Detail: "tma accepted"})
+	if reason != "" || msg != "tma accepted" {
+		t.Fatalf("requested status should not surface as error: msg=%q reason=%q", msg, reason)
 	}
 }

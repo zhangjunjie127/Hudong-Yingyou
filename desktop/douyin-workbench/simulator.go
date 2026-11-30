@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func ensureNoSymlinks(base, target string) error {
@@ -60,7 +61,17 @@ func ensureSafeRegularWrite(base, target string, content []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, target)
+	var renameErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		renameErr = os.Rename(tmpName, target)
+		if renameErr == nil {
+			return nil
+		}
+		if attempt < 3 {
+			time.Sleep(time.Duration(25*(1<<attempt)) * time.Millisecond)
+		}
+	}
+	return renameErr
 }
 
 func (s *studio) acquireDebugSlot(home, baseSlot string) (string, error) {
@@ -92,7 +103,10 @@ func (s *studio) acquireDebugSlot(home, baseSlot string) (string, error) {
 		}
 		lockPath := filepath.Join(debugBase, cand+".lock")
 		if err := ensureNoSymlinks(home, lockPath); err != nil {
-			continue
+			return "", err
+		}
+		if info, lerr := os.Lstat(lockPath); lerr == nil && info.IsDir() {
+			return "", fmt.Errorf("调试锁路径冲突（%s 是目录）", lockPath)
 		}
 		lock, err := tryLockFile(lockPath)
 		if err != nil {

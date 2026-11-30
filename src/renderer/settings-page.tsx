@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, Bot, Check, ExternalLink, Globe2, InfoCircle, Package, Palette, Plug, UserRound, Wifi } from "./icons.js";
+import { ArrowLeft, Check, ExternalLink, InfoCircle, Palette, UserRound } from "./icons.js";
 import { useAuth } from "./auth.js";
 import { localTenantMode } from "./local-tenant-session.js";
 import { LocalTenantEmailSettings } from "./local-tenant-email-settings.js";
@@ -9,14 +9,11 @@ import { AgentsSettings, type AgentsView } from "./agents-settings.js";
 import type { SettingsSection } from "./routes.js";
 import { UserAvatar } from "./user-avatar.js";
 import { readAppearance, setAppearance as persistAppearance, type Appearance } from "./appearance.js";
-import { WebSearchSettingsPanel } from "./web-search-settings.js";
-import { NetworkSettingsPanel } from "./network-settings.js";
 import { readChatLayout, setChatLayout, type ChatLayout } from "./chat-layout.js";
 import { SegmentedControl } from "./segmented-control.js";
 import { PluginsSettings } from "./plugins.js";
 import type { PluginDetail } from "../shared/plugins.js";
 import { readLanguagePreference, setLanguagePreference, t, type LanguagePreference } from "./i18n.js";
-import { ChangelogPanel } from "./changelog-panel.js";
 import brandMark from "../shared/assets/ohmygame-mark-v2.svg";
 
 const BILLING_DASHBOARD_URL = "https://account.ohmygame.ai/account/billing";
@@ -31,34 +28,31 @@ const LANGUAGE_OPTIONS: readonly { value: LanguagePreference; label: string }[] 
 ];
 
 const SETTINGS_SECTIONS: Array<{ section: SettingsSection; label: string; icon: typeof UserRound }> = [
-  { section: "agents", label: t("settings.nav.agents"), icon: Bot },
   { section: "account", label: t("settings.nav.account"), icon: UserRound },
   { section: "appearance", label: t("settings.nav.appearance"), icon: Palette },
-  { section: "web-search", label: t("settings.nav.webSearch"), icon: Globe2 },
-  { section: "network", label: t("settings.nav.network"), icon: Wifi },
-  { section: "plugins", label: t("settings.nav.plugins"), icon: Package },
   { section: "about", label: t("settings.nav.about"), icon: InfoCircle },
 ];
 
-export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPluginChange, onTryPlugin, onOpenOnboarding }: {
+export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPluginChange, onTryPlugin }: {
   section: SettingsSection;
   pluginId?: string;
   onBack: () => void;
   onSectionChange: (section: SettingsSection) => void;
   onPluginChange: (pluginId?: string) => void;
   onTryPlugin: (plugin: PluginDetail, prompt: string, projectId?: string) => Promise<void>;
-  onOpenOnboarding?: () => void;
 }) {
   const [modelsView, setModelsView] = useState<ModelsView>({ page: "providers" });
   const [agentsView, setAgentsView] = useState<AgentsView>({ page: "agents" });
   const navigation = useRef<HTMLElement>(null);
   const sidebarStyle = { "--sidebar-width": `${readSidebarWidth()}px` } as CSSProperties;
+  const visibleSection: SettingsSection =
+    section === "web-search" || section === "network" ? "account" : section;
 
   useEffect(() => {
     if (window.matchMedia("(max-width: 720px)").matches) {
       navigation.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-  }, [section]);
+  }, [visibleSection]);
 
   function chooseSection(next: SettingsSection): void {
     if (next === "providers") setModelsView({ page: "providers" });
@@ -78,7 +72,7 @@ export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPlu
           <div className="home-nav-label">{t("settings.nav.heading")}</div>
           {SETTINGS_SECTIONS.map((item) => {
             const Icon = item.icon;
-            const active = section === item.section;
+            const active = visibleSection === item.section;
             return (
               <button className={`settings-page-nav-item${active ? " is-active" : ""}`} type="button" aria-current={active ? "page" : undefined} onClick={() => chooseSection(item.section)} key={item.section}>
                 <Icon size={17} />
@@ -89,16 +83,14 @@ export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPlu
         </nav>
       </aside>
       <section className="settings-page-content">
-        <div className={`settings-page-inner${section === "plugins" ? " settings-page-inner-plugins" : ""}`}>
-          {section === "account" ? <AccountSettings /> : null}
-          {section === "billing" ? <BillingSettings /> : null}
-          {section === "appearance" ? <AppearanceSettings /> : null}
-          {section === "providers" ? <ModelsSettings view={modelsView} onViewChange={setModelsView} onOpenAgents={() => chooseSection("agents")} /> : null}
-          {section === "agents" ? <AgentsSettings view={agentsView} onViewChange={setAgentsView} onOpenProviders={() => chooseSection("providers")} /> : null}
-          {section === "web-search" ? <WebSearchSettingsPanel /> : null}
-          {section === "network" ? <NetworkSettingsPanel /> : null}
-          {section === "plugins" ? <PluginsSettings pluginId={pluginId} onPluginChange={onPluginChange} onTryPlugin={onTryPlugin} /> : null}
-          {section === "about" ? <AboutSettings onOpenOnboarding={onOpenOnboarding} /> : null}
+        <div className={`settings-page-inner${visibleSection === "plugins" ? " settings-page-inner-plugins" : ""}`}>
+          {visibleSection === "account" ? <AccountSettings /> : null}
+          {visibleSection === "billing" ? <BillingSettings /> : null}
+          {visibleSection === "appearance" ? <AppearanceSettings /> : null}
+          {visibleSection === "providers" ? <ModelsSettings view={modelsView} onViewChange={setModelsView} onOpenAgents={() => chooseSection("agents")} /> : null}
+          {visibleSection === "agents" ? <AgentsSettings view={agentsView} onViewChange={setAgentsView} onOpenProviders={() => chooseSection("providers")} /> : null}
+          {visibleSection === "plugins" ? <PluginsSettings pluginId={pluginId} onPluginChange={onPluginChange} onTryPlugin={onTryPlugin} /> : null}
+          {visibleSection === "about" ? <AboutSettings /> : null}
         </div>
       </section>
     </main>
@@ -244,30 +236,26 @@ function AccountSettings() {
   );
 }
 
-function AboutSettings({ onOpenOnboarding }: { onOpenOnboarding?: () => void }) {
+function AboutSettings() {
   return (
-    <>
-      <section className="settings-panel settings-overview-panel">
-        <header className="settings-panel-header"><h3>{t("settings.nav.about")}</h3></header>
-        <div className="settings-about-summary">
-          <div className="settings-about-identity">
-            <img className="settings-about-logo" src={brandMark} alt="" />
-            <div className="settings-about-copy">
-              <div className="settings-about-product">
-                <strong>puteng game</strong>
+    <section className="settings-panel settings-overview-panel">
+      <header className="settings-panel-header"><h3>{t("settings.nav.about")}</h3></header>
+      <div className="settings-about-summary">
+        <div className="settings-about-identity">
+          <img className="settings-about-logo" src={brandMark} alt="" />
+          <div className="settings-about-copy">
+            <div className="settings-about-product">
+              <strong>puteng game</strong>
               <span>v{__APP_VERSION__}</span>
-              </div>
             </div>
           </div>
         </div>
-        <nav className="settings-about-links" aria-label={t("settings.about.projectLinks")}>
-          <a href="https://github.com/WhiteTowerAI/ohmygame" target="_blank" rel="noreferrer">GitHub</a>
-          <a href="https://github.com/WhiteTowerAI/ohmygame/issues" target="_blank" rel="noreferrer">{t("settings.about.reportIssue")}</a>
-        </nav>
-        {onOpenOnboarding ? <div><button className="settings-secondary-button" type="button" onClick={onOpenOnboarding}>{t("onboarding.reopen")}</button></div> : null}
-      </section>
-      <ChangelogPanel currentVersion={__APP_VERSION__} />
-    </>
+      </div>
+      <nav className="settings-about-links" aria-label={t("settings.about.projectLinks")}>
+        <a href="https://github.com/WhiteTowerAI/ohmygame" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="https://github.com/WhiteTowerAI/ohmygame/issues" target="_blank" rel="noreferrer">{t("settings.about.reportIssue")}</a>
+      </nav>
+    </section>
   );
 }
 

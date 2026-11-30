@@ -75,6 +75,7 @@ export interface PlayableStoryTreeCanvasSnapshot {
     label: string;
     targetSectionId: string;
   }>;
+  removedExitTargetIds?: string[];
   beats?: Array<{
     id: string;
     signature: string;
@@ -919,6 +920,10 @@ function isCanvasSnapshot(value: unknown): value is PlayableStoryTreeCanvasSnaps
       validText(exit.id, 120) &&
       validText(exit.label, 240) &&
       validText(exit.targetSectionId, 120)) &&
+    (value.removedExitTargetIds === undefined ||
+      (Array.isArray(value.removedExitTargetIds) &&
+        value.removedExitTargetIds.length <= MAX_LINKS &&
+        value.removedExitTargetIds.every((id) => validText(id, 120)))) &&
     (value.beats === undefined ||
       (Array.isArray(value.beats) &&
         value.beats.length <= 10_000 &&
@@ -1414,7 +1419,16 @@ export function reconcilePlayableStoryTree(
   for (const old of previous.links) {
     if (incomingLinks.has(old.id) || !mergedById.has(old.fromSectionId) || !mergedById.has(old.toSectionId)) continue;
     if (old.sourceSnapshot && !incomingIds.has(old.fromSectionId)) continue;
-    if (storyTreeLinkMatchesSource(old)) continue;
+    const prevSource = previousSections.get(old.fromSectionId);
+    const nextSource = mergedById.get(old.fromSectionId);
+    const sameSourceSection =
+      Boolean(prevSource && nextSource) &&
+      !nextSource!.sourcePending &&
+      prevSource!.sourceSnapshot.body === nextSource!.sourceSnapshot.body;
+    if (
+      storyTreeLinkMatchesSource(old) &&
+      !(old.id.startsWith("inferred-") && sameSourceSection)
+    ) continue;
     links.push(old);
   }
 

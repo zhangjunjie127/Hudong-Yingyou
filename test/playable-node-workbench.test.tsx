@@ -3271,3 +3271,96 @@ it("adds a button without click effect preset controls", async () => {
     undefined,
   );
 });
+
+it("creates an in-scene interaction button and toggles stays-in-scene on unconnected exits", async () => {
+  const onAddButtonPreset = vi.fn(async () => {});
+  const onWriteButtonSignalRole = vi.fn(async () => true);
+  await act(async () =>
+    root.render(
+      <PreviewToolbar
+        tool="select"
+        disabled={false}
+        picks={0}
+        motionSignals={[{ id: "next", label: "Continue" }]}
+        mediaState={{ currentTime: 0, duration: 30, paused: true }}
+        onMediaCommand={vi.fn()}
+        onInteractionTiming={vi.fn()}
+        onApplyMotion={vi.fn(async () => {})}
+        onAddButtonPreset={onAddButtonPreset}
+        onTool={vi.fn()}
+      />,
+    ),
+  );
+
+  const exitsSelect = container.querySelector<HTMLSelectElement>('select[aria-label="按键出口设置"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
+      .set!.call(exitsSelect, "interaction");
+    exitsSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.includes("确定添加"))
+      ?.click(),
+  );
+  expect(onAddButtonPreset).toHaveBeenCalledWith(
+    expect.any(Object),
+    undefined,
+    false,
+    undefined,
+    undefined,
+    expect.any(String),
+    undefined,
+    undefined,
+    "interaction",
+  );
+
+  const localSelection = {
+    nodeId: "scene-1",
+    source: "nodes/scene-1/index.html:1:1",
+    cssPath: "button.inspect",
+    signal: "action-1",
+    tag: "button",
+    text: "Inspect",
+    box: { x: 0, y: 0, width: 120, height: 48 },
+  };
+  await act(async () =>
+    root.render(
+      <PreviewToolbar
+        tool="select"
+        disabled={false}
+        picks={1}
+        motionSelection={localSelection}
+        motionSignals={[]}
+        buttonSignals={[
+          { id: "action-1", label: "都略懂", connected: false },
+          { id: "choice-1", label: "已连线", connected: true },
+        ]}
+        mediaState={{ currentTime: 0, duration: 30, paused: true }}
+        onMediaCommand={vi.fn()}
+        onWriteButtonSignalRole={onWriteButtonSignalRole}
+        onInteractionTiming={vi.fn()}
+        onApplyMotion={vi.fn(async () => {})}
+        onTool={vi.fn()}
+      />,
+    ),
+  );
+
+  const toggle = container.querySelector<HTMLInputElement>(
+    'input[aria-label="场景内互动（停留在当前场景，无需连线）"]',
+  )!;
+  expect(toggle.checked).toBe(false);
+  expect(toggle.disabled).toBe(false);
+  await act(async () => {
+    toggle.click();
+  });
+  expect(onWriteButtonSignalRole).toHaveBeenCalledWith(localSelection, "action-1", "interaction");
+
+  const outputSelect = container.querySelector<HTMLSelectElement>('select[aria-label="按钮结果出口"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!
+      .set!.call(outputSelect, "choice-1");
+    outputSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(toggle.disabled).toBe(true);
+});

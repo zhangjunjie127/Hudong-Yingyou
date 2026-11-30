@@ -948,6 +948,10 @@ describe("NodeRuntime preview tooling", () => {
     expect(
       runtime.registerSignal("menu", { id: "button-1", label: "重复" }),
     ).toBe(false);
+    expect(
+      runtime.registerSignal("menu", { id: "local-1", label: "查看", role: "interaction" }),
+    ).toBe(true);
+    expect(nodeContext(host, "menu").navigation.inScene?.("local-1")).toBe(true);
     await nodeContext(host, "menu").navigation.emit("button-1");
 
     expect(runtime.snapshot().recentSignals).toEqual([

@@ -29,6 +29,123 @@ export function uniquePlayableStoryTreeActions(
   });
 }
 
+const SCREENPLAY_NAVIGATION_OPERATION =
+  /跳转|转至|进入|前往|后续接|接续|接入|下一[场集]|返回|结局|成功|失败|→|\b(?:go to|jump to|next scene)\b/iu;
+
+/** Return true when a screenplay operation line explicitly describes scene navigation or outcomes. */
+export function isScreenplayNavigationOperation(text: string): boolean {
+  return (
+    SCREENPLAY_NAVIGATION_OPERATION.test(text) ||
+    Boolean(explicitScreenplayDestination(text))
+  );
+}
+
+export interface PlayableStoryTreeInSceneOptions {
+  assignedActionIds?: ReadonlySet<string>;
+  routeCount?: number;
+  requiredRouteActions?: number;
+}
+
+function hasExplicitScreenplayDestination(
+  section: PlayableStoryTreeSection,
+): boolean {
+  return section.beats.some(
+    (beat) =>
+      Boolean(explicitScreenplayDestination(beat.text)) ||
+      explicitNumberedSceneReferences(beat.text).length > 0,
+  );
+}
+
+/**
+ * Identifies operation beats that belong inside the mounted scene rather than
+ * acting as exit buttons: pre-choice operations followed by narrative (`plot` or
+ * `state`), or choice-less operations followed by narrative before the next exit
+ * (or at the end of a route-less scene such as a linear ending) while keeping
+ * enough candidate actions for the scene's outgoing routes.
+ */
+export function playableStoryTreeInSceneActionIds(
+  section: PlayableStoryTreeSection,
+  options: PlayableStoryTreeInSceneOptions = {},
+): Set<string> {
+  const { assignedActionIds, routeCount = 0, requiredRouteActions } = options;
+  const expectsExplicitRoute =
+    section.kind !== "ending" && hasExplicitScreenplayDestination(section);
+  const effectiveRouteCount = Math.max(routeCount, expectsExplicitRoute ? 1 : 0);
+  const inScene = new Set<string>();
+  const firstChoice = section.beats.findIndex((beat) => beat.kind === "choice");
+  const scanStart = firstChoice >= 0 ? firstChoice - 1 : section.beats.length - 1;
+  const minRemainingActions =
+    firstChoice >= 0
+      ? 0
+      : Math.max(
+          requiredRouteActions ?? (effectiveRouteCount > 0 ? 1 : 0),
+          expectsExplicitRoute && routeCount === 0 ? 1 : 0,
+        );
+  const candidateOps =
+    firstChoice < 0 && effectiveRouteCount > 0
+      ? section.beats.slice(0, scanStart + 1).filter(
+          (beat) =>
+            beat.kind === "operation" &&
+            !beat.affection &&
+            !assignedActionIds?.has(beat.id),
+        ).length
+      : 0;
+  let hasNarrativeBeforeNextBoundary = false;
+  let hasFollowingAction = false;
+  for (let i = scanStart; i >= 0; i--) {
+    const beat = section.beats[i]!;
+    if (beat.kind === "plot" || beat.kind === "state") {
+      hasNarrativeBeforeNextBoundary = true;
+      continue;
+    }
+    if (beat.kind !== "operation") continue;
+    const eligible =
+      !beat.affection &&
+      !assignedActionIds?.has(beat.id) &&
+      !isScreenplayNavigationOperation(beat.text) &&
+      hasNarrativeBeforeNextBoundary &&
+      (firstChoice >= 0 ||
+        effectiveRouteCount === 0 ||
+        (hasFollowingAction && candidateOps - inScene.size > minRemainingActions));
+    if (eligible) {
+      inScene.add(beat.id);
+    } else {
+      hasFollowingAction = true;
+      if (firstChoice < 0) hasNarrativeBeforeNextBoundary = false;
+    }
+  }
+  return inScene;
+}
+
+function explicitNumberedSceneReferences(text: string): RegExpMatchArray[] {
+  return [
+    ...text.matchAll(
+      /(?:后续接|接续|接入|跳转到|转至)\s*(\d+)\s*[-－—]\s*(\d+)\s*([A-Za-z])?/gu,
+    ),
+  ];
+}
+
+function explicitOutgoingMatchedActionIds(
+  section: PlayableStoryTreeSection,
+  outgoingLinks: readonly PlayableStoryTree["links"][number][],
+  activeSections: readonly PlayableStoryTreeSection[],
+): Set<string> {
+  const actions = uniquePlayableStoryTreeActions(section.beats);
+  const byId = new Map(activeSections.map((item) => [item.id, item]));
+  const matched = new Set<string>();
+  for (const link of outgoingLinks) {
+    const targetTitle = byId.get(link.toSectionId)?.title ?? "";
+    const routeLabel = isGenericStoryRoute(link.label) ? "" : link.label;
+    const candidates = actions.filter(
+      (action) =>
+        (targetTitle && matchesChoice(action.text, targetTitle)) ||
+        (routeLabel && matchesChoice(action.text, routeLabel)),
+    );
+    if (candidates.length === 1) matched.add(candidates[0]!.id);
+  }
+  return matched;
+}
+
 export function playableStoryTreeChoiceLabel(text: string): string {
   const bracketed = text.match(/[【\[]([^】\]]+)[】\]]/u)?.[1];
   if (bracketed?.trim()) return bracketed.trim().slice(0, 240);
@@ -49,6 +166,7 @@ function explicitScreenplayDestination(text: string): string | undefined {
 export function resolveExplicitScreenplayRoutes(tree: PlayableStoryTree): PlayableStoryTree {
   const sections = tree.chapters.flatMap((chapter) => chapter.episodes.flatMap((episode) => episode.sections))
     .filter((section) => !section.sourceRemoved);
+  const activeIds = new Set(sections.map((section) => section.id));
   const normalize = (value: string) => value.normalize("NFKC").trim();
   const names = new Map<string, PlayableStoryTreeSection[]>();
   for (const section of sections) {
@@ -75,6 +193,12 @@ export function resolveExplicitScreenplayRoutes(tree: PlayableStoryTree): Playab
       }
       continue;
     }
+    if (
+      existing.length === 0 &&
+      resolved.every((item) => item && hasRemovedExitTarget(section, activeIds, item.target.id))
+    ) {
+      continue;
+    }
     if (existing.some((link) => !isUnchangedSourceRoute(link))) continue;
     const rest = links.filter((link) => link.fromSectionId !== section.id);
     const used = new Set(rest.map((link) => link.id));
@@ -95,6 +219,73 @@ export function resolveExplicitScreenplayRoutes(tree: PlayableStoryTree): Playab
   return JSON.stringify(links) === JSON.stringify(tree.links) ? tree : { ...tree, links };
 }
 
+function hasRemovedExitTarget(
+  section: PlayableStoryTreeSection,
+  activeIds: ReadonlySet<string>,
+  targetId?: string,
+): boolean {
+  const snapshot = section.canvasSnapshot;
+  if (!snapshot) return false;
+  if (targetId) {
+    return (
+      snapshot.exits.some((exit) => exit.targetSectionId === targetId) ||
+      Boolean(snapshot.removedExitTargetIds?.includes(targetId))
+    );
+  }
+  return (
+    snapshot.exits.some(
+      (exit) => Boolean(exit.targetSectionId) && activeIds.has(exit.targetSectionId),
+    ) ||
+    Boolean(snapshot.removedExitTargetIds?.some((id) => activeIds.has(id)))
+  );
+}
+
+function resolveSectionNumberedReferences(
+  section: PlayableStoryTreeSection,
+  active: readonly PlayableStoryTreeSection[],
+): {
+  hasReferences: boolean;
+  unresolved: boolean;
+  actionTargets: Array<{ beat: PlayableStoryTreeBeat; target: PlayableStoryTreeSection }>;
+  narrativeTargets: PlayableStoryTreeSection[];
+} {
+  let hasReferences = false;
+  let unresolved = false;
+  const actionTargets: Array<{
+    beat: PlayableStoryTreeBeat;
+    target: PlayableStoryTreeSection;
+  }> = [];
+  const narrativeTargets: PlayableStoryTreeSection[] = [];
+  for (const beat of section.beats) {
+    const refs = explicitNumberedSceneReferences(beat.text);
+    if (!refs.length) continue;
+    hasReferences = true;
+    const matched = refs.map((match) =>
+      active.filter(
+        (item) =>
+          item.episodeNumber === Number(match[1]) &&
+          item.sceneNumber === Number(match[2]) &&
+          (item.sceneSuffix ?? "").toUpperCase() ===
+            (match[3] ?? "").toUpperCase(),
+      ),
+    );
+    if (matched.some((items) => items.length !== 1)) {
+      unresolved = true;
+      continue;
+    }
+    if (beat.kind === "choice" || beat.kind === "operation") {
+      if (matched.length !== 1) {
+        unresolved = true;
+        continue;
+      }
+      actionTargets.push({ beat, target: matched[0]![0]! });
+    } else {
+      for (const items of matched) narrativeTargets.push(items[0]!);
+    }
+  }
+  return { hasReferences, unresolved, actionTargets, narrativeTargets };
+}
+
 function isUnchangedSourceRoute(link: PlayableStoryTree["links"][number]): boolean {
   const snapshot = link.sourceSnapshot;
   return Boolean(snapshot && link.fromSectionId === snapshot.fromSectionId &&
@@ -111,6 +302,7 @@ export function completePlayableStoryTreeRoutes(
   const episodes = tree.chapters.flatMap((chapter) => chapter.episodes);
   const sections = episodes.flatMap((episode) => episode.sections);
   const active = sections.filter((section) => !section.sourceRemoved);
+  const activeIds = new Set(active.map((section) => section.id));
   const links = deduplicateStoryTreeLinks(tree.links);
   const alternativeIds = new Set<string>();
   for (const section of active) {
@@ -129,11 +321,17 @@ export function completePlayableStoryTreeRoutes(
     from: PlayableStoryTreeSection,
     to: PlayableStoryTreeSection,
     label: string,
+    routeOptions?: { allowSameTargetDifferentLabel?: boolean; sourceManaged?: boolean },
   ) => {
+    const normalizedLabel = normalizePlayableStoryTreeActionText(label);
     if (
       from.id === to.id ||
       links.some(
-        (link) => link.fromSectionId === from.id && link.toSectionId === to.id,
+        (link) =>
+          link.fromSectionId === from.id &&
+          link.toSectionId === to.id &&
+          (!routeOptions?.allowSameTargetDifferentLabel ||
+            normalizePlayableStoryTreeActionText(link.label) === normalizedLabel),
       )
     )
       return;
@@ -142,12 +340,23 @@ export function completePlayableStoryTreeRoutes(
     for (let suffix = 2; links.some((link) => link.id === id); suffix += 1) {
       id = `${base}-${suffix}`;
     }
+    const status = "suggested" as const;
     links.push({
       id,
       fromSectionId: from.id,
       toSectionId: to.id,
       label,
-      status: "suggested",
+      status,
+      ...(routeOptions?.sourceManaged
+        ? {
+            sourceSnapshot: {
+              fromSectionId: from.id,
+              toSectionId: to.id,
+              label,
+              status,
+            },
+          }
+        : {}),
     });
   };
   const terminal = (section: PlayableStoryTreeSection) =>
@@ -164,7 +373,6 @@ export function completePlayableStoryTreeRoutes(
       if (section.sourceRemoved) continue;
       const actions = uniquePlayableStoryTreeActions(section.beats);
       const choices = actions.filter((beat) => beat.kind === "choice");
-      const operations = actions.filter((beat) => beat.kind === "operation");
       const following = episode.sections[index + 1];
       const nextEpisode = episodes[episodeIndex + 1];
       const next = following ?? nextEpisode?.sections[0];
@@ -180,6 +388,33 @@ export function completePlayableStoryTreeRoutes(
       );
       const existing = outgoing(section);
       const explicitTarget = section.beats.some((beat) => explicitScreenplayDestination(beat.text));
+      const matchedActionIds = explicitOutgoingMatchedActionIds(section, existing, active);
+      const rawOperations = actions.filter((beat) => beat.kind === "operation");
+      const branchReserveIds =
+        choices.length === 0 && branches.length > 1
+          ? new Set(
+              rawOperations
+                .filter(
+                  (beat) =>
+                    rawOperations.filter((item) => !isScreenplayNavigationOperation(item.text)).length <=
+                      branches.length ||
+                    branches.some((branch) => matchesChoice(beat.text, branch.title)),
+                )
+                .map((beat) => beat.id),
+            )
+          : undefined;
+      const reservedIds = new Set([...matchedActionIds, ...(branchReserveIds ?? [])]);
+      const plannedRouteCount =
+        existing.length ||
+        (branches.length > 1 ? branches.length : !terminal(section) && next ? 1 : 0);
+      const inSceneIds = playableStoryTreeInSceneActionIds(section, {
+        assignedActionIds: reservedIds.size ? reservedIds : undefined,
+        routeCount: plannedRouteCount,
+        requiredRouteActions: Math.max(0, plannedRouteCount - matchedActionIds.size),
+      });
+      const operations = actions.filter(
+        (beat) => beat.kind === "operation" && !inSceneIds.has(beat.id),
+      );
       const operationHasBranches =
         choices.length === 0 &&
         operations.length > 1 &&
@@ -241,29 +476,62 @@ export function completePlayableStoryTreeRoutes(
         }
         continue;
       }
-      if (outgoing(section).length) continue;
-      if (explicitTarget) continue;
-      // A previously generated exit removed by the author is not a missing route.
-      if (section.canvasSnapshot?.exits.length) continue;
-      const text = section.beats.map((beat) => beat.text).join("\n");
-      const references = [
-        ...text.matchAll(
-          /(?:后续接|接续|接入|跳转到|转至)\s*(\d+)\s*[-－—]\s*(\d+)\s*([A-Za-z])?/gu,
-        ),
-      ];
-      if (references.length) {
-        const targets = references.flatMap((match) =>
-          active.filter(
-            (item) =>
-              item.episodeNumber === Number(match[1]) &&
-              item.sceneNumber === Number(match[2]) &&
-              (item.sceneSuffix ?? "").toUpperCase() ===
-                (match[3] ?? "").toUpperCase(),
-          ),
-        );
-        if (targets.length === 1) add(section, targets[0]!, "后续接");
+      const numRefs = resolveSectionNumberedReferences(section, active);
+      if (numRefs.hasReferences) {
+        // Drop auto-generated sequential links ("继续"/"下一集"/"主线汇合") even if an
+        // authored/confirmed/inferred numbered route already exists (e.g., after screenplay re-import).
+        for (let i = links.length - 1; i >= 0; i -= 1) {
+          const link = links[i]!;
+          if (
+            link.fromSectionId === section.id &&
+            !link.id.startsWith("inferred-") &&
+            link.label.trim() !== "后续接" &&
+            isUnchangedSourceRoute(link) &&
+            isGenericStoryRoute(link.label)
+          ) {
+            links.splice(i, 1);
+          }
+        }
+        const remaining = outgoing(section);
+        const presentTargetIds = new Set(remaining.map((link) => link.toSectionId));
+        if (remaining.every(isUnchangedSourceRoute)) {
+          for (let i = links.length - 1; i >= 0; i -= 1) {
+            if (links[i]!.fromSectionId === section.id) links.splice(i, 1);
+          }
+          if (!numRefs.unresolved) {
+            if (numRefs.actionTargets.length > 0 && numRefs.narrativeTargets.length === 0) {
+              for (const { beat, target } of numRefs.actionTargets) {
+                if (
+                  !presentTargetIds.has(target.id) &&
+                  hasRemovedExitTarget(section, activeIds, target.id)
+                ) continue;
+                add(section, target, beat.text.slice(0, 240), {
+                  allowSameTargetDifferentLabel: true,
+                  sourceManaged: true,
+                });
+              }
+            } else if (numRefs.actionTargets.length === 0) {
+              const uniqueTargets = new Map(
+                numRefs.narrativeTargets.map((item) => [item.id, item]),
+              );
+              if (uniqueTargets.size === 1) {
+                const target = [...uniqueTargets.values()][0]!;
+                if (
+                  presentTargetIds.has(target.id) ||
+                  !hasRemovedExitTarget(section, activeIds, target.id)
+                ) {
+                  add(section, target, "后续接", { sourceManaged: true });
+                }
+              }
+            }
+          }
+        }
         continue;
       }
+      if (outgoing(section).length) continue;
+      if (explicitTarget) continue;
+      // A previously generated exit to an active section removed by the author is not a missing route.
+      if (hasRemovedExitTarget(section, activeIds)) continue;
       if (isBranch(section)) {
         const rest = episode.sections.slice(index + 1);
         const merge =
@@ -325,7 +593,7 @@ export function playableStoryTreeExitLabel(
 ): string {
   const normalized = label.trim();
   const isGeneric =
-    !normalized || ["继续", "下一集", "主线汇合"].includes(normalized);
+    !normalized || ["继续", "下一集", "主线汇合", "后续接"].includes(normalized);
   return (isGeneric ? targetTitle || normalized || "继续" : normalized).slice(
     0,
     120,
@@ -361,9 +629,21 @@ function expandSingleContinuationRoutes(
 ): PlayableStoryTree["links"] {
   const result = [...links];
   for (const section of sections) {
+    const outgoing = result.filter((link) => link.fromSectionId === section.id);
+    if (outgoing.length !== 1 || !isGenericStoryRoute(outgoing[0]!.label)) continue;
+    const matchedActionIds = explicitOutgoingMatchedActionIds(section, outgoing, sections);
+    if (matchedActionIds.size > 0) continue;
     const actions = uniquePlayableStoryTreeActions(section.beats);
     const choices = actions.filter((beat) => beat.kind === "choice");
-    const operations = actions.filter((beat) => beat.kind === "operation");
+    const inSceneIds = operationBranchSectionIds.has(section.id)
+      ? new Set<string>()
+      : playableStoryTreeInSceneActionIds(section, {
+          routeCount: outgoing.length,
+          requiredRouteActions: outgoing.length,
+        });
+    const operations = actions.filter(
+      (beat) => beat.kind === "operation" && !inSceneIds.has(beat.id),
+    );
     const sharedOperations =
       choices.length === 0 &&
       operations.length > 1 &&
@@ -371,11 +651,6 @@ function expandSingleContinuationRoutes(
     const continuations = sharedOperations ? operations : choices;
     if (continuations.length < 2) continue;
     if (continuations.some((action) => explicitScreenplayDestination(action.text))) continue;
-    const outgoing = result.filter((link) => link.fromSectionId === section.id);
-    if (
-      outgoing.length !== 1 ||
-      (!sharedOperations && !isGenericStoryRoute(outgoing[0]!.label))
-    ) continue;
     const original = outgoing[0]!;
     const index = result.indexOf(original);
     const ids = new Set(result.map((link) => link.id));
@@ -405,7 +680,7 @@ function expandSingleContinuationRoutes(
 }
 
 function isGenericStoryRoute(label: string): boolean {
-  return !label.trim() || ["继续", "下一集", "主线汇合"].includes(label.trim());
+  return !label.trim() || ["继续", "下一集", "主线汇合", "后续接"].includes(label.trim());
 }
 
 function sameStoryTreeLinks(

@@ -2585,10 +2585,14 @@ function mountMotion(
       : durationMs;
   let frame = 0;
   let finished = false;
-  // A local gesture can complete while its background waits. Later gated
-  // controls must not consume their timeouts before the player sees them.
-  const waitsForInput = () => !context.navigation.inScene?.(element.getAttribute("data-signal") ?? "") &&
-    Boolean(element.closest("[data-putenggame-awaiting-input]"));
+  // An in-scene gesture without an authored failure exit can complete while
+  // its background waits; timed controls with connected failure exits pause with
+  // the waiting scene so they do not fail before player input arrives.
+  const waitsForInput = () =>
+    !(
+      context.navigation.inScene?.(element.getAttribute("data-signal") ?? "") &&
+      (!config.timeoutSignal || !context.navigation.connected(config.timeoutSignal))
+    ) && Boolean(element.closest("[data-putenggame-awaiting-input]"));
   const hiddenByTiming = () => element.hasAttribute("data-playable-timing-hidden") || element.hasAttribute("data-playable-step-hidden");
   let pausedAt = waitsForInput()
     ? view.performance.now()
@@ -2754,7 +2758,7 @@ function mountMotion(
       fill.style.transform = `scaleX(${fillsFromLeft ? progress : 1 - progress})`;
   };
   const emit = (signal: string | undefined) => {
-    if (signal && context.navigation.connected(signal))
+    if (signal && (context.navigation.connected(signal) || context.navigation.inScene?.(signal)))
       void context.navigation.emit(signal).catch(() => {});
   };
   const finish = () => {
@@ -2764,6 +2768,8 @@ function mountMotion(
     if (config.mode === "visual") emit(config.signal);
     else if (config.timeoutSignal && context.navigation.connected(config.timeoutSignal))
       void context.navigation.fail(config.timeoutSignal).catch(() => {});
+    else if (config.signal && context.navigation.inScene?.(config.signal))
+      emit(config.signal);
   };
   const succeed = () => {
     if (finished) return;
@@ -2786,7 +2792,7 @@ function mountMotion(
     }
   };
   const tick = (now: number) => {
-    if (waitsForInput() || hiddenByTiming()) {
+    if ((waitsForInput() && !holding) || hiddenByTiming()) {
       pausedAt ??= now;
       frame = view.requestAnimationFrame(tick);
       return;
@@ -2857,10 +2863,7 @@ function mountMotion(
     )
       return;
     const now = view.performance.now();
-    if (
-      pausedAt !== undefined &&
-      !waitsForInput() && !hiddenByTiming()
-    ) {
+    if (pausedAt !== undefined && !hiddenByTiming()) {
       started += now - pausedAt;
       pausedAt = undefined;
     }
@@ -2904,6 +2907,9 @@ function mountMotion(
       view.performance.now() - holdStarted,
     );
     setHolding(false);
+    if (!finished && waitsForInput() && !hiddenByTiming()) {
+      pausedAt ??= view.performance.now();
+    }
     if (holdElapsed >= durationMs) succeed();
     else if (config.kind === "hold-charge") {
       setProgress(0);

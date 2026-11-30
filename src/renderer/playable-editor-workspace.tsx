@@ -36,6 +36,7 @@ import {
 import type { ProjectState, PromptContext } from "../shared/contracts.js";
 import {
   affectionSignalIds,
+  readPlayableAffectionConfig,
   writePlayableAffectionConfig,
   type PlayableAffectionConfig,
 } from "../shared/playable-affection.js";
@@ -51,7 +52,11 @@ import {
   fitPlayableCanvasToAllNodes,
   unconnectedPlayableNodeIds,
 } from "./playable-flow.js";
-import { type NodeGraph, type PlayableNode } from "../shared/playable-nodes.js";
+import {
+  type NodeGraph,
+  type PlayableNode,
+  type PlayableSignal,
+} from "../shared/playable-nodes.js";
 import type {
   PlayableStoryTreeCanvasEdge,
   PlayableStoryTreeCanvasStatus,
@@ -118,9 +123,11 @@ import {
   addPlayableNodeAsset,
   deletePlayableButtonSignals,
   deletePlayableSignal,
+  mergePlayableAffectionSignals,
   playableEdgeId,
   removeOrphanedPlayableButtonSignals,
   setPlayableSignalLabel,
+  togglePlayableButtonSignalRole,
   type PlayablePresetSummary,
   type PlayableProjectValidationIssue,
 } from "../shared/playable-editor.js";
@@ -391,10 +398,10 @@ export function PlayableEditorWorkspace({
   const canvasEndingNodeIdsKey = useMemo(
     () =>
       nodes
-        .filter((node) => isPlayableStoryEnding(node.data.node))
+        .filter((node) => isPlayableStoryEnding(node.data.node, codebase?.graph.edges))
         .map((node) => node.id)
         .join("\u0000"),
-    [nodes],
+    [codebase?.graph.edges, nodes],
   );
   latestCodebase.current = codebase;
   const playerViewport = graphMeta?.viewport ?? { width: 1280, height: 720 };
@@ -1229,7 +1236,12 @@ export function PlayableEditorWorkspace({
               ...node,
               data: {
                 ...node.data,
-                node: withPlayableStoryOption(node.data.node, option, value),
+                node: withPlayableStoryOption(
+                  node.data.node,
+                  option,
+                  value,
+                  codebase?.graph.edges,
+                ),
               },
             }
           : node,
@@ -1795,6 +1807,7 @@ export function PlayableEditorWorkspace({
     buttonText?: string,
     fontFamily?: string,
     buttonAction?: PlayableButtonAction,
+    signalRole?: PlayableSignal["role"],
   ): Promise<{
     id: string;
     source: string;
@@ -1888,12 +1901,19 @@ export function PlayableEditorWorkspace({
       nextNode.signals.push({
         id: signal,
         label: buttonAction === "story-map" ? buttonText?.trim() || label : label,
-        ...(buttonAction === "story-map" ? { role: "navigation" as const } : {}),
+        ...(buttonAction === "story-map"
+          ? { role: "navigation" as const }
+          : signalRole === "interaction" && !buttonAction
+            ? { role: "interaction" as const }
+            : {}),
       });
     if (timeoutSignal && !usedSignals.has(timeoutSignal))
       next.nodes.find((candidate) => candidate.id === nodeId)!.signals.push({
         id: timeoutSignal,
         label: `${label}失败`,
+        ...(signalRole === "interaction" && !buttonAction
+          ? { role: "interaction" as const }
+          : {}),
       });
     await writeSources(
       next,
@@ -2033,6 +2053,29 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
+  async function writeButtonSignalRole(
+    pick: PlayablePickResult,
+    signalId: string,
+    role?: PlayableSignal["role"],
+  ): Promise<boolean> {
+    const graph = codebase?.graph;
+    if (!graph) return false;
+    const updated = togglePlayableButtonSignalRole(
+      graph,
+      pick.nodeId,
+      signalId,
+      role,
+      pick.motion?.timeoutSignal,
+    );
+    if (updated.blocked) return false;
+    if (updated.graph === graph) return true;
+    await writeGraph(
+      updated.graph,
+      t("playableWorkbench.historyToggleInSceneInteraction"),
+    );
+    return true;
+  }
+
   async function writeAffectionConfig(
     nodeId: string,
     config: PlayableAffectionConfig,
@@ -2090,6 +2133,8 @@ export function PlayableEditorWorkspace({
     const file = await getWorkspaceFile(projectId, node.source.html);
     const before = file.truncated ? undefined : file.content;
     if (before === undefined) throw new Error("Could not read Scene source");
+    const previousConfig = readPlayableAffectionConfig(before);
+    const replacedSignals = previousConfig ? affectionSignalIds(previousConfig) : undefined;
     const html = writePlayableAffectionConfig(before, config);
     if (html === undefined)
       throw new Error("Affection settings were not found in this Scene");
@@ -2106,12 +2151,17 @@ export function PlayableEditorWorkspace({
     });
     const next = structuredClone(graph);
     const nextNode = next.nodes.find((candidate) => candidate.id === nodeId)!;
-    nextNode.signals = signalIds.map((id) => ({
-      id,
-      label: (labels.get(id) ?? id).slice(0, 120),
-    }));
+    nextNode.signals = mergePlayableAffectionSignals(
+      nextNode.signals,
+      signalIds.map((id) => ({
+        id,
+        label: (labels.get(id) ?? id).slice(0, 120),
+      })),
+      replacedSignals,
+    );
+    const validSignals = new Set(nextNode.signals.map((signal) => signal.id));
     next.edges = next.edges.filter(
-      (edge) => edge.source.nodeId !== nodeId || labels.has(edge.source.signal),
+      (edge) => edge.source.nodeId !== nodeId || validSignals.has(edge.source.signal),
     );
     for (const character of config.characters) {
       next.initialState[character.id] = character.initial;
@@ -2733,7 +2783,7 @@ export function PlayableEditorWorkspace({
         data: {
           node: node.data.node,
           entry: codebase?.graph.entryNodeId === node.id,
-          ending: isPlayableStoryEnding(node.data.node),
+          ending: isPlayableStoryEnding(node.data.node, codebase?.graph.edges),
           issues: nodeIssues.get(node.id) ?? [],
           connected: connected.get(node.id) ?? {},
           failed: failed.has(node.id),
@@ -2992,6 +3042,7 @@ export function PlayableEditorWorkspace({
               story={storyOptions(
                 nodes.find((node) => node.id === canvasContextMenu.nodeId)
                   ?.data.node,
+                codebase?.graph.edges,
               )}
               onClose={() => setCanvasContextMenu(undefined)}
               onUndo={() => void undoEditorChange()?.catch(() => {})}
@@ -3106,6 +3157,7 @@ export function PlayableEditorWorkspace({
             buttonText,
             fontFamily,
             buttonAction,
+            signalRole,
           ) =>
             addButtonPreset(
               openedNode.id,
@@ -3117,6 +3169,7 @@ export function PlayableEditorWorkspace({
               buttonText,
               fontFamily,
               buttonAction,
+              signalRole,
             )
           }
           onCreateSharedAnswerSignals={() =>
@@ -3127,6 +3180,7 @@ export function PlayableEditorWorkspace({
           }
           onWriteButtonSignal={writeButtonSignal}
           onWriteButtonSignalLabel={writeButtonSignalLabel}
+          onWriteButtonSignalRole={writeButtonSignalRole}
           onWriteButtonAssetScale={writeButtonAssetScale}
           onWriteMove={(move) => trackSceneWrite(writeMove(move))}
           onWriteTransform={(edit) => trackSceneWrite(writeTransform(edit))}
@@ -3255,13 +3309,16 @@ async function readNodeSources(
 }
 
 /** How a Scene shows on the Story map, for its context menu. */
-function storyOptions(node: PlayableNode | undefined): {
+function storyOptions(
+  node: PlayableNode | undefined,
+  edges?: NodeGraph["edges"],
+): {
   onMap: boolean;
   ending: boolean;
 } {
   return {
     onMap: !node?.story?.hidden,
-    ending: node ? isPlayableStoryEnding(node) : false,
+    ending: node ? isPlayableStoryEnding(node, edges) : false,
   };
 }
 

@@ -323,12 +323,17 @@ Node stays at its existing position as an ordinary Scene and remains outlined
 in red. Both confirmed and suggested tree routes are connected. Suggested routes
 remain provisional: their canvas lines are amber and labeled as awaiting
 confirmation. Explicit action/destination text matches take priority; unmatched
-actions bind to the remaining candidates in tree order. An inspection or pickup
-followed by more scene content and then a choice stays in the current scene
-unless an explicit route binds it. The canvas labels it **In-scene** with no
-connection handle. Completing it reveals the next operation or the choices;
-it does not restart the video or navigate. Real choices without a destination
-still block a release export, including choices at the end of an excerpt.
+actions bind to the remaining candidates in tree order. Non-navigation
+operations before a Scene's choices (when followed by further scene content), as
+well as mid-scene operations followed by dialogue/state and a later action or an
+unrouted ending Scene's narrative-followed operation, stay in the current scene
+unless an explicit route binds them. The canvas labels them **In-scene** with no
+connection handle, and authors can also mark or clear **Stays in scene** on
+unconnected Scene button Exits or when adding a button in the Workbench.
+Completing an in-scene control reveals the next operation or choices; it does not
+restart the video or navigate. Real choices without a destination and ambiguous
+post-choice operations still require review or an authored exit before release
+export, including choices at the end of an excerpt.
 Other routed actions get their own button and Exit, including choices beyond the starter
 preset's two buttons. A Scene with multiple destinations also gets one button
 per branch when a route uses a generic label such as "Next episode"; that

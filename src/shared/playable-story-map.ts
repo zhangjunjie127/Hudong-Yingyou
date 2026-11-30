@@ -52,20 +52,45 @@ export function emptyPlayableSeen(): PlayableSeen {
   return { nodes: {}, edges: {} };
 }
 
-/** A Node is an ending when it says so, or else when every Signal it has is navigation. */
-export function isPlayableStoryEnding(node: PlayableNode): boolean {
-  return node.story?.ending ?? !node.signals.some((signal) => signal.role !== "navigation");
+/** A Node is an ending when it says so, or else when every unconnected/navigation Signal leaves no outgoing replace route. */
+export function isPlayableStoryEnding(
+  node: PlayableNode,
+  edges?: readonly PlayableEdge[],
+): boolean {
+  return (
+    node.story?.ending ??
+    !node.signals.some((signal) => {
+      if (signal.role === "navigation") return false;
+      if (signal.role === "interaction") {
+        return Boolean(
+          edges?.some(
+            (edge) =>
+              edge.source.nodeId === node.id &&
+              edge.source.signal === signal.id &&
+              edge.mode === "replace",
+          ),
+        );
+      }
+      return true;
+    })
+  );
 }
 
 /**
  * Sets one story option, leaving it out when it matches what the map assumes
  * without it, and leaving `story` out when nothing is left.
  */
-export function withPlayableStoryOption(node: PlayableNode, option: "hidden" | "ending", value: boolean): PlayableNode {
+export function withPlayableStoryOption(
+  node: PlayableNode,
+  option: "hidden" | "ending",
+  value: boolean,
+  edges?: readonly PlayableEdge[],
+): PlayableNode {
   const { story, ...rest } = node;
   const next: PlayableStoryOptions = { ...story };
   delete next[option];
-  const assumed = option === "hidden" ? false : isPlayableStoryEnding({ ...rest, story: next });
+  const assumed =
+    option === "hidden" ? false : isPlayableStoryEnding({ ...rest, story: next }, edges);
   if (value !== assumed) next[option] = value;
   return Object.keys(next).length ? { ...rest, story: next } : rest;
 }
@@ -169,7 +194,7 @@ export function layoutPlayableStory(graph: NodeGraph): PlayableStoryLayout {
         row: rows.get(id)!,
         column: row.indexOf(id),
         rowSize: row.length,
-        ending: isPlayableStoryEnding(node),
+        ending: isPlayableStoryEnding(node, graph.edges),
       };
     }),
     links,

@@ -3,6 +3,7 @@ import type {
   NodeGraph,
   PlayableAssetDefinition,
   PlayableAssetType,
+  PlayableSignal,
   JsonValue,
 } from "./playable-nodes.js";
 import type { NodePlayerDefinition } from "./playable-player-protocol.js";
@@ -162,6 +163,85 @@ export function setPlayableSignalLabel(
   if (!node || !trimmed) return graph;
   node.signals = node.signals.map((signal) => signal.id === signalId ? { ...signal, label: trimmed.slice(0, 120) } : signal);
   return next;
+}
+
+export function setPlayableSignalRole(
+  graph: NodeGraph,
+  nodeId: string,
+  signalId: string,
+  role?: PlayableSignal["role"],
+): NodeGraph {
+  const next = structuredClone(graph);
+  const node = next.nodes.find((candidate) => candidate.id === nodeId);
+  const signal = node?.signals.find((candidate) => candidate.id === signalId);
+  if (!signal || signal.role === "navigation") return graph;
+  if (role === "interaction") {
+    if (signal.role === "interaction") return graph;
+    signal.role = "interaction";
+    return next;
+  }
+  if (!signal.role) return graph;
+  delete signal.role;
+  return next;
+}
+
+/**
+ * Toggle `"interaction"` on a button's primary Signal and propagate the role
+ * to its unconnected auto-created `<signal>-failure*` Signal when present.
+ */
+export function togglePlayableButtonSignalRole(
+  graph: NodeGraph,
+  nodeId: string,
+  signalId: string,
+  role?: PlayableSignal["role"],
+  timeoutSignalId?: string,
+): { graph: NodeGraph; blocked: boolean } {
+  const node = graph.nodes.find((candidate) => candidate.id === nodeId);
+  const signal = node?.signals.find((candidate) => candidate.id === signalId);
+  if (!node || !signal || signal.role === "navigation") {
+    return { graph, blocked: true };
+  }
+  const isConnected = (id: string) =>
+    graph.edges.some((edge) => edge.source.nodeId === nodeId && edge.source.signal === id);
+  if (role === "interaction" && isConnected(signalId)) {
+    return { graph, blocked: true };
+  }
+  const pairedTimeoutId =
+    timeoutSignalId ??
+    node.signals.find(
+      (candidate) =>
+        candidate.id === `${signalId}-failure` ||
+        candidate.id.startsWith(`${signalId}-failure-`),
+    )?.id;
+  const isAutoFailureSignal =
+    Boolean(pairedTimeoutId) &&
+    pairedTimeoutId !== signalId &&
+    (pairedTimeoutId === `${signalId}-failure` ||
+      pairedTimeoutId!.startsWith(`${signalId}-failure-`));
+  let next = setPlayableSignalRole(graph, nodeId, signalId, role);
+  if (
+    pairedTimeoutId &&
+    isAutoFailureSignal &&
+    (role !== "interaction" || !isConnected(pairedTimeoutId))
+  ) {
+    next = setPlayableSignalRole(next, nodeId, pairedTimeoutId, role);
+  }
+  return { graph: next, blocked: false };
+}
+
+/** Replace generated affection choice Signals while keeping navigation, interaction, and unrelated author Signals. */
+export function mergePlayableAffectionSignals(
+  existingSignals: readonly PlayableSignal[],
+  affectionSignals: readonly PlayableSignal[],
+  replacedSignalIds?: ReadonlySet<string>,
+): PlayableSignal[] {
+  const replacementIds = new Set(affectionSignals.map((signal) => signal.id));
+  const preserved = existingSignals.filter((signal) => {
+    if (replacementIds.has(signal.id)) return false;
+    if (signal.role === "interaction" || signal.role === "navigation") return true;
+    return Boolean(replacedSignalIds && !replacedSignalIds.has(signal.id));
+  });
+  return [...affectionSignals, ...preserved];
 }
 
 /**

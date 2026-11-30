@@ -79,6 +79,7 @@ export type PlayableMediaCommand =
       id: string;
       source: string;
       signal?: string;
+      signalRole?: "navigation" | "interaction";
       label: string;
       buttonText?: string;
       buttonAction?: PlayableButtonAction;
@@ -881,6 +882,9 @@ export function isPlayableHostMessage(
           typeof value.command.source === "string" &&
           (value.command.signal === undefined ||
             typeof value.command.signal === "string") &&
+          (value.command.signalRole === undefined ||
+            value.command.signalRole === "navigation" ||
+            value.command.signalRole === "interaction") &&
           typeof value.command.label === "string" &&
           (value.command.buttonText === undefined ||
             typeof value.command.buttonText === "string") &&

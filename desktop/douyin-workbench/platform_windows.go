@@ -111,6 +111,34 @@ func minimizeNativeWindow(hwnd unsafe.Pointer) {
 		_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(hwnd), 6)
 	}
 }
+
+// Electron can leave a non-minimized modal at (-32000, -32000) when its
+// owner was minimized. Raising it alone leaves its buttons off screen.
+func restoreIDEAuthDialog(user32 *syscall.LazyDLL, dialog, owner uintptr) {
+	monitorFromWindow := user32.NewProc("MonitorFromWindow")
+	if monitor, _, _ := monitorFromWindow.Call(dialog, 0); monitor != 0 { // MONITOR_DEFAULTTONULL
+		return
+	}
+	monitor, _, _ := monitorFromWindow.Call(owner, 2) // MONITOR_DEFAULTTONEAREST
+	type rect struct{ left, top, right, bottom int32 }
+	var info struct {
+		size          uint32
+		monitor, work rect
+		flags         uint32
+	}
+	info.size = uint32(unsafe.Sizeof(info))
+	var bounds rect
+	if ok, _, _ := user32.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return
+	}
+	if ok, _, _ := user32.NewProc("GetWindowRect").Call(dialog, uintptr(unsafe.Pointer(&bounds))); ok == 0 {
+		return
+	}
+	x := info.work.left + max(0, (info.work.right-info.work.left-(bounds.right-bounds.left))/2)
+	y := info.work.top + max(0, (info.work.bottom-info.work.top-(bounds.bottom-bounds.top))/2)
+	user32.NewProc("SetWindowPos").Call(dialog, 0, uintptr(x), uintptr(y), 0, 0, 0x15) // NOSIZE | NOZORDER | NOACTIVATE
+}
+
 func focusDouyinIDEWindow() {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	enumWindows := user32.NewProc("EnumWindows")
@@ -132,9 +160,16 @@ func focusDouyinIDEWindow() {
 			return 1
 		}
 		title := syscall.UTF16ToString(buf[:n])
-		if strings.Contains(title, "客户端授权") && authHWND == 0 {
-			authHWND = hwnd
-			return 0
+		if title == "客户端授权" {
+			owner, _, _ := user32.NewProc("GetWindow").Call(hwnd, 4) // GW_OWNER
+			if owner != 0 {
+				var ownerTitle [256]uint16
+				_, _, _ = getWindowText.Call(owner, uintptr(unsafe.Pointer(&ownerTitle[0])), uintptr(len(ownerTitle)))
+				if strings.Contains(syscall.UTF16ToString(ownerTitle[:]), "抖音开发者工具") {
+					authHWND, ideHWND = hwnd, owner
+					return 0
+				}
+			}
 		}
 		if strings.Contains(title, "抖音开发者工具") && ideHWND == 0 {
 			ideHWND = hwnd
@@ -147,8 +182,16 @@ func focusDouyinIDEWindow() {
 		target = ideHWND
 	}
 	if target != 0 {
+		if authHWND != 0 {
+			if iconic, _, _ := isIconic.Call(ideHWND); iconic != 0 {
+				_, _, _ = showWindowProc.Call(ideHWND, 9)
+			}
+		}
 		if iconic, _, _ := isIconic.Call(target); iconic != 0 {
 			_, _, _ = showWindowProc.Call(target, 9)
+		}
+		if authHWND != 0 {
+			restoreIDEAuthDialog(user32, authHWND, ideHWND)
 		}
 		_, _, _ = bringToTop.Call(target)
 		_, _, _ = setForeground.Call(target)

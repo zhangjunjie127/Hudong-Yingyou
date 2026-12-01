@@ -386,7 +386,7 @@ func TestOneClickImportStaysInTargetAndSeparatesAuthorization(t *testing.T) {
 		case 1:
 			return map[string]any{"codeWindows": []any{}}, nil
 		case 2:
-			return nil, fmt.Errorf("%w (90s)", errIDETimeout)
+			return interpretIDEResponse(verb, ideTimeout(verb), officialCmdOutput{TimedOut: true}, context.DeadlineExceeded, false)
 		case 3:
 			return map[string]any{"codeWindows": []any{map[string]any{"id": "late-win", "path": target}}}, nil
 		default:
@@ -745,9 +745,9 @@ func TestPendingClientAuthSkipsPrecheckAndSurfacesAuthorization(t *testing.T) {
 	var verbs []string
 	r := openNativeProjectWithHooks(context.Background(), target, func(_ context.Context, verb string, args ...string) (map[string]any, error) {
 		verbs = append(verbs, verb)
-		return nil, fmt.Errorf("%w (90s)", errIDETimeout)
+		return interpretIDEResponse(verb, ideTimeout(verb), officialCmdOutput{TimedOut: true}, context.DeadlineExceeded, false)
 	}, func() bool { return true }, func() { focused++ })
-	if r.Status != "needs-attention" || !strings.Contains(r.Detail, "客户端授权") || focused == 0 || len(verbs) != 1 || verbs[0] != "open-project-window" {
+	if r.Status != "needs-attention" || !strings.Contains(r.Detail, "允许 HudongWorkbench") || focused == 0 || len(verbs) != 1 || verbs[0] != "open-project-window" {
 		t.Fatalf("expected pending auth to skip precheck, focus IDE, and explain authorization: receipt=%+v focused=%d verbs=%v", r, focused, verbs)
 	}
 }

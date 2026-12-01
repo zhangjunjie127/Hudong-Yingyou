@@ -1,0 +1,519 @@
+/* Workbench chrome only: scene media, game controls and exported players keep their own appearance. */
+:root {
+  --canvas: #060809;
+  --surface: #0b0e10;
+  --surface-raised: #13181b;
+  --surface-hover: #1b2327;
+  --border: #242d31;
+  --border-strong: #36464d;
+  --text: #f3f7f8;
+  --text-secondary: #abb8bd;
+  --text-muted: #95a5ac;
+  --text-faint: #74868e;
+  --accent: #70e5ef;
+  --accent-ink: #061114;
+  --theme-accent: #70e5ef;
+  --theme-accent-hover: #a4f3f8;
+  --composer-border: #314149;
+  --composer-surface: #10171b;
+  --focus-ring: #70e5ef;
+  --menu-border: #35454c;
+  --menu-hover: rgb(112 229 239 / 9%);
+  --menu-surface: #11181c;
+  --menu-shadow:
+    0 16px 48px rgb(0 0 0 / 45%), inset 0 1px rgb(255 255 255 / 5%);
+  --settings-row-surface: rgb(255 255 255 / 3%);
+  --settings-row-surface-emphasis: rgb(112 229 239 / 8%);
+  --settings-switch-accent: #238b96;
+  --control-surface: #12191d;
+  --control-selected: #1b2a30;
+  --search-border: #2a373d;
+  --scrollbar-thumb: rgb(177 205 215 / 17%);
+  --scrollbar-thumb-hover: rgb(177 205 215 / 30%);
+  --chrome-glass: rgb(13 19 22 / 92%);
+  --chrome-highlight: rgb(112 229 239 / 25%);
+  --chrome-glow: 0 3px 14px rgb(72 213 233 / 12%);
+  --chrome-button: linear-gradient(
+    180deg,
+    #19282f 0%,
+    #101b22 68%,
+    #144653 100%
+  );
+  --chrome-button-ink: #effdff;
+  --chrome-button-shadow:
+    inset 0 1px rgb(227 251 255 / 12%), inset 0 -2px 3px #6ee7f3,
+    0 4px 16px rgb(73 209 229 / 13%);
+  color: var(--text);
+}
+
+:root[data-appearance="light"] {
+  --canvas: #f2f6f7;
+  --surface: #fcfefe;
+  --surface-raised: #ffffff;
+  --surface-hover: #e7f0f2;
+  --border: #d6e2e6;
+  --border-strong: #b4cbd2;
+  --text: #17272d;
+  --text-secondary: #455e68;
+  --text-muted: #526c76;
+  --text-faint: #627c85;
+  --accent: #096f7c;
+  --accent-ink: #ffffff;
+  --theme-accent: #096f7c;
+  --theme-accent-hover: #075460;
+  --composer-border: #bed3da;
+  --composer-surface: #ffffff;
+  --focus-ring: #096f7c;
+  --menu-border: #bed3da;
+  --menu-surface: #fcfefe;
+  --menu-shadow: 0 16px 48px rgb(29 71 85 / 13%), inset 0 1px white;
+  --menu-hover: rgb(9 111 124 / 7%);
+  --control-surface: #f4f8f9;
+  --control-selected: #e0eff2;
+  --search-border: #c9dce2;
+  --settings-row-surface: rgb(23 70 85 / 3%);
+  --settings-row-surface-emphasis: rgb(9 111 124 / 7%);
+  --chrome-glass: rgb(252 254 254 / 94%);
+  --chrome-highlight: rgb(9 111 124 / 24%);
+  --chrome-glow: 0 3px 14px rgb(9 111 124 / 8%);
+  --chrome-button: linear-gradient(
+    180deg,
+    #177b89 0%,
+    #09616e 74%,
+    #108d9d 100%
+  );
+  --chrome-button-shadow:
+    inset 0 1px rgb(255 255 255 / 25%), inset 0 -2px 2px rgb(128 237 248 / 65%),
+    0 4px 14px rgb(9 111 124 / 14%);
+}
+
+:root .home-shell {
+  --home-sidebar: var(--chrome-glass);
+  --home-sidebar-hover: var(--menu-hover);
+  --home-nav-muted: var(--text-muted);
+  --home-nav-active-surface: var(--control-selected);
+  --home-surface: var(--composer-surface);
+}
+
+:root .home-sidebar {
+  border-color: var(--border);
+  background: var(--chrome-glass);
+  color: var(--text-secondary);
+}
+
+:root .home-sidebar-brand {
+  color: var(--text);
+}
+
+:root:not([data-appearance="light"]) .home-sidebar-brand img {
+  opacity: 1;
+  filter: drop-shadow(0 0 7px rgb(112 229 239 / 40%));
+}
+
+:root .home-sidebar nav {
+  gap: 4px;
+}
+
+:root button.home-nav-item {
+  position: relative;
+  min-height: 38px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+:root button.home-nav-item:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root button.home-nav-item-active,
+:root button.home-nav-item-active:hover {
+  border-color: var(--chrome-highlight);
+  background: var(--control-selected);
+  box-shadow:
+    inset 2px 0 var(--theme-accent),
+    inset 0 1px rgb(255 255 255 / 4%);
+  color: var(--text);
+}
+
+:root .home-nav-item-active .home-nav-icon {
+  background: var(--theme-accent);
+  filter: drop-shadow(0 0 4px var(--chrome-highlight));
+}
+
+:root
+  :is(.home-sidebar-account, .sidebar-page-header, .studio-section-heading) {
+  border-color: var(--border);
+}
+
+:root .home-sidebar-account-name {
+  color: var(--text-secondary);
+}
+
+:root :is(.sidebar-page-header h1, .home-start h1, .studio-section-heading h2) {
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+:root .home-start h1 {
+  font-size: 32px;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+:root .sidebar-page-header:not(.sidebar-page-header-breadcrumb) {
+  border-bottom: 1px solid var(--border);
+}
+
+:root :is(.projects-search, .projects-type-filter, .projects-icon-button) {
+  border: 1px solid var(--search-border);
+  border-radius: 6px;
+  background: var(--control-surface);
+  color: var(--text-secondary);
+}
+
+:root .projects-search:focus-within {
+  border-color: var(--theme-accent);
+  box-shadow: 0 0 0 2px var(--menu-hover);
+}
+
+:root .project-card-preview,
+:root .project-card-new-art {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  box-shadow: inset 0 1px rgb(255 255 255 / 5%);
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+:root .project-card-open:hover {
+  opacity: 1;
+}
+
+:root .project-card:is(:hover, :focus-within) .project-card-preview {
+  border-color: var(--chrome-highlight);
+  box-shadow: var(--chrome-glow);
+}
+
+:root .project-card-new-art {
+  position: relative;
+  background: var(--chrome-button);
+}
+
+:root .project-card-new-art svg {
+  box-sizing: content-box;
+  padding: 13px;
+  border: 1px solid var(--chrome-highlight);
+  border-radius: 8px;
+  background: var(--chrome-glass);
+  color: var(--theme-accent);
+  box-shadow:
+    var(--chrome-glow),
+    inset 0 1px rgb(255 255 255 / 7%);
+}
+
+:root .project-card-new:hover .project-card-new-art,
+:root .project-card-new:focus-visible .project-card-new-art {
+  border-color: var(--theme-accent);
+  background: var(--chrome-button);
+  box-shadow: var(--chrome-button-shadow);
+}
+
+:root :is(.project-card-name, .project-card-new strong) {
+  font-weight: 600;
+}
+
+:root
+  :is(
+    .home-sidebar-account-popover,
+    .home-project-type-menu,
+    .project-card-actions-menu,
+    .projects-sort-menu,
+    .library-asset-actions-menu,
+    .library-dialog-actions-menu,
+    .project-switcher-popover,
+    .conversation-popover,
+    .selected-text-menu,
+    .composer-command-menu,
+    .model-selector-menu,
+    .model-selector-submenu,
+    .viewport-menu-popover,
+    .preview-location-popover,
+    .story-add-node-menu,
+    .story-add-node-submenu,
+    .project-create-dialog,
+    .project-settings-dialog,
+    .library-delete-dialog,
+    .library-dialog,
+    .sign-in-dialog,
+    .plugin-install-dialog,
+    .story-video-picker
+  ) {
+  border: 1px solid var(--menu-border);
+  border-radius: 8px;
+  background: var(--chrome-glass);
+  box-shadow: var(--menu-shadow);
+  backdrop-filter: blur(18px);
+}
+
+:root
+  :is(
+    .project-create-backdrop,
+    .project-settings-backdrop,
+    .library-dialog-backdrop
+  ) {
+  background: rgb(0 4 6 / 70%);
+}
+
+:root
+  :is(
+    .project-create-submit,
+    .project-settings-submit,
+    .sign-in-submit,
+    .settings-primary-button,
+    .settings-provider-button,
+    .settings-provider-row > button.is-primary,
+    .settings-connection-action.is-primary,
+    .settings-add-button,
+    .plugin-install-submit,
+    .plugin-detail-primary,
+    .onboarding-primary-button,
+    .story-tree-panel button.is-primary,
+    .story-tree-empty-actions > button
+  ) {
+  border: 1px solid var(--chrome-highlight);
+  border-radius: 6px;
+  background: var(--chrome-button);
+  color: var(--chrome-button-ink);
+  box-shadow: var(--chrome-button-shadow);
+  transition:
+    border-color 160ms ease,
+    filter 160ms ease,
+    box-shadow 160ms ease;
+}
+
+:root
+  :is(
+    .project-create-submit,
+    .project-settings-submit,
+    .sign-in-submit,
+    .settings-primary-button,
+    .settings-provider-button,
+    .settings-add-button,
+    .plugin-install-submit,
+    .plugin-detail-primary,
+    .onboarding-primary-button,
+    .story-tree-panel button.is-primary,
+    .story-tree-empty-actions > button
+  ):hover:not(:disabled) {
+  border-color: var(--theme-accent);
+  filter: brightness(1.12);
+}
+
+:root
+  :is(
+    .project-create-submit,
+    .project-settings-submit,
+    .sign-in-submit,
+    .settings-primary-button,
+    .settings-provider-button,
+    .settings-add-button,
+    .plugin-install-submit,
+    .plugin-detail-primary,
+    .onboarding-primary-button,
+    .story-tree-panel button.is-primary,
+    .story-tree-empty-actions > button
+  ):disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+:root :is(.prompt-box-home, .prompt-box-project) .send-button {
+  border: 1px solid var(--chrome-highlight);
+  background: var(--chrome-button);
+  color: var(--chrome-button-ink);
+  box-shadow: var(--chrome-button-shadow);
+}
+
+:root :is(.prompt-box-home, .prompt-box-project) .send-button:disabled {
+  border-color: var(--border);
+  background: var(--control-surface);
+  color: var(--text-faint);
+  box-shadow: none;
+}
+
+:root :is(.prompt-box-home, .prompt-box-project, .composer) {
+  border-color: var(--composer-border);
+  background: var(--composer-surface);
+  box-shadow: inset 0 1px rgb(255 255 255 / 5%);
+}
+
+:root :is(.prompt-box-home, .prompt-box-project):focus-within {
+  border-color: var(--chrome-highlight);
+  box-shadow:
+    0 0 0 1px var(--chrome-highlight),
+    var(--chrome-glow);
+}
+
+:root
+  :is(
+    .project-create-name input,
+    .settings-image-form input,
+    .settings-provider-access,
+    .settings-search-input,
+    .sign-in-form input
+  ) {
+  border-color: var(--border-strong);
+  background: var(--control-surface);
+  color: var(--text);
+}
+
+:root
+  :is(
+    .pane-header,
+    .viewer-header,
+    .story-tree-header,
+    .story-tree-tabs,
+    .story-tree-toolbar
+  ) {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+:root
+  :is(
+    .agent-pane,
+    .viewer-pane,
+    .story-tree-panel,
+    .workspace-agent-side-panel
+  ) {
+  background: var(--surface);
+}
+
+:root .interactive-story-canvas {
+  background-color: var(--canvas);
+}
+
+:root .playable-node-card {
+  border-color: var(--border-strong);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
+}
+
+:root .playable-node-card.is-selected {
+  border-color: var(--theme-accent);
+  box-shadow:
+    0 0 0 1px var(--chrome-highlight),
+    var(--chrome-glow);
+}
+
+:root .story-tree-tabs button.is-active {
+  border-color: var(--chrome-highlight);
+  background: var(--control-selected);
+  color: var(--theme-accent);
+}
+
+:root .project-create-types button.is-active {
+  border-color: var(--chrome-highlight);
+  background: var(--control-selected);
+  color: var(--theme-accent);
+}
+
+:root .sign-in-brand-panel {
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+:root .sign-in-brand-name {
+  color: var(--text-muted);
+}
+
+:root :is(.home-start-blank, .studio-text-link):hover {
+  color: var(--theme-accent);
+}
+
+:root :is(.settings-toggle, .plugin-switch) {
+  --settings-switch-accent: var(--theme-accent);
+}
+
+:root
+  :is(
+    .settings-toggle input:checked + span,
+    .plugin-switch[aria-checked="true"]
+  ) {
+  background: var(--settings-switch-accent);
+}
+
+:root
+  :where(button, a[href], input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --chrome-glass: var(--surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root
+    :is(
+      .home-nav-item,
+      .project-card-preview,
+      .project-card-new-art,
+      .project-create-submit,
+      .sign-in-submit
+    ) {
+    transition: none;
+  }
+}
+
+@media (max-width: 720px) {
+  :root .home-start h1 {
+    font-size: 26px;
+  }
+
+  :root button.home-nav-item {
+    min-height: 32px;
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+  }
+
+  :root .home-sidebar > nav {
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  :root .home-sidebar-header-spacer {
+    display: none;
+  }
+
+  :root .projects-controls {
+    flex-wrap: wrap;
+  }
+
+  :root .sidebar-page-title-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  :root .projects-search {
+    flex: 1 1 120px;
+    width: auto;
+  }
+}

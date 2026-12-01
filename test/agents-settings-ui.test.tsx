@@ -97,7 +97,7 @@ const row = (name: string) =>
       name,
   );
 
-it("lists puteng game's own agent with its default model above the coding agent CLIs", async () => {
+it("lists PuTeng Game's own agent with its default model above the coding agent CLIs", async () => {
   catalog = {
     models: [gpt, sonnet],
     defaultModel: { provider: "openai", id: "gpt-5" },
@@ -108,16 +108,16 @@ it("lists puteng game's own agent with its default model above the coding agent 
   const names = [
     ...host.querySelectorAll(".settings-provider-name > span"),
   ].map((item) => item.textContent);
-  expect(names).toEqual(["puteng game", "Claude Code", "Codex"]);
+  expect(names).toEqual(["PuTeng Game", "Claude Code", "Codex"]);
   expect(
-    row("puteng game")!.querySelector(".settings-provider-details"),
+    row("PuTeng Game")!.querySelector(".settings-provider-details"),
   ).toBeNull();
-  expect(row("puteng game")!.querySelector("small")?.textContent).toBe("Default");
+  expect(row("PuTeng Game")!.querySelector("small")?.textContent).toBe("Default");
   expect(
     row("Claude Code")!.querySelector(".settings-provider-name small"),
   ).toBeNull();
   await act(async () =>
-    row("puteng game")!
+    row("PuTeng Game")!
       .querySelector<HTMLButtonElement>('button[aria-label="Manage models"]')!
       .click(),
   );
@@ -132,7 +132,7 @@ it("marks the CLI new conversations start with and opens its settings", async ()
   };
   const onViewChange = vi.fn();
   await render(onViewChange);
-  expect(row("puteng game")!.querySelector("small")).toBeNull();
+  expect(row("PuTeng Game")!.querySelector("small")).toBeNull();
   expect(
     row("Claude Code")!.querySelector(".settings-provider-name small")
       ?.textContent,
@@ -145,20 +145,20 @@ it("marks the CLI new conversations start with and opens its settings", async ()
   expect(onViewChange).toHaveBeenCalledWith({ page: "agent", id: "codex-cli" });
 });
 
-it("waits for a CLI still listing its models before marking puteng game as the default", async () => {
+it("waits for a CLI still listing its models before marking PuTeng Game as the default", async () => {
   catalog = {
     models: [gpt],
     loadingRuntimes: ["claude-code-cli"],
     defaultReasoningLevel: "medium",
   };
   await render();
-  expect(row("puteng game")!.querySelector("small")).toBeNull();
+  expect(row("PuTeng Game")!.querySelector("small")).toBeNull();
 });
 
-it("asks for a provider when puteng game has no models", async () => {
+it("asks for a provider when PuTeng Game has no models", async () => {
   catalog = { models: [sonnet], defaultReasoningLevel: "medium" };
   await render();
-  expect(row("puteng game")!.textContent).toContain(
+  expect(row("PuTeng Game")!.textContent).toContain(
     "No models yet. Connect a provider in Providers & Models.",
   );
 });

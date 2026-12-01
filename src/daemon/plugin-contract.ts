@@ -16,11 +16,11 @@ export function pluginCompatibilityIssue(
 ): string | undefined {
   const format = manifest.formatVersion ?? 1;
   if (format > PLUGIN_FORMAT_VERSION)
-    return `Plugin format ${format} requires a newer puteng game version (supported: ${PLUGIN_FORMAT_VERSION})`;
+    return `Plugin format ${format} requires a newer PuTeng Game version (supported: ${PLUGIN_FORMAT_VERSION})`;
   if (
     manifest.minimumHostVersion &&
     isNewerPluginVersion(manifest.minimumHostVersion, hostVersion)
   )
-    return `Plugin requires puteng game ${manifest.minimumHostVersion} or newer (installed: ${hostVersion})`;
+    return `Plugin requires PuTeng Game ${manifest.minimumHostVersion} or newer (installed: ${hostVersion})`;
   return undefined;
 }

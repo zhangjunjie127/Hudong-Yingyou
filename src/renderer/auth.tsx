@@ -92,6 +92,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else if (session) {
         setPendingProvider(undefined);
         settleAccessTokenRequest(session.access_token);
+        if (event === "SIGNED_IN") {
+          window.history.replaceState({}, "", "#/");
+          window.location.reload();
+        }
       }
     });
     return () => {
@@ -158,6 +162,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function signInLocally(): void {
     try { localStorage.setItem(LOCAL_SESSION_KEY, "signed-in"); } catch { /* A session still works without storage. */ }
+    if (window.location.hash !== "#/") {
+      window.location.replace("#/");
+    }
     setState({ status: "signed-in", user: LOCAL_DEBUG_USER });
     settleAccessTokenRequest(LOCAL_DEBUG_ACCESS_TOKEN);
     setPageMode("sign-in");
@@ -321,9 +328,7 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   function entered() {
-    if (!window.location.hash || window.location.hash === "#/") {
-      window.history.replaceState({}, "", "#/projects");
-    }
+    window.history.replaceState({}, "", "#/");
     channel.current?.postMessage("session-changed");
     window.location.reload();
   }

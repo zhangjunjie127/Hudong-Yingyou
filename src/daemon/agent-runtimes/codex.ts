@@ -286,7 +286,7 @@ export class CodexDriver implements NativeDriver {
   }): void {
     if (response.activePermissionProfile?.id !== this.#writeProfile)
       throw new Error(
-        "Codex did not activate puteng game's filesystem permissions. Update Codex to a version supporting named permission profiles, then check again in Settings.",
+        "Codex did not activate PuTeng Game's filesystem permissions. Update Codex to a version supporting named permission profiles, then check again in Settings.",
       );
   }
 

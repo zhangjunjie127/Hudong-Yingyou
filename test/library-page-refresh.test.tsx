@@ -114,6 +114,7 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   loadLibraryAssets.mockReset().mockResolvedValue([]);
   listLibrarySourceFolders.mockReset().mockResolvedValue({});
@@ -126,6 +127,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 it("shows files added to a selected local folder without reloading the Library page", async () => {
@@ -155,15 +157,52 @@ it("shows files added to a selected local folder without reloading the Library p
   expect(container.querySelector('[data-asset="new-local-image"]')).not.toBeNull();
 });
 
-it("places video, audio, image, UI and 3D model filters in the left tabs", async () => {
+it("only places all, video, audio and image filters in the left tabs", async () => {
   await act(async () => root.render(<LibraryPage onNavigate={vi.fn()} />));
 
   expect(
     [...container.querySelectorAll<HTMLButtonElement>(".library-category-tab")].map(
       (tab) => tab.dataset.libraryTab,
     ),
-  ).toEqual(["all", "video", "audio", "image", "ui", "model"]);
+  ).toEqual(["all", "video", "audio", "image"]);
   expect(
     container.querySelector("[data-toolbar-filters]")?.getAttribute("data-toolbar-filters"),
   ).toBe("");
+});
+
+it("keeps existing UI and model assets visible in All without their category entries", async () => {
+  const base = {
+    size: 12,
+    createdAt: new Date(0).toISOString(),
+    origin: "local" as const,
+  };
+  loadLibraryAssets.mockResolvedValue([
+    { ...base, id: "existing-ui", assetId: "existing-ui", name: "button.png", path: "button.png", mediaType: "image", contentType: "image/png", category: "ui" },
+    { ...base, id: "existing-model", assetId: "existing-model", name: "actor.glb", path: "actor.glb", mediaType: "model", contentType: "model/gltf-binary" },
+  ]);
+  await act(async () => root.render(<LibraryPage onNavigate={vi.fn()} />));
+
+  expect(container.querySelector('[data-asset="existing-ui"]')).not.toBeNull();
+  expect(container.querySelector('[data-asset="existing-model"]')).not.toBeNull();
+  expect(container.querySelector('[data-library-tab="ui"], [data-library-tab="model"]')).toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-library-tab="image"]')!.click());
+  expect(container.querySelectorAll("[data-asset]")).toHaveLength(0);
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-library-tab="all"]')!.click());
+  expect(container.querySelectorAll("[data-asset]")).toHaveLength(2);
+});
+
+it("wraps keyboard navigation through the four remaining tabs", async () => {
+  await act(async () => root.render(<LibraryPage onNavigate={vi.fn()} />));
+  const tabs = container.querySelector('[role="tablist"]')!;
+  await act(async () => {
+    tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  });
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-library-tab")).toBe("image");
+  expect(document.activeElement?.getAttribute("data-library-tab")).toBe("image");
+  await act(async () => {
+    tabs.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("data-library-tab")).toBe("all");
+  expect(document.activeElement?.getAttribute("data-library-tab")).toBe("all");
 });

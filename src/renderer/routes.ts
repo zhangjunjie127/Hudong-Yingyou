@@ -8,7 +8,7 @@ export type SidebarPage =
   | "interactive-story";
 
 export type SettingsSection = "account" | "billing" | "appearance" | "providers" | "agents" | "web-search" | "network" | "plugins" | "about";
-export type AppNavigationTarget = SidebarPage | "settings";
+export type AppNavigationTarget = SidebarPage | "settings" | { page: "settings"; section: SettingsSection };
 export type ProjectSort = "updated" | "name";
 export interface ProjectListFilters {
   projectType?: ProjectType;

@@ -754,7 +754,7 @@ export class ProjectManager {
       throw new ProjectWorkspaceError("The filesystem root cannot be used as a workspace");
     }
     if (pathsOverlap(workspacePath, this.#projectsDirectory)) {
-      throw new ProjectWorkspaceError("puteng game's project storage cannot be used as a workspace");
+      throw new ProjectWorkspaceError("PuTeng Game's project storage cannot be used as a workspace");
     }
     const owner = this.#workspaceOwner(workspacePath);
     if (owner) throw new ProjectWorkspaceError(`This folder is already the workspace of “${owner.name}”`);

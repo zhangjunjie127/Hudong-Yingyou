@@ -1,5 +1,5 @@
-import { MoreHorizontal, UserRound, Wrench } from "./icons.js";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { InfoCircle, MoreHorizontal, Palette, UserRound } from "./icons.js";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAuth } from "./auth.js";
 import { type AppNavigationTarget, type SidebarPage } from "./routes.js";
 import { UserAvatar } from "./user-avatar.js";
@@ -15,6 +15,11 @@ const DEFAULT_SIDEBAR_WIDTH = 240;
 const MIN_SIDEBAR_WIDTH = 208;
 const MAX_SIDEBAR_WIDTH = 272;
 const SIDEBAR_WIDTH_STORAGE_KEY = "ohmygame-sidebar-width";
+const ACCOUNT_MENU_ITEMS = [
+  { section: "account", label: "settings.nav.account", icon: UserRound },
+  { section: "appearance", label: "settings.nav.appearance", icon: Palette },
+  { section: "about", label: "settings.nav.about", icon: InfoCircle },
+] as const;
 
 export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
   const auth = useAuth();
@@ -23,6 +28,8 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   const account = useRef<HTMLDivElement>(null);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
+  const accountMenuId = useId();
   const sidebarWidthRef = useRef(sidebarWidth);
   const resizingRef = useRef(false);
 
@@ -38,12 +45,35 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
 
   useEffect(() => {
     if (!accountMenuOpen) return;
-    const close = (event: MouseEvent) => {
+    account.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const close = (event: PointerEvent) => {
       if (!account.current?.contains(event.target as Node)) setAccountMenuOpen(false);
     };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
   }, [accountMenuOpen]);
+
+  function handleAccountKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === "Escape" && accountMenuOpen) {
+      event.preventDefault();
+      setAccountMenuOpen(false);
+      accountTrigger.current?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (!accountMenuOpen) {
+      if (event.target !== accountTrigger.current) return;
+      event.preventDefault();
+      setAccountMenuOpen(true);
+      return;
+    }
+    event.preventDefault();
+    const items = Array.from(account.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[index]?.focus();
+  }
 
   function resize(clientX: number): void {
     const shell = sidebar.current?.parentElement;
@@ -83,8 +113,8 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
       {resizing ? <div className="home-sidebar-resize-shield" /> : null}
       <div className="home-sidebar-header-spacer" aria-hidden="true" />
       <div className="home-sidebar-brand">
-        <img src={brandMark} alt="puteng game" />
-        <span>puteng game</span>
+        <img src={brandMark} alt="PuTeng Game" />
+        <span>PuTeng Game</span>
       </div>
       <nav aria-label={t("sidebar.mainNavigation")}>
         <NavigationItem active={active === "home"} icon="home" label={t("sidebar.home")} onClick={() => onNavigate("home")} />
@@ -92,47 +122,39 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
         <NavigationItem active={active === "library"} icon="library" label={t("sidebar.library")} onClick={() => onNavigate("library")} />
         <NavigationItem active={active === "interactive-story"} icon="interactive-story" label={t("projectType.interactive-story")} onClick={() => onNavigate("interactive-story")} />
       </nav>
-      {auth.state.status === "signed-in" ? (
-        <div className="home-sidebar-account" ref={account}>
-          <button className="home-sidebar-account-main" type="button" aria-label={t("sidebar.openAccountMenu")} aria-expanded={accountMenuOpen} onClick={() => {
+      <div className="home-sidebar-account" ref={account} onKeyDown={handleAccountKeyDown} onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setAccountMenuOpen(false);
+      }}>
+        {auth.state.status === "signed-in" ? (
+          <button className="home-sidebar-account-main" type="button" ref={accountTrigger} aria-label={t("sidebar.openAccountMenu")} aria-haspopup="menu" aria-controls={accountMenuOpen ? accountMenuId : undefined} aria-expanded={accountMenuOpen} onClick={() => {
             setAccountMenuOpen((open) => !open);
           }}>
             <UserAvatar className="home-sidebar-avatar" name={auth.state.user.name} avatarUrl={auth.state.user.avatarUrl} />
             <span className="home-sidebar-account-name" title={auth.state.user.email}>{auth.state.user.name}</span>
           </button>
-          <button className="home-sidebar-account-menu" type="button" aria-label={t("sidebar.applicationMenu")} aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={16} /></button>
-          {accountMenuOpen ? (
-            <div className="home-sidebar-account-popover" role="menu">
-              <button type="button" role="menuitem" onClick={() => {
+        ) : (
+          <>
+            <button className="home-sidebar-sign-in-main" type="button" onClick={auth.openSignIn} disabled={auth.state.status === "loading"}>
+              <span className="home-sidebar-signed-out-icon" aria-hidden="true"><UserRound size={16} /></span>
+              <span className="home-sidebar-account-name">{auth.state.status === "loading" ? t("sidebar.loadingAccount") : t("common.signIn")}</span>
+            </button>
+            <button className="home-sidebar-account-menu" type="button" ref={accountTrigger} aria-label={t("sidebar.applicationMenu")} aria-haspopup="menu" aria-controls={accountMenuOpen ? accountMenuId : undefined} aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={16} /></button>
+          </>
+        )}
+        {accountMenuOpen ? (
+          <div className="home-sidebar-account-popover" id={accountMenuId} role="menu" aria-label={t("sidebar.applicationMenu")}>
+            {ACCOUNT_MENU_ITEMS.map(({ section, label, icon: Icon }) => (
+              <button type="button" role="menuitem" tabIndex={-1} key={section} onClick={() => {
                 setAccountMenuOpen(false);
-                onNavigate("settings");
+                onNavigate({ page: "settings", section });
               }}>
-                <Wrench size={16} />
-                <span>{t("common.settings")}</span>
+                <Icon size={16} />
+                <span>{t(label)}</span>
               </button>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="home-sidebar-account" ref={account}>
-          <button className="home-sidebar-sign-in-main" type="button" onClick={auth.openSignIn} disabled={auth.state.status === "loading"}>
-            <span className="home-sidebar-signed-out-icon" aria-hidden="true"><UserRound size={16} /></span>
-            <span className="home-sidebar-account-name">{auth.state.status === "loading" ? t("sidebar.loadingAccount") : t("common.signIn")}</span>
-          </button>
-          <button className="home-sidebar-account-menu" type="button" aria-label={t("sidebar.applicationMenu")} aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}><MoreHorizontal size={16} /></button>
-          {accountMenuOpen ? (
-            <div className="home-sidebar-account-popover" role="menu">
-              <button type="button" role="menuitem" onClick={() => {
-                setAccountMenuOpen(false);
-                onNavigate("settings");
-              }}>
-                <Wrench size={16} />
-                <span>{t("common.settings")}</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-      )}
+            ))}
+          </div>
+        ) : null}
+      </div>
       <div
         className="home-sidebar-resizer"
         role="separator"

@@ -99,6 +99,9 @@ describe("text generation", () => {
     const [selectedModel, request] = completeSimple.mock.calls[0]!;
     expect(selectedModel).toBe(model);
     expect(request.systemPrompt).toContain("Do not add an operation button when the source or author instruction does not call for one.");
+    expect(request.systemPrompt).toContain("concrete want, resistance, and change");
+    expect(request.systemPrompt).toContain("End on a consequence or newly revealed fact");
+    expect(request.systemPrompt).toContain("plant fair clues before a reversal");
     expect(JSON.parse(request.messages[0]!.content as string)).toMatchObject({
       mode: "draft",
       instruction: "写出进入木屋后发现门锁异常的互动场景。",
@@ -788,6 +791,15 @@ describe("novel adaptation", () => {
     expect(novel.branchOptionCounts).toEqual([3]);
     expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain(
       "Each meaningful branch point has 2 to 4 branches",
+    );
+    expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain(
+      "Establish a specific audience-facing story promise",
+    );
+    expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain(
+      "each major scene should change the situation rather than restate it",
+    );
+    expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain(
+      "Vary the hook and plant evidence before reversals",
     );
   });
 

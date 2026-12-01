@@ -38,6 +38,17 @@ function props(overrides: Partial<ComponentProps<typeof SignInPage>> = {}): Comp
 }
 
 describe("Sign-in page", () => {
+  it("keeps the brand headline without a brand footer", async () => {
+    await act(async () => root.render(<SignInPage {...props()} />));
+    const brand = container.querySelector(".sign-in-brand-panel");
+    expect(brand?.getAttribute("aria-label")).toBe("PuTeng Game");
+    expect(brand?.querySelector(".sign-in-brand-name")?.textContent).toBe("PuTeng Game");
+    expect(brand?.querySelector("h1")?.textContent).toBe(t("signIn.brandLine"));
+    expect(brand?.querySelector(".sign-in-poster")).not.toBeNull();
+    expect(brand?.querySelector(".sign-in-brand-mark")).not.toBeNull();
+    expect(brand?.querySelector(".sign-in-brand-footer")).toBeNull();
+  });
+
   it("renders the account login and offers registration and password recovery", async () => {
     const view = props();
     await act(async () => root.render(<SignInPage {...view} />));
@@ -59,6 +70,36 @@ describe("Sign-in page", () => {
     expect(container.querySelector('input[type="email"]')).toBeNull();
     expect(container.querySelector('input[name="new-password"]')).not.toBeNull();
     expect(container.querySelector('input[name="confirm-password"]')).not.toBeNull();
+  });
+
+  it("toggles password visibility without submitting", async () => {
+    const view = props();
+    await act(async () => root.render(<SignInPage {...view} />));
+    const password = container.querySelector<HTMLInputElement>('input[name="password"]')!;
+    const toggle = container.querySelector<HTMLButtonElement>(".sign-in-password-toggle")!;
+    expect(password.type).toBe("password");
+    expect(toggle.getAttribute("aria-label")).toBe(t("signIn.showPassword"));
+    await act(async () => toggle.click());
+    expect(password.type).toBe("text");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe(t("signIn.hidePassword"));
+    expect(view.onSubmit).not.toHaveBeenCalled();
+    await act(async () => toggle.click());
+    expect(password.type).toBe("password");
+  });
+
+  it("keeps credential submission, status and busy states", async () => {
+    const view = props({ error: "Sign-in failed", notice: "Try again" });
+    await act(async () => root.render(<SignInPage {...view} />));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Sign-in failed");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Try again");
+    await act(async () => {
+      container.querySelector<HTMLFormElement>(".sign-in-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(view.onSubmit).toHaveBeenCalledWith("", "", "");
+    await act(async () => root.render(<SignInPage {...props({ busy: true })} />));
+    expect(container.querySelector<HTMLButtonElement>(".sign-in-submit")?.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>(".sign-in-password-toggle")?.disabled).toBe(true);
   });
 
   it("shows only assigned username and password controls when accounts are managed manually", async () => {

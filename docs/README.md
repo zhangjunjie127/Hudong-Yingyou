@@ -47,6 +47,10 @@ Projects URL preserves its type filter, search (`q`), and name sorting
 
 ## Architecture and feature guides
 
+[Workbench appearance](workbench-appearance.md) covers the black-and-cyan browser
+theme, appearance preferences, and the boundary between editor chrome and game
+content.
+
 [Git changes in Code](workspace-git.md) covers the read-only project changes
 view, its comparison baseline and refresh behavior.
 

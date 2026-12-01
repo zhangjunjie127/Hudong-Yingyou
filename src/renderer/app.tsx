@@ -106,8 +106,8 @@ export function App() {
   }
 
   function navigateToSidebarPage(page: AppNavigationTarget): void {
-    if (page === "settings") {
-      const hash = settingsHash(DEFAULT_SETTINGS_SECTION);
+    if (page === "settings" || typeof page === "object") {
+      const hash = settingsHash(typeof page === "object" ? page.section : DEFAULT_SETTINGS_SECTION);
       navigate(hash, { state: { settingsEntry: true } });
       return;
     }

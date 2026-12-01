@@ -5,7 +5,7 @@ function prompt(project: Parameters<typeof appendSystemPromptForProject>[0]): st
   return appendSystemPromptForProject(project).join("\n\n");
 }
 
-describe("puteng game system prompt", () => {
+describe("PuTeng Game system prompt", () => {
   it("preserves shared interaction guidance for every project type", () => {
     for (const type of ["general", "web-game", "godot-game", "interactive-story", "asset-canvas"] as const) {
       const text = prompt({ type });
@@ -40,7 +40,7 @@ describe("puteng game system prompt", () => {
 
     expect(text).toContain("create and evolve browser games");
     expect(text).toContain("smallest reliable change");
-    expect(text).toContain("puteng game owns the dev server");
+    expect(text).toContain("PuTeng Game owns the dev server");
     expect(text).toContain("inside an iframe of any size");
     expect(text).toContain("__OHMYGAME_PLAYTEST__");
     expect(text).toContain("the workspace root");
@@ -108,6 +108,6 @@ describe("puteng game system prompt", () => {
     expect(text).toContain("<editor-context>");
     expect(text).toContain("drawing");
     expect(text).not.toContain("create and evolve browser games");
-    expect(text).not.toContain("puteng game owns the dev server");
+    expect(text).not.toContain("PuTeng Game owns the dev server");
   });
 });

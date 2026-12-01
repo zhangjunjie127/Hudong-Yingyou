@@ -111,7 +111,7 @@ function AgentList({
             </span>
             <span className="settings-provider-copy">
               <strong className="settings-provider-name">
-                <span>puteng game</span>
+                <span>PuTeng Game</span>
                 {settled && !defaultAgent ? (
                   <small>{t("agents.default")}</small>
                 ) : null}

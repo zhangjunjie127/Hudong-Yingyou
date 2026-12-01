@@ -63,7 +63,7 @@ export function handoffSummary(
   );
   return [
     "<conversation-handoff>",
-    "This conversation began with another agent in puteng game. You are continuing it. Here is what was said so far; the workspace files show what was built. Do not redo finished work.",
+    "This conversation began with another agent in PuTeng Game. You are continuing it. Here is what was said so far; the workspace files show what was built. Do not redo finished work.",
     ...(omitted > 0
       ? [`(${omitted} earlier turn${omitted === 1 ? "" : "s"} omitted)`]
       : []),

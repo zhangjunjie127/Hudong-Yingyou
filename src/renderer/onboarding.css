@@ -109,12 +109,15 @@
   animation: onboarding-demo-gather var(--demo-duration) ease both;
 }
 .onboarding-demo-play .onboarding-demo-morph {
-  fill: var(--text);
+  fill: var(--demo-ground);
+  opacity: 0;
   animation: onboarding-demo-morph var(--demo-duration) ease both;
 }
-.onboarding-demo-logo-details {
-  fill: var(--canvas);
-  animation: onboarding-demo-logo-details var(--demo-duration) ease both;
+.onboarding-demo-logo {
+  animation: onboarding-demo-logo var(--demo-duration) ease both;
+}
+:root[data-appearance="light"] .onboarding-demo-logo {
+  filter: brightness(0) saturate(100%);
 }
 .onboarding-demo-wordmark {
   fill: var(--text);
@@ -223,16 +226,14 @@
 @keyframes onboarding-demo-morph {
   0%,
   56% {
-    d: var(--demo-island-outline);
-    fill: var(--demo-ground);
+    opacity: 1;
   }
   74%,
   100% {
-    d: var(--demo-logo-outline);
-    fill: var(--text);
+    opacity: 0;
   }
 }
-@keyframes onboarding-demo-logo-details {
+@keyframes onboarding-demo-logo {
   0%,
   67% {
     opacity: 0;

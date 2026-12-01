@@ -47,7 +47,8 @@ func ideTimeout(verb string) time.Duration {
 }
 
 func isFatalIDEBlock(err error) bool {
-	if err == nil {
+	// Timeout guidance mentions login and authorization even when neither is confirmed.
+	if err == nil || errors.Is(err, errIDETimeout) {
 		return false
 	}
 	if errors.Is(err, errIDEAuthorization) || errors.Is(err, errIDELogin) {

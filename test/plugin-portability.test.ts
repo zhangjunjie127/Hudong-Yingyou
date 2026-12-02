@@ -302,7 +302,7 @@ describe("plugin portability", () => {
     await packageAt(root);
     const backup = {
       version: 1,
-      marketplace: { id: "ohmygame", displayName: "puteng game" },
+      marketplace: { id: "ohmygame", displayName: "PuTeng Game" },
       settings: { enabled: true, components: {} },
       values: {},
     };
@@ -434,7 +434,7 @@ describe("plugin contract and dependency checks", () => {
         { ...manifest, minimumHostVersion: "1.0.0" },
         "1.0.0-beta.1",
       ),
-    ).toContain("requires puteng game");
+    ).toContain("requires PuTeng Game");
     expect(
       pluginCompatibilityIssue(
         { ...manifest, minimumHostVersion: "1.0.0-beta.1" },
@@ -449,7 +449,7 @@ describe("plugin contract and dependency checks", () => {
     await expect(env.local.install(root)).rejects.toThrow("Plugin format 2");
     await packageAt(root, { ...manifest, minimumHostVersion: "999.0.0" });
     await expect(env.local.install(root)).rejects.toThrow(
-      "requires puteng game 999.0.0",
+      "requires PuTeng Game 999.0.0",
     );
   });
 

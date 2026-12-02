@@ -70,7 +70,7 @@ function godotPlugin(): PluginDetail {
     name: "godot",
     displayName: "Godot",
     description: "Connect the agent to the Godot editor.",
-    marketplace: { id: "ohmygame", displayName: "puteng game" },
+    marketplace: { id: "ohmygame", displayName: "PuTeng Game" },
     source: { type: "builtIn" },
     installed: true,
     enabled: true,

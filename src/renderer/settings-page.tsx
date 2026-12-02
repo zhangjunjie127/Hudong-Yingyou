@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, Check, ExternalLink, InfoCircle, Palette, UserRound } from "./icons.js";
+import { useState } from "react";
+import { ArrowLeft, Check, ExternalLink } from "./icons.js";
 import { useAuth } from "./auth.js";
 import { localTenantMode } from "./local-tenant-session.js";
 import { LocalTenantEmailSettings } from "./local-tenant-email-settings.js";
-import { readSidebarWidth } from "./app-sidebar.js";
 import { ModelsSettings, type ModelsView } from "./models-settings.js";
 import { AgentsSettings, type AgentsView } from "./agents-settings.js";
 import type { SettingsSection } from "./routes.js";
@@ -27,12 +26,6 @@ const LANGUAGE_OPTIONS: readonly { value: LanguagePreference; label: string }[] 
   { value: "zh-CN", label: "简体中文" },
 ];
 
-const SETTINGS_SECTIONS: Array<{ section: SettingsSection; label: string; icon: typeof UserRound }> = [
-  { section: "account", label: t("settings.nav.account"), icon: UserRound },
-  { section: "appearance", label: t("settings.nav.appearance"), icon: Palette },
-  { section: "about", label: t("settings.nav.about"), icon: InfoCircle },
-];
-
 export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPluginChange, onTryPlugin }: {
   section: SettingsSection;
   pluginId?: string;
@@ -43,16 +36,8 @@ export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPlu
 }) {
   const [modelsView, setModelsView] = useState<ModelsView>({ page: "providers" });
   const [agentsView, setAgentsView] = useState<AgentsView>({ page: "agents" });
-  const navigation = useRef<HTMLElement>(null);
-  const sidebarStyle = { "--sidebar-width": `${readSidebarWidth()}px` } as CSSProperties;
   const visibleSection: SettingsSection =
     section === "web-search" || section === "network" ? "account" : section;
-
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 720px)").matches) {
-      navigation.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [visibleSection]);
 
   function chooseSection(next: SettingsSection): void {
     if (next === "providers") setModelsView({ page: "providers" });
@@ -61,27 +46,13 @@ export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPlu
   }
 
   return (
-    <main className="home-shell settings-page-shell" style={sidebarStyle}>
-      <aside className="home-sidebar settings-page-sidebar">
-        <div className="home-sidebar-header-spacer" aria-hidden="true" />
+    <main className="settings-page-shell">
+      <header className="settings-page-header">
         <button className="settings-page-back" type="button" onClick={onBack}>
           <ArrowLeft size={17} />
           <span>{t("settings.backToApp")}</span>
         </button>
-        <nav className="settings-page-nav" aria-label={t("settings.nav.label")} ref={navigation}>
-          <div className="home-nav-label">{t("settings.nav.heading")}</div>
-          {SETTINGS_SECTIONS.map((item) => {
-            const Icon = item.icon;
-            const active = visibleSection === item.section;
-            return (
-              <button className={`settings-page-nav-item${active ? " is-active" : ""}`} type="button" aria-current={active ? "page" : undefined} onClick={() => chooseSection(item.section)} key={item.section}>
-                <Icon size={17} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
+      </header>
       <section className="settings-page-content">
         <div className={`settings-page-inner${visibleSection === "plugins" ? " settings-page-inner-plugins" : ""}`}>
           {visibleSection === "account" ? <AccountSettings /> : null}
@@ -245,16 +216,12 @@ function AboutSettings() {
           <img className="settings-about-logo" src={brandMark} alt="" />
           <div className="settings-about-copy">
             <div className="settings-about-product">
-              <strong>puteng game</strong>
+              <strong>PuTeng Game</strong>
               <span>v{__APP_VERSION__}</span>
             </div>
           </div>
         </div>
       </div>
-      <nav className="settings-about-links" aria-label={t("settings.about.projectLinks")}>
-        <a href="https://github.com/WhiteTowerAI/ohmygame" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="https://github.com/WhiteTowerAI/ohmygame/issues" target="_blank" rel="noreferrer">{t("settings.about.reportIssue")}</a>
-      </nav>
     </section>
   );
 }

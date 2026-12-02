@@ -43,6 +43,19 @@ describe("UI translations", () => {
     );
     expect(mismatched).toEqual([]);
   });
+
+  it("keeps the exact PuTeng Game capitalization in both languages", () => {
+    for (const messages of [english, chinese]) {
+      let occurrences = 0;
+      for (const [key, message] of messages) {
+        for (const match of message.matchAll(/puteng game/gi)) {
+          expect(match[0], key).toBe("PuTeng Game");
+          occurrences++;
+        }
+      }
+      expect(occurrences).toBeGreaterThan(15);
+    }
+  });
 });
 
 describe("language preference", () => {

@@ -192,8 +192,7 @@ body {
 .home-shell
   > :is(
     .home-content,
-    .sidebar-page,
-    .settings-page-content
+    .sidebar-page
   ) {
   background: var(--home-canvas);
 }
@@ -232,8 +231,8 @@ body {
 }
 
 .home-sidebar-brand img {
-  width: 22px;
-  height: 17px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
   opacity: 0.78;
 }
@@ -488,6 +487,8 @@ body {
   display: flex;
   width: min(190px, 100%);
   flex-direction: column;
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
   padding: 4px;
   border-radius: 8px;
   background: var(--menu-surface);
@@ -524,23 +525,36 @@ body {
   margin: 0;
 }
 
-.settings-page-sidebar {
-  gap: 0;
+.settings-page-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  height: 100dvh;
+  background: var(--canvas);
+}
+
+.settings-page-header {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  padding: 12px 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .settings-page-back {
   display: flex;
-  width: 100%;
+  width: max-content;
   height: 36px;
   flex: 0 0 auto;
   align-items: center;
   gap: 11px;
-  margin: 18px 0 16px;
+  margin: 0;
   padding: 0 11px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #fff;
+  color: var(--text);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -550,51 +564,7 @@ body {
 
 .settings-page-back:hover,
 .settings-page-back:focus-visible {
-  background: var(--home-sidebar-hover);
-}
-
-.home-sidebar .settings-page-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 0;
-}
-
-.settings-page-nav-item {
-  display: flex;
-  width: 100%;
-  height: 36px;
-  align-items: center;
-  gap: 11px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-
-.settings-page-nav-item svg {
-  color: currentColor;
-}
-
-.settings-page-nav-item:hover,
-.settings-page-nav-item:focus-visible {
-  background: var(--home-sidebar-hover);
-}
-
-.settings-page-nav-item.is-active,
-.settings-page-nav-item.is-active:hover {
-  background: color-mix(in srgb, var(--home-accent) 11%, transparent);
-  font-weight: 600;
-}
-
-.settings-page-nav-item.is-active svg {
-  color: var(--home-accent);
+  background: var(--surface-hover);
 }
 
 .settings-page-content {
@@ -2350,7 +2320,7 @@ select.settings-search-input {
 
 .settings-about-logo {
   width: 32px;
-  height: 24px;
+  height: 32px;
   flex-shrink: 0;
   object-fit: contain;
 }
@@ -2382,23 +2352,6 @@ select.settings-search-input {
   color: var(--text-muted);
   overflow-wrap: anywhere;
   font-size: 12px;
-}
-
-.settings-about-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-}
-
-.settings-about-links a {
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-decoration: none;
-  transition: color 140ms ease;
-}
-
-.settings-about-links a:is(:hover, :focus-visible) {
-  color: var(--text);
 }
 
 .settings-changelog-panel {
@@ -4246,7 +4199,7 @@ button.home-nav-item-active:hover {
 }
 .sign-in-heading img {
   width: 22px;
-  height: 17px;
+  height: 22px;
   flex-shrink: 0;
   object-fit: contain;
 }
@@ -4320,11 +4273,12 @@ button.home-nav-item-active:hover {
 }
 .sign-in-brand-mark {
   width: 58px;
-  height: 45px;
+  height: 58px;
   object-fit: contain;
 }
 .sign-in-brand-copy {
   max-width: 520px;
+  margin-block: auto;
   padding: 72px 0;
 }
 .sign-in-brand-name {
@@ -4341,10 +4295,6 @@ button.home-nav-item-active:hover {
   font-size: 32px;
   font-weight: 500;
   line-height: 1.35;
-}
-.sign-in-brand-footer {
-  color: #aab3ad;
-  font-size: 12px;
 }
 .sign-in-form-panel {
   display: grid;
@@ -4529,8 +4479,7 @@ button.home-nav-item-active:hover {
   background: #e9ecea;
   color: #202522;
 }
-:root[data-appearance="light"] .sign-in-brand-name,
-:root[data-appearance="light"] .sign-in-brand-footer {
+:root[data-appearance="light"] .sign-in-brand-name {
   color: #59635d;
 }
 :root[data-appearance="light"] .sign-in-brand-mark {
@@ -4548,7 +4497,7 @@ button.home-nav-item-active:hover {
   }
   .sign-in-brand-mark {
     width: 40px;
-    height: 32px;
+    height: 40px;
   }
   .sign-in-brand-copy {
     padding: 22px 0 12px;
@@ -4560,9 +4509,6 @@ button.home-nav-item-active:hover {
   .sign-in-brand-copy h1 {
     max-width: 360px;
     font-size: 22px;
-  }
-  .sign-in-brand-footer {
-    display: none;
   }
   .sign-in-form-panel {
     min-height: 0;
@@ -13397,6 +13343,7 @@ button {
   .home-sidebar {
     display: flex;
     height: 52px;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
     padding: 0 14px;
@@ -13427,52 +13374,32 @@ button {
   }
 
   .home-sidebar-account {
+    display: flex;
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 36px;
+    margin: 0 0 0 8px;
+    padding: 0;
+  }
+
+  .home-sidebar-account-name {
     display: none;
   }
 
+  .home-sidebar-account-popover {
+    top: 42px;
+    right: 0;
+    bottom: auto;
+    width: min(208px, calc(100vw - 28px));
+  }
+
   .settings-page-shell {
-    grid-template-rows: 96px minmax(0, 1fr);
-    height: 100dvh;
-    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .settings-page-sidebar {
-    display: grid;
-    height: 96px;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: 40px 40px;
-    gap: 4px 12px;
-    padding: 8px 14px 4px;
-  }
-
-  .settings-page-sidebar .home-sidebar-header-spacer {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .settings-page-back {
-    width: max-content;
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    margin: 0;
-  }
-
-  .home-sidebar .settings-page-nav {
-    display: flex;
-    overflow-x: auto;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    flex-direction: row;
-    gap: 4px;
-    scrollbar-width: thin;
-  }
-
-  .settings-page-nav-item {
-    width: auto;
-    flex: 0 0 auto;
-    justify-content: center;
-    padding: 0 8px;
+  .settings-page-header {
+    min-height: 56px;
+    padding: 10px 14px;
   }
 
   .settings-page-content {
@@ -13733,25 +13660,6 @@ button {
 
 :root[data-appearance="light"] .settings-page-back {
   color: var(--text);
-}
-
-:root[data-appearance="light"] .settings-page-nav-item {
-  color: var(--home-nav-muted);
-}
-
-:root[data-appearance="light"] .settings-page-nav-item:hover,
-:root[data-appearance="light"] .settings-page-nav-item:focus-visible {
-  color: var(--text);
-}
-
-:root[data-appearance="light"] .settings-page-nav-item.is-active,
-:root[data-appearance="light"] .settings-page-nav-item.is-active:hover {
-  background: var(--home-nav-active-surface);
-  color: var(--text);
-}
-
-:root[data-appearance="light"] .settings-page-nav-item.is-active svg {
-  color: currentColor;
 }
 
 :root[data-appearance="light"] .home-sidebar-signed-out-icon {

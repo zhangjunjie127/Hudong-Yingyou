@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import brandMark from "../shared/assets/ohmygame-mark-v2.svg";
+import signInPoster from "../shared/assets/sign-in-poster.webp";
 import { LOCAL_TENANT_LOGIN_MAX, LOCAL_TENANT_PASSWORD_MAX, LOCAL_TENANT_PASSWORD_MIN, LOCAL_TENANT_USERNAME_MAX, LOCAL_TENANT_USERNAME_MIN } from "../shared/local-tenant.js";
-import { ArrowLeft, LoaderCircle } from "./icons.js";
+import { ArrowLeft, Eye, EyeClosed, LoaderCircle } from "./icons.js";
 import { ProviderButton, type SignInProvider } from "./sign-in-dialog.js";
 import { t } from "./i18n.js";
 
@@ -50,6 +51,8 @@ export function SignInPage({
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmationVisible, setConfirmationVisible] = useState(false);
   const isLoading = mode === "loading";
   const needsPassword = mode === "sign-in" || mode === "sign-up" || mode === "recovery";
   const needsConfirmation = mode === "sign-up" || mode === "recovery";
@@ -74,7 +77,7 @@ export function SignInPage({
       ? t("signIn.resetDescription")
       : mode === "recovery"
         ? t("signIn.newPasswordDescription")
-        : t(manualAccounts ? "signIn.manualLoginDescription" : localAccount ? "signIn.localLoginDescription" : "signIn.loginDescription");
+        : t(!configured && localDebug ? "signIn.localDebugWelcome" : manualAccounts ? "signIn.manualLoginDescription" : localAccount ? "signIn.localLoginDescription" : "signIn.loginDescription");
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -84,18 +87,23 @@ export function SignInPage({
   function changeMode(nextMode: SignInPageMode): void {
     setPassword("");
     setConfirmation("");
+    setPasswordVisible(false);
+    setConfirmationVisible(false);
     onModeChange(nextMode);
   }
 
   return (
     <main className="sign-in-page" data-ui>
-      <section className="sign-in-brand-panel" aria-label="puteng game">
-        <img className="sign-in-brand-mark" src={brandMark} alt="" />
-        <div className="sign-in-brand-copy">
-          <span className="sign-in-brand-name">puteng game</span>
-          <h1>{t("signIn.brandLine")}</h1>
+      <section className="sign-in-brand-panel" aria-label="PuTeng Game">
+        <img className="sign-in-poster" src={signInPoster} alt="" fetchPriority="high" />
+        <div className="sign-in-brand-header">
+          <img className="sign-in-brand-mark" src={brandMark} alt="" />
+          <span className="sign-in-brand-name">PuTeng Game</span>
         </div>
-        <span className="sign-in-brand-footer">{t("signIn.brandFooter")}</span>
+        <div className="sign-in-brand-copy">
+          <h1>{t("signIn.brandLead")}<br />{t("signIn.brandLink")}<em>{t("signIn.brandFocus")}</em>{t("signIn.brandEnd")}</h1>
+          <p className="sign-in-brand-caption">Interactive Film &amp; Game Studio</p>
+        </div>
       </section>
 
       <section className="sign-in-form-panel">
@@ -119,7 +127,7 @@ export function SignInPage({
 
             {configured ? (
               <>
-                {localAccount && mode === "sign-up" ? registrationForm : <form className="sign-in-form" onSubmit={submit}>
+                {localAccount && mode === "sign-up" ? registrationForm : <form className="sign-in-form" onSubmit={submit} aria-busy={busy}>
                   {mode !== "recovery" ? (
                     <>
                       <label htmlFor={identifierId}>{t(manualAccounts ? "signIn.username" : localAccount ? "signIn.usernameOrEmail" : "signIn.email")}</label>
@@ -142,35 +150,63 @@ export function SignInPage({
                   {needsPassword ? (
                     <>
                       <label htmlFor={passwordId}>{mode === "recovery" ? t("signIn.newPassword") : t("signIn.password")}</label>
-                      <input
-                        id={passwordId}
-                        name={mode === "recovery" ? "new-password" : "password"}
-                        type="password"
-                        autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
-                        minLength={mode === "sign-in" ? undefined : passwordMinimum}
-                        maxLength={localAccount ? LOCAL_TENANT_PASSWORD_MAX : undefined}
-                        required
-                        value={password}
-                        onChange={(event) => setPassword(event.currentTarget.value)}
-                        disabled={busy}
-                      />
+                      <div className="sign-in-password-control">
+                        <input
+                          id={passwordId}
+                          name={mode === "recovery" ? "new-password" : "password"}
+                          type={passwordVisible ? "text" : "password"}
+                          autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
+                          minLength={mode === "sign-in" ? undefined : passwordMinimum}
+                          maxLength={localAccount ? LOCAL_TENANT_PASSWORD_MAX : undefined}
+                          required
+                          value={password}
+                          onChange={(event) => setPassword(event.currentTarget.value)}
+                          disabled={busy}
+                        />
+                        <button
+                          className="sign-in-password-toggle"
+                          type="button"
+                          aria-label={t(passwordVisible ? "signIn.hidePassword" : "signIn.showPassword")}
+                          title={t(passwordVisible ? "signIn.hidePassword" : "signIn.showPassword")}
+                          aria-controls={passwordId}
+                          aria-pressed={passwordVisible}
+                          disabled={busy}
+                          onClick={() => setPasswordVisible((visible) => !visible)}
+                        >
+                          {passwordVisible ? <EyeClosed size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+                        </button>
+                      </div>
                     </>
                   ) : null}
                   {needsConfirmation ? (
                     <>
                       <label htmlFor={confirmationId}>{t("signIn.confirmPassword")}</label>
-                      <input
-                        id={confirmationId}
-                        name="confirm-password"
-                        type="password"
-                        autoComplete="new-password"
-                        minLength={passwordMinimum}
-                        maxLength={localAccount ? LOCAL_TENANT_PASSWORD_MAX : undefined}
-                        required
-                        value={confirmation}
-                        onChange={(event) => setConfirmation(event.currentTarget.value)}
-                        disabled={busy}
-                      />
+                      <div className="sign-in-password-control">
+                        <input
+                          id={confirmationId}
+                          name="confirm-password"
+                          type={confirmationVisible ? "text" : "password"}
+                          autoComplete="new-password"
+                          minLength={passwordMinimum}
+                          maxLength={localAccount ? LOCAL_TENANT_PASSWORD_MAX : undefined}
+                          required
+                          value={confirmation}
+                          onChange={(event) => setConfirmation(event.currentTarget.value)}
+                          disabled={busy}
+                        />
+                        <button
+                          className="sign-in-password-toggle"
+                          type="button"
+                          aria-label={t(confirmationVisible ? "signIn.hidePassword" : "signIn.showPassword")}
+                          title={t(confirmationVisible ? "signIn.hidePassword" : "signIn.showPassword")}
+                          aria-controls={confirmationId}
+                          aria-pressed={confirmationVisible}
+                          disabled={busy}
+                          onClick={() => setConfirmationVisible((visible) => !visible)}
+                        >
+                          {confirmationVisible ? <EyeClosed size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+                        </button>
+                      </div>
                     </>
                   ) : null}
                   {mode === "sign-in" && !localAccount ? (

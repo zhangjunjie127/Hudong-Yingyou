@@ -275,7 +275,7 @@ export class ClaudeCodeDriver implements NativeDriver {
         JSON.stringify({
           name: "ohmygame",
           version: "1.0.0",
-          description: "puteng game Skills for this project",
+          description: "PuTeng Game Skills for this project",
         }),
       );
       if ((await stageSkills(context.skillDirectories, skills)).length)
@@ -606,7 +606,7 @@ export class ClaudeCodeDriver implements NativeDriver {
           hookEventName: "PreToolUse",
           permissionDecision: decision === "deny" ? "deny" : "allow",
           permissionDecisionReason:
-            decision === "deny" ? reason : "Approved by puteng game",
+            decision === "deny" ? reason : "Approved by PuTeng Game",
         },
       };
     }
@@ -670,12 +670,12 @@ export class ClaudeCodeDriver implements NativeDriver {
       tool.startsWith(`mcp__${BRIDGE_SERVER_NAME}__`) ||
       CLAUDE_OWN_TOOLS.has(tool)
     )
-      return { decision: "allow", reason: "Approved by puteng game" };
+      return { decision: "allow", reason: "Approved by PuTeng Game" };
     if (tool === "ExitPlanMode")
       return {
         decision: "deny",
         reason:
-          "puteng game reviews plans itself: record the plan with update_plan and end your reply.",
+          "PuTeng Game reviews plans itself: record the plan with update_plan and end your reply.",
       };
     const details = claudeApproval(
       tool,
@@ -690,7 +690,7 @@ export class ClaudeCodeDriver implements NativeDriver {
         tool === "Bash" &&
         judgeApproval(details, planningPolicy(this.context.policy)) === "allow";
       return readCommand
-        ? { decision: "allow", reason: "Approved by puteng game" }
+        ? { decision: "allow", reason: "Approved by PuTeng Game" }
         : {
             decision: "deny",
             reason: PLANNING_DENIAL,

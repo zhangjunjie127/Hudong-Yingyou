@@ -41,13 +41,14 @@ describe("SettingsPage", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows only Account, Appearance, and About in the Settings sidebar", async () => {
+  it("renders a standalone Account page without the old Settings sidebar", async () => {
+    const onBack = vi.fn();
     await act(async () => {
       root.render(
         <AuthProvider>
           <SettingsPage
             section="account"
-            onBack={() => {}}
+            onBack={onBack}
             onSectionChange={() => {}}
             onPluginChange={() => {}}
             onTryPlugin={async () => {}}
@@ -55,13 +56,19 @@ describe("SettingsPage", () => {
         </AuthProvider>,
       );
     });
-    const navButtons = Array.from(
-      container.querySelectorAll(".settings-page-nav-item"),
-    ).map((el) => el.textContent?.trim());
-    expect(navButtons).toEqual(["Account", "Appearance", "About"]);
+    expect(container.querySelector(".settings-account-panel")).not.toBeNull();
+    expect(
+      container.querySelector(".settings-page-sidebar, .settings-page-nav"),
+    ).toBeNull();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(".settings-page-back")!
+        .click(),
+    );
+    expect(onBack).toHaveBeenCalledOnce();
   });
 
-  it("renders About without the onboarding reopen button or changelog panel", async () => {
+  it("keeps the About identity without external links, onboarding or changelog", async () => {
     await act(async () => {
       root.render(
         <SettingsPage
@@ -73,38 +80,36 @@ describe("SettingsPage", () => {
         />,
       );
     });
-    expect(container.textContent).toContain("puteng game");
+    expect(container.textContent).toContain("PuTeng Game");
     expect(container.textContent).toContain("v0.0.0-test");
-    expect(
-      container.querySelector(
-        'a[href="https://github.com/WhiteTowerAI/ohmygame"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'a[href="https://github.com/WhiteTowerAI/ohmygame/issues"]',
-      ),
-    ).not.toBeNull();
+    expect(container.querySelector(".settings-about-logo")).not.toBeNull();
+    expect(container.querySelector(".settings-about-links")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).not.toContain("GitHub");
+    expect(container.textContent).not.toContain("Report an issue");
     expect(container.textContent).not.toContain("Reopen onboarding");
     expect(container.textContent).not.toContain("Changelog");
     expect(container.textContent).not.toContain("Secret changelog entry");
     expect(container.querySelector(".settings-changelog-panel")).toBeNull();
   });
 
-  it("falls back to Account when a removed section route is opened directly", async () => {
-    await act(async () => {
-      root.render(
-        <AuthProvider>
-          <SettingsPage
-            section="web-search"
-            onBack={() => {}}
-            onSectionChange={() => {}}
-            onPluginChange={() => {}}
-            onTryPlugin={async () => {}}
-          />
-        </AuthProvider>,
-      );
-    });
-    expect(container.querySelector(".settings-account-panel")).not.toBeNull();
-  });
+  it.each(["web-search", "network"] as const)(
+    "falls back to Account for the removed %s section",
+    async (section) => {
+      await act(async () => {
+        root.render(
+          <AuthProvider>
+            <SettingsPage
+              section={section}
+              onBack={() => {}}
+              onSectionChange={() => {}}
+              onPluginChange={() => {}}
+              onTryPlugin={async () => {}}
+            />
+          </AuthProvider>,
+        );
+      });
+      expect(container.querySelector(".settings-account-panel")).not.toBeNull();
+    },
+  );
 });

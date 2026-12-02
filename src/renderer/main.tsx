@@ -11,6 +11,8 @@ import { initializeRuntimeConnection } from "./runtime-connection.js";
 import { installInsecureContextFallbacks } from "./insecure-context.js";
 import { ErrorBoundary } from "./error-boundary.js";
 import "./styles.css";
+import "./vertex-theme.css";
+import "./sign-in-page.css";
 import { t } from "./i18n.js";
 
 // Runs before any component reads `crypto.randomUUID` or `navigator.clipboard`.

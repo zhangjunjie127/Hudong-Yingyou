@@ -10,7 +10,7 @@ import {
   type MediaFilter,
 } from "./asset-browser.js";
 import { deleteLibraryAsset, forceDeleteLibraryAsset, listLibraryAssetReferences, listLibrarySourceFolders, renameLibraryAsset, saveLibraryAsset, setLibrarySourceFolder, type LibraryAssetReference } from "./api.js";
-import { Box, Film, Image as ImageIcon, Layers3, LoaderCircle, Music2, RefreshCw, X } from "./icons.js";
+import { Film, Image as ImageIcon, Layers3, LoaderCircle, Music2, RefreshCw, X } from "./icons.js";
 import { filterLibraryAssets, loadLibraryAssets, sortLibraryAssets, type LibraryAsset, type LibraryAssetFilters, type LibraryAssetSort } from "./library-assets.js";
 import { LibraryCollectionFilters } from "./library-filters.js";
 import { LibrarySourceFoldersControl } from "./library-source-folders-control.js";
@@ -27,8 +27,6 @@ const LIBRARY_TABS: readonly { id: MediaFilter; icon: typeof Layers3 }[] = [
   { id: "video", icon: Film },
   { id: "audio", icon: Music2 },
   { id: "image", icon: ImageIcon },
-  { id: "ui", icon: Layers3 },
-  { id: "model", icon: Box },
 ];
 
 interface LibraryPageProps {

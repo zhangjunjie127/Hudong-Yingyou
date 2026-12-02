@@ -9,7 +9,7 @@ describe("image protocol adapters", () => {
     const adapter = createImageProtocolAdapters(request)["openrouter-images"];
 
     await expect(adapter.generate(
-      { baseUrl: "https://openrouter.ai/api/v1", apiKey: "sk-or", headers: { "x-openrouter-title": "puteng game" } },
+      { baseUrl: "https://openrouter.ai/api/v1", apiKey: "sk-or", headers: { "x-openrouter-title": "PuTeng Game" } },
       "openai/gpt-image-2.5-flare",
       { prompt: "A game icon", resolution: "2K", aspectRatio: "16:9", images: [{ mediaType: "image/png", data: "cmVm" }] },
     )).resolves.toEqual({ bytes: Buffer.from("openrouter"), mediaType: "image/webp", requestId: "or-image-1" });
@@ -18,7 +18,7 @@ describe("image protocol adapters", () => {
     expect(request.mock.calls[0]?.[1]?.headers).toEqual(expect.objectContaining({
       authorization: "Bearer sk-or",
       "HTTP-Referer": "https://ohmygame.ai/",
-      "x-openrouter-title": "puteng game",
+      "x-openrouter-title": "PuTeng Game",
     }));
     expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({
       model: "openai/gpt-image-2.5-flare",

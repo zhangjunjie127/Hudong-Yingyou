@@ -7,7 +7,7 @@ let stopWatchingSystemAppearance: (() => void) | undefined;
 
 export function readAppearance(): Appearance {
   const stored = localStorage.getItem(APPEARANCE_STORAGE_KEY);
-  return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+  return stored === "light" || stored === "dark" || stored === "system" ? stored : "dark";
 }
 
 export function setAppearance(appearance: Appearance): void {

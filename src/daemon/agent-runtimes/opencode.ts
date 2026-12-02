@@ -217,7 +217,7 @@ export class OpenCodeDriver implements NativeDriver {
       }
     }
     const created = (await this.#api("POST", "/session", {
-      title: "puteng game",
+      title: "PuTeng Game",
     })) as { id?: unknown };
     if (typeof created.id !== "string")
       throw new Error("OpenCode did not start a session");

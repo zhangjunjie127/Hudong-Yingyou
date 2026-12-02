@@ -12,7 +12,7 @@ const official: PluginDetail = {
   displayName: "Studio",
   description: "Make games",
   source: { type: "builtIn" },
-  marketplace: { id: "ohmygame", displayName: "puteng game" },
+  marketplace: { id: "ohmygame", displayName: "PuTeng Game" },
   installed: true,
   enabled: true,
   skills: [

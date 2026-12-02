@@ -339,7 +339,7 @@ async function writeEditableInteractiveStoryProject(
   await writeFile(
     path.join(output, "EXPORT_README.md"),
     "# Editable Interactive Story Project\n\n" +
-      "Extract this archive, then choose the extracted folder when creating a new Interactive Story project in puteng game.\n" +
+      "Extract this archive, then choose the extracted folder when creating a new Interactive Story project in PuTeng Game.\n" +
       "Library media used by the project has been copied into `assets/library/`.\n",
   );
 }
@@ -442,7 +442,7 @@ trap {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show(
       ("The game could not start." + [System.Environment]::NewLine + [System.Environment]::NewLine + $details),
-      "puteng game startup error"
+      "PuTeng Game startup error"
     ) | Out-Null
   } catch {
     Write-Error $details

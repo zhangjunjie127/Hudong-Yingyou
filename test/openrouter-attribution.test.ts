@@ -3,12 +3,12 @@ import { isOpenRouterModel, openRouterAttributionExtension, withOpenRouterAttrib
 
 const OHMYGAME = {
   "HTTP-Referer": "https://ohmygame.ai/",
-  "X-OpenRouter-Title": "puteng game",
+  "X-OpenRouter-Title": "PuTeng Game",
   "X-OpenRouter-Categories": "game,native-app-builder",
 };
 
 describe("OpenRouter attribution", () => {
-  it("adds puteng game attribution headers", () => {
+  it("adds PuTeng Game attribution headers", () => {
     expect(withOpenRouterAttribution({ authorization: "Bearer sk-or" })).toEqual({ authorization: "Bearer sk-or", ...OHMYGAME });
   });
 

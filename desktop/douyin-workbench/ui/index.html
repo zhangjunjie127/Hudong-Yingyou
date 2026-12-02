@@ -6,105 +6,244 @@
     <title>互动影游 · 抖音工作台</title>
     <link rel="stylesheet" href="/studio.css" />
   </head>
-  <body>
-    <header>
+  <body class="idle">
+    <header class="topbar">
       <div class="brand">
-        <i role="img" aria-label="互动影游"></i>
-        <div>抖音工作台<small>互动影游</small></div>
+        <span class="mark" role="img" aria-label="互动影游"></span>
+        <div class="brand-text">
+          <h1 id="name">抖音工作台</h1>
+          <p id="meta">导入作品后即可在本机试玩</p>
+        </div>
       </div>
-      <span class="divider"></span><button id="import">导入 ZIP</button
-      ><button id="import-test">导入并用 Codex 测试</button
-      ><input
-        id="file"
-        type="file"
-        accept=".zip,application/zip"
-        hidden
-      /><button data-act="open-ide" class="strong">在抖音工具打开</button
-      ><button data-act="qr" title="将工程交给抖音生成真机预览码">
-        生成真机码</button
-      ><span class="spacer"></span><button data-act="folder">工程目录</button>
-    </header>
-    <main>
-      <section class="stage">
-        <div class="bar">
-          <span class="led"></span><b>手机模拟器</b
-          ><span class="tag">本机画面</span><span class="spacer"></span
-          ><button id="rotate">切换横屏</button
-          ><button id="restart">从头播放</button>
-        </div>
-        <div class="arena">
-          <div id="phone" class="phone">
-            <div class="screen">
-              <div class="status">9:41 <i></i><span>▰</span></div>
-              <div class="nav">
-                <span id="title">互动影游</span
-                ><span class="capsule">••• │ ◉</span>
-              </div>
-              <div id="empty">
-                <span role="img" aria-label="互动影游"></span><b>把作品放进手机</b>
-                <p>导入完整的抖音小程序 ZIP<br />或双击从项目导出的 EXE</p>
-                <button id="pick">选择作品</button>
-              </div>
-              <iframe
-                id="frame"
-                sandbox="allow-scripts allow-same-origin"
-                allow="autoplay"
-                title="互动影游播放器"
-                hidden
-              ></iframe>
-              <div class="home"><i></i></div>
+
+      <div class="top-actions">
+        <button data-act="open-ide" class="pill primary">在抖音工具打开</button>
+        <button
+          data-act="qr"
+          class="pill ghost"
+          title="使用本机抖音登录生成真机预览码"
+        >
+          生成真机码
+        </button>
+        <div class="gear-wrap">
+          <button
+            id="gear-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="常用功能与高级设置"
+            aria-expanded="false"
+            aria-controls="gear-menu"
+            title="更多与设置"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19.14 12.94a7.96 7.96 0 0 0 .06-.94c0-.32-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.4 7.4 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.49-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.54-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.62-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.5.4 1.05.71 1.63.94l.36 2.54c.04.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.58-.23 1.12-.54 1.63-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"
+              />
+            </svg>
+          </button>
+
+          <div
+            id="gear-menu"
+            class="popover"
+            role="menu"
+            aria-label="常用功能与高级设置"
+            hidden
+          >
+            <div class="menu-section">
+              <div class="menu-label">常用工程</div>
+              <button id="import" type="button" class="menu-item">
+                <span>导入 / 更换作品 ZIP</span>
+                <small>本地文件</small>
+              </button>
+              <button data-act="folder" type="button" class="menu-item">
+                <span>打开工程目录</span>
+                <small>文件夹</small>
+              </button>
+              <button data-act="test" type="button" class="menu-item">
+                <span>检查作品与官方工具</span>
+                <small>仅校验</small>
+              </button>
+              <button id="open-details" type="button" class="menu-item" hidden>
+                <span>查看最近运行详情</span>
+                <small id="details-badge">回执</small>
+              </button>
             </div>
+
+            <div class="menu-sep"></div>
+
+            <details id="advanced-codex" class="menu-advanced">
+              <summary>AI 联调与高级选项</summary>
+              <div class="advanced-body">
+                <label for="note">测试重点（可选）</label>
+                <input
+                  id="note"
+                  type="text"
+                  maxlength="500"
+                  placeholder="例如：检查视频播放与剧情分支"
+                />
+                <button data-act="agent" type="button" class="menu-item">
+                  <span>让 Codex 自动测试</span>
+                  <small>需确认</small>
+                </button>
+                <button data-act="codex" type="button" class="menu-item">
+                  <span>本机检查 + Codex 分析</span>
+                  <small>仅分析</small>
+                </button>
+                <button data-act="desktop" type="button" class="menu-item">
+                  <span>打开桌面 Codex</span>
+                  <small>外部</small>
+                </button>
+              </div>
+            </details>
           </div>
         </div>
-        <footer><span id="meta">尚未导入作品</span></footer>
-      </section>
-      <aside>
-        <div class="bar">
-          <span class="spark">✧</span><b>Codex 联调</b
-          ><span class="tag">Windows</span>
-        </div>
-        <div class="side">
-          <h2 id="name">测试工作区</h2>
-          <div id="message" aria-live="polite"></div>
-          <p class="hint">
-            左侧试玩作品；工作台调用官方工具测试，Codex
-            根据真实回执分析。也可以直接交给桌面 Codex。
-          </p>
-          <div class="actions">
-            <button data-act="agent" class="primary">让 Codex 操作</button>
-            <button data-act="codex">本机联调 + Codex 分析</button
-            ><button data-act="desktop">打开桌面 Codex</button
-            ><button data-act="test">仅运行本机检查</button>
+      </div>
+
+      <input id="file" type="file" accept=".zip,application/zip" hidden />
+    </header>
+
+    <main class="stage">
+      <div class="arena">
+        <div id="phone" class="phone">
+          <div class="screen">
+            <div class="status">9:41 <i></i><span>▰</span></div>
+            <div class="nav">
+              <span id="title">互动影游</span>
+              <span class="capsule">••• │ ◉</span>
+            </div>
+            <div id="empty">
+              <span class="empty-icon" role="img" aria-label="互动影游"></span>
+              <b>打开互动影游</b>
+              <p>选择或拖入作品 ZIP 即可本机试玩，无需 AppID 或联网</p>
+              <button id="pick" type="button" class="pill primary">
+                选择作品 ZIP
+              </button>
+            </div>
+            <iframe
+              id="frame"
+              sandbox="allow-scripts allow-same-origin"
+              allow="autoplay"
+              title="互动影游播放器"
+              hidden
+            ></iframe>
+            <div class="home"><i></i></div>
           </div>
-          <label for="note">测试重点 <small>可选</small></label
-          ><textarea
-            id="note"
-            maxlength="500"
-            placeholder="例如：检查视频和剧情分支"
-          ></textarea>
-          <div class="separate"></div>
-          <h3>运行回执</h3>
-          <section id="approval" hidden>
-            <strong>Codex 请求仅测试当前工程</strong>
-            <p>
-              校验素材、打开抖音工具、重新编译并取本轮截图。不会上传或发布。
-            </p>
-            <button id="allow">仅允许这一次</button>
-            <button id="deny">不运行</button>
-          </section>
-          <ol id="checks"></ol>
-          <pre id="ai"></pre>
-          <figure id="evidence" hidden>
-            <figcaption>本轮官方模拟器截图</figcaption>
+        </div>
+      </div>
+
+      <div class="bottom-bar">
+        <div id="dock" class="dock" role="toolbar" aria-label="试玩控制" hidden>
+          <button id="rotate" type="button" class="dock-btn">切换横屏</button>
+          <span class="dock-sep" aria-hidden="true"></span>
+          <button id="restart" type="button" class="dock-btn">从头播放</button>
+        </div>
+
+        <div id="status-pill" class="status-pill" aria-live="polite" hidden>
+          <span id="message"></span>
+          <button id="status-details" type="button" class="link-btn" hidden>
+            查看详情
+          </button>
+          <button
+            id="status-close"
+            type="button"
+            class="close-x"
+            aria-label="收起提示"
+            hidden
+          >
+            ×
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <section
+      id="approval"
+      class="sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="approval-title"
+      hidden
+    >
+      <div class="sheet">
+        <h2 id="approval-title">允许 Codex 检查当前工程？</h2>
+        <p>
+          将核对本地素材、打开抖音工具重新编译并截取本轮画面。不会上传或发布。
+        </p>
+        <div class="sheet-actions">
+          <button id="deny" type="button" class="pill ghost">不运行</button>
+          <button id="allow" type="button" class="pill primary">
+            仅允许这一次
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section
+      id="qr-confirm"
+      class="sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="qr-confirm-title"
+      hidden
+    >
+      <div class="sheet">
+        <h2 id="qr-confirm-title">生成抖音真机预览码？</h2>
+        <p>
+          将使用本机抖音登录把当前小程序发送给抖音，生成供手机扫码的临时预览码。
+        </p>
+        <div class="sheet-actions">
+          <button id="qr-cancel" type="button" class="pill ghost">取消</button>
+          <button id="qr-proceed" type="button" class="pill primary">
+            生成预览码
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section
+      id="details-sheet"
+      class="sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="details-title"
+      hidden
+    >
+      <div class="sheet sheet-wide">
+        <div class="sheet-head">
+          <h2 id="details-title">运行详情</h2>
+          <button
+            id="details-close"
+            type="button"
+            class="icon-btn small"
+            aria-label="关闭详情"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="details-scroll">
+          <div id="qr-card" class="qr-card" hidden>
+            <img id="qr" alt="抖音真机预览码" hidden />
+            <p class="hint">请用手机抖音扫码预览真机效果</p>
+          </div>
+
+          <p id="summary-line" class="summary-line" hidden></p>
+          <ol id="checks" class="checks"></ol>
+          <pre id="ai" class="ai-box" hidden></pre>
+
+          <figure id="evidence" class="evidence" hidden>
+            <figcaption>官方模拟器画面</figcaption>
             <img id="official" alt="抖音开发者工具实际模拟器画面" />
           </figure>
-          <img id="qr" alt="抖音真机预览码" hidden />
-          <p class="hint" id="skillhint">
-            桌面 Codex 可在这个工程中使用 <code>$douyin-workbench</code>。
-          </p>
+
+          <details id="raw-details" class="raw-details" hidden>
+            <summary>查看原始回执数据</summary>
+            <pre id="raw-log"></pre>
+          </details>
         </div>
-      </aside>
-    </main>
+      </div>
+    </section>
+
     <script src="/studio.js"></script>
   </body>
 </html>

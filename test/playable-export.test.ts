@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buffer } from "node:stream/consumers";
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import yauzl from "yauzl";
 import { AssetLibrary } from "../src/daemon/asset-library.js";
 import { ArtifactBuilder, StoryDownloads, validatePlayableExportDirectory } from "../src/daemon/artifact-builder.js";
+import { resolveVerifiedWindowsLauncher } from "../src/daemon/windows-workbench-launcher.js";
 import { readPlayableStoryTree, writePlayableStoryTree } from "../src/daemon/playable-story-tree-store.js";
 import { isPublishedNodeManifest } from "../src/shared/playable-publish.js";
 import { parseScreenplayText, playableStoryTreeSections } from "../src/shared/playable-story-tree.js";
@@ -597,6 +598,109 @@ describe("Interactive Story export", () => {
     })).rejects.toThrow(
       "Exported Player build is incomplete. Missing: playable-sandbox.html, assets/playable-sandbox.js.",
     );
+  });
+
+  it("hardlinks same-filesystem Library media into exports without breaking Library removal isolation", async () => {
+    const sharedRoot = await temporary("story-same-fs-");
+    const dataDirectory = path.join(sharedRoot, "data");
+    const workspace = path.join(sharedRoot, "workspace");
+    const library = new AssetLibrary(dataDirectory);
+    await library.load();
+    const saved = await library.add("backdrop.png", randomBytes(1024));
+    const libraryFile = (await library.content(saved.id)).absolutePath;
+    const initialLinks = (await stat(libraryFile)).nlink;
+
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
+    graph.assets.background!.source = { kind: "library", assetId: saved.id };
+    graph.assets.poster = structuredClone(graph.assets.background!);
+    await writePlayableFixtureWorkspace(workspace, graph);
+
+    const builder = new ArtifactBuilder(library, await playerFixture(), dataDirectory);
+    const snapshot = await builder.prepareDouyinPlayer(project(workspace));
+    try {
+      expect(snapshot.startsWith(path.join(dataDirectory, "tmp", "exports"))).toBe(true);
+      const manifest = JSON.parse(await readFile(path.join(snapshot, "manifest.json"), "utf8"));
+      const exportedAsset = path.join(snapshot, manifest.assets.background.path);
+      expect(manifest.assets.background.path).toBe(manifest.assets.poster.path);
+      if (process.platform !== "win32") {
+        expect((await stat(exportedAsset)).ino).toBe((await stat(libraryFile)).ino);
+        expect((await stat(libraryFile)).nlink).toBeGreaterThanOrEqual(initialLinks + 1);
+      }
+      await expect(validatePlayableExportDirectory(snapshot)).resolves.toBeUndefined();
+      await library.delete(saved.id);
+      expect(await readFile(exportedAsset)).toHaveLength(1024);
+    } finally {
+      await rm(snapshot, { recursive: true, force: true });
+    }
+  });
+
+  it("verifies DouyinWorkbench.exe and streams an appended Windows EXE bundle", async () => {
+    const sharedRoot = await temporary("story-win-bundle-");
+    const dataDirectory = path.join(sharedRoot, "data");
+    const workspace = path.join(sharedRoot, "workspace");
+    const repoRoot = path.join(sharedRoot, "repo");
+    const launcherDir = path.join(repoRoot, "dist", "tenant-renderer", "downloads");
+    await mkdir(launcherDir, { recursive: true });
+
+    const peStub = Buffer.alloc(512, 0);
+    peStub.write("MZ", 0, "ascii");
+    peStub.writeUInt32LE(128, 60);
+    peStub.write("PE\0\0", 128, "ascii");
+    const exeSha256 = createHash("sha256").update(peStub).digest("hex");
+    await writeFile(path.join(launcherDir, "DouyinWorkbench.exe"), peStub);
+    await writeFile(
+      path.join(launcherDir, "DouyinWorkbench.json"),
+      JSON.stringify({ format: "HDIDE001", bytes: peStub.length, sha256: exeSha256 }),
+    );
+
+    const resolved = await resolveVerifiedWindowsLauncher(repoRoot);
+    expect(resolved).toEqual({
+      path: path.join(launcherDir, "DouyinWorkbench.exe"),
+      size: peStub.length,
+      sha256: exeSha256,
+    });
+
+    const library = new AssetLibrary(dataDirectory);
+    await library.load();
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter((id) => id !== "theme");
+    await writePlayableFixtureWorkspace(workspace, graph);
+
+    const builder = new ArtifactBuilder(library, await playerFixture(), dataDirectory);
+    await expect(
+      builder.prepareStoryDownload(project(workspace), "editable", {}, { launcher: resolved!, container: "windows-exe" }),
+    ).rejects.toThrow("A Windows container requires Douyin mini program export.");
+
+    const archive = await builder.prepareStoryDownload(
+      project(workspace),
+      "douyin-mini-app",
+      { appId: "tt12345678" },
+      { launcher: resolved!, container: "windows-preview-exe" },
+    );
+    try {
+      expect(archive.container).toBe("windows-preview-exe");
+      expect(archive.assetCount).toBeGreaterThan(0);
+      const { stream, size } = archive.open();
+      const payload = await buffer(stream);
+      expect(payload.length).toBe(size);
+      expect(payload.subarray(0, peStub.length)).toEqual(peStub);
+      const tail = payload.subarray(payload.length - 16);
+      expect(tail.subarray(0, 8).toString("ascii")).toBe("HDWBPK01");
+      const zipSize = Number(tail.readBigUInt64LE(8));
+      const zipBytes = payload.subarray(peStub.length, payload.length - 16);
+      expect(zipBytes.length).toBe(zipSize);
+      const unzipped = await unzip(zipBytes);
+      expect(unzipped.has("miniapp/app.json")).toBe(true);
+      expect(unzipped.has("web/playable.json")).toBe(true);
+    } finally {
+      await archive.dispose();
+    }
+
+    await writeFile(path.join(launcherDir, "DouyinWorkbench.exe"), Buffer.alloc(512, 1));
+    await expect(resolveVerifiedWindowsLauncher(repoRoot)).resolves.toBeUndefined();
   });
 });
 

@@ -15,6 +15,18 @@ export type StoryExportFormat = (typeof STORY_EXPORT_FORMATS)[number];
 export const STORY_DOWNLOAD_FORMATS = ["editable", ...STORY_EXPORT_FORMATS] as const;
 export type StoryDownloadFormat = (typeof STORY_DOWNLOAD_FORMATS)[number];
 
+export const WINDOWS_STORY_CONTAINERS = [
+  "windows-exe",
+  "windows-preview-exe",
+] as const;
+export type WindowsStoryContainer = (typeof WINDOWS_STORY_CONTAINERS)[number];
+
+export function isWindowsStoryContainer(
+  value: string,
+): value is WindowsStoryContainer {
+  return WINDOWS_STORY_CONTAINERS.some((container) => container === value);
+}
+
 export function isStoryDownloadFormat(
   value: string,
 ): value is StoryDownloadFormat {

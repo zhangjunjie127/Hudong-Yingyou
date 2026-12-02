@@ -136,6 +136,7 @@ import type { WindowsStoryContainer } from "./windows-workbench-export.js";
 import {
   addPlayableNode,
   ApiError,
+  prepareDouyinWindowsDownload,
   prepareStoryDownload,
   getNodeCodebase,
   getPlayableValidation,
@@ -150,7 +151,10 @@ import {
   type PlaytestStart,
 } from "./playable-node-workbench.js";
 import { PlayableEdge } from "./playable-edge.js";
-import { PlayableProjectSettingsDialog } from "./playable-project-settings-dialog.js";
+import {
+  PlayableProjectSettingsDialog,
+  type StoryExportStage,
+} from "./playable-project-settings-dialog.js";
 import { writeExportToFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { requestPlaytestStart } from "./playable-playtest.js";
 import type { PlayableChatState } from "./playable-chat.js";
@@ -353,6 +357,7 @@ export function PlayableEditorWorkspace({
     builtDefinitionState?.codeRevision === codeRevision ? previewDefinition : undefined;
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [exportStage, setExportStage] = useState<StoryExportStage>();
   const [playtesting, setPlaytesting] = useState(false);
   const [writing, setWriting] = useState(false);
   const latestCodebase = useRef<NodeCodebase | undefined>(undefined);
@@ -2662,39 +2667,88 @@ export function PlayableEditorWorkspace({
     }
   }
 
+  function triggerBrowserDownload(href: string, filename: string): void {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  async function saveStreamToExportFolder(
+    folder: ExportDirectory,
+    filename: string,
+    url: string,
+  ): Promise<void> {
+    const response = await fetch(url);
+    if (!response.ok || !response.body) {
+      throw new Error(t("storySettings.exportRequestFailed"));
+    }
+    const rawLength = Number(response.headers.get("content-length") ?? "");
+    const totalBytes = Number.isFinite(rawLength) && rawLength > 0 ? rawLength : undefined;
+    let lastReport = 0;
+    setExportStage({ kind: "writing", writtenBytes: 0, totalBytes });
+    await writeExportToFolder(folder, filename, response.body, (writtenBytes) => {
+      const now = Date.now();
+      if (now - lastReport >= 150 || (totalBytes && writtenBytes >= totalBytes)) {
+        lastReport = now;
+        setExportStage({ kind: "writing", writtenBytes, totalBytes });
+      }
+    });
+  }
+
   async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory, container?: WindowsStoryContainer): Promise<void> {
     if (!codebase || building) return;
     setBuilding(true);
+    const startedAt = Date.now();
     try {
+      setExportStage({ kind: "saving" });
       await save(codebase);
-      const prepare = () => prepareStoryDownload(projectId, format, miniApp);
+      const saveMs = Date.now() - startedAt;
+      setExportStage({ kind: "preparing" });
       const localSuffix = container === "windows-preview-exe" ? `-${t("storyPreview.windowsLocalFile")}` : "";
       const filename = `${project.name}-${format}${miniApp?.previewUnconnected ? "-preview" : ""}${localSuffix}.${container ? "exe" : "zip"}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_");
       if (container) {
+        const prepared = await prepareDouyinWindowsDownload(projectId, miniApp, container);
+        const prepareMs = Date.now() - startedAt - saveMs;
+        if (prepared.bundled) {
+          if (folder) {
+            await saveStreamToExportFolder(folder, filename, prepared.url);
+          } else {
+            setExportStage({ kind: "downloading" });
+            triggerBrowserDownload(prepared.url, filename);
+          }
+          console.debug("story-export", { format, container, bundled: true, saveMs, prepareMs, totalMs: Date.now() - startedAt });
+          return;
+        }
+        // Fallback for unbuilt local Vite dev environments where DouyinWorkbench.exe is only served dynamically.
         const { windowsStoryDownload } = await import("./windows-workbench-export.js");
-        const body = await windowsStoryDownload(prepare, container);
-        if (folder) { await writeExportToFolder(folder, filename, body); return; }
+        const body = await windowsStoryDownload(async () => prepared.url, container);
+        if (folder) {
+          setExportStage({ kind: "writing", writtenBytes: 0 });
+          await writeExportToFolder(folder, filename, body, (writtenBytes) => {
+            setExportStage({ kind: "writing", writtenBytes });
+          });
+          return;
+        }
         const url = URL.createObjectURL(await new Response(body).blob());
-        const link = document.createElement("a"); link.href = url; link.download = filename;
-        document.body.append(link); link.click(); link.remove();
+        triggerBrowserDownload(url, filename);
         window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
         return;
       }
-      const downloadUrl = await prepare();
+      const downloadUrl = await prepareStoryDownload(projectId, format, miniApp);
+      const prepareMs = Date.now() - startedAt - saveMs;
       if (folder) {
-        const response = await fetch(downloadUrl);
-        if (!response.ok || !response.body) throw new Error(t("storySettings.exportRequestFailed"));
-        await writeExportToFolder(folder, filename, response.body);
-        return;
+        await saveStreamToExportFolder(folder, filename, downloadUrl);
+      } else {
+        setExportStage({ kind: "downloading" });
+        triggerBrowserDownload(downloadUrl, filename);
       }
-      const link = document.createElement("a");
-      link.href = downloadUrl;
-      link.download = filename;
-      document.body.append(link);
-      link.click();
-      link.remove();
+      console.debug("story-export", { format, bundled: false, saveMs, prepareMs, totalMs: Date.now() - startedAt });
     } finally {
       setBuilding(false);
+      setExportStage(undefined);
     }
   }
 
@@ -3218,6 +3272,7 @@ export function PlayableEditorWorkspace({
           project={project}
           graph={codebase.graph}
           exporting={building}
+          exportStage={exportStage}
           canExport={!agentBusy && !building}
           onSave={async (viewport) => {
             if (

@@ -1,4 +1,8 @@
-import type { DouyinMiniAppOptions, StoryDownloadFormat } from "../shared/story-download-formats.js";
+import type {
+  DouyinMiniAppOptions,
+  StoryDownloadFormat,
+  WindowsStoryContainer,
+} from "../shared/story-download-formats.js";
 import { runtimeConnection } from "./runtime-connection.js";
 import { localTenantApiBase, localTenantMode } from "./local-tenant-session.js";
 import { assertWorkspaceVersion, observeWorkspaceVersion, workspaceVersion, type WorkspaceRequestInit } from "./workspace-version.js";
@@ -459,10 +463,39 @@ export async function retryToolJob(jobId: string): Promise<ToolJob> {
   return request(`/tool-jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST" });
 }
 
+export interface PreparedWindowsStoryDownload {
+  url: string;
+  bundled: boolean;
+}
+
 export async function prepareStoryDownload(projectId: string, format: StoryDownloadFormat, options?: DouyinMiniAppOptions): Promise<string> {
   const base = `/projects/${encodeURIComponent(projectId)}/interactive-story`;
   const { downloadId } = await request<{ downloadId: string }>(`${base}/build?format=${format}&delivery=download`, { method: "POST", ...(options ? { body: JSON.stringify(options) } : {}) });
   return apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`);
+}
+
+export async function prepareDouyinWindowsDownload(
+  projectId: string,
+  options: DouyinMiniAppOptions | undefined,
+  container: WindowsStoryContainer,
+): Promise<PreparedWindowsStoryDownload> {
+  const base = `/projects/${encodeURIComponent(projectId)}/interactive-story`;
+  const params = new URLSearchParams({
+    format: "douyin-mini-app",
+    delivery: "download",
+    container,
+  });
+  const { downloadId, container: bundledContainer } = await request<{
+    downloadId: string;
+    container?: WindowsStoryContainer;
+  }>(`${base}/build?${params.toString()}`, {
+    method: "POST",
+    ...(options ? { body: JSON.stringify(options) } : {}),
+  });
+  return {
+    url: apiUrl(`${base}/downloads/${encodeURIComponent(downloadId)}`),
+    bundled: bundledContainer === container,
+  };
 }
 
 export async function readStoryPreviewFile(location: string, path: string, signal: AbortSignal): Promise<ArrayBuffer> {

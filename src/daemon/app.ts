@@ -57,8 +57,18 @@ import type { CanvasTableDetail, CanvasTableGenerationRequest } from "../shared/
 import { registerCanvasRoutes } from "./canvas-routes.js";
 import { CanvasError, canvasLibraryAssetUsage } from "./canvas-workspace.js";
 import { gameDesignReference } from "./game-design-context.js";
-import { STORY_DOWNLOAD_FORMATS, isStoryDownloadFormat, validDouyinPlayerUrl, validDouyinAppId, type StoryDownloadFormat, type DouyinMiniAppOptions } from "../shared/story-download-formats.js";
+import {
+  STORY_DOWNLOAD_FORMATS,
+  WINDOWS_STORY_CONTAINERS,
+  isStoryDownloadFormat,
+  validDouyinPlayerUrl,
+  validDouyinAppId,
+  type StoryDownloadFormat,
+  type DouyinMiniAppOptions,
+  type WindowsStoryContainer,
+} from "../shared/story-download-formats.js";
 import { ArtifactBuilder, ArtifactBuildError, StoryDownloads, type StoryDownloadArchive } from "./artifact-builder.js";
+import { resolveVerifiedWindowsLauncher } from "./windows-workbench-launcher.js";
 import { PlayableDraftServer } from "./playable-draft-server.js";
 import { promptContextBlock } from "./prompt-context.js";
 import { PreviewManager, PreviewCancelledError } from "./preview.js";
@@ -184,6 +194,7 @@ export interface AppOptions {
   bundledPluginsDirectory?: string;
   preinstalledPluginsDirectory?: string;
   interactiveStoryPlayerDirectory?: string;
+  windowsWorkbenchDirectory?: string;
   playtestDriver?: GameRuntimeAdapter;
   webSearchFetch?: typeof fetch;
   networkSettings?: NetworkSettingsService;
@@ -602,6 +613,7 @@ export function createApp(options: AppOptions = {}) {
   const conversations = new ConversationManager(conversationImages);
   const agentPlaytests = new Map<string, OwnedPlaytestDriver>();
   const playerDirectory = options.interactiveStoryPlayerDirectory ?? path.join(repositoryRoot, "dist", "player");
+  const windowsLauncherDirectories = options.windowsWorkbenchDirectory ? [options.windowsWorkbenchDirectory] : undefined;
   const artifacts = new ArtifactBuilder(library, playerDirectory, dataDirectory);
   const cleanupError = (err: unknown) => app.log.warn({ err }, "Could not remove story export");
   const storyDownloads = new StoryDownloads(cleanupError);
@@ -4008,18 +4020,33 @@ export function createApp(options: AppOptions = {}) {
 
   function sendStoryArchive(reply: FastifyReply, archive: StoryDownloadArchive, projectName: string) {
     try {
+      const startedAt = Date.now();
       const { stream, size } = archive.open();
       const abort = () => stream.destroy();
       reply.raw.once("close", abort);
       stream.once("close", () => {
         reply.raw.off("close", abort);
+        app.log.info(
+          {
+            format: archive.format,
+            container: archive.container,
+            bytes: size,
+            streamMs: Date.now() - startedAt,
+          },
+          "story download stream closed",
+        );
         void archive.dispose().catch(cleanupError);
       });
       if (reply.raw.destroyed) stream.destroy();
-      const suffix = archive.format + (archive.preview ? "-preview" : "");
-      const filename = encodeURIComponent(projectName + "-" + suffix + ".zip").replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
-      return reply.type("application/zip")
-        .header("content-disposition", `attachment; filename="project-${suffix}.zip"; filename*=UTF-8''${filename}`)
+      const suffix =
+        archive.format +
+        (archive.preview ? "-preview" : "") +
+        (archive.container === "windows-preview-exe" ? "-local" : "");
+      const extension = archive.container ? "exe" : "zip";
+      const contentType = archive.container ? "application/octet-stream" : "application/zip";
+      const filename = encodeURIComponent(projectName + "-" + suffix + "." + extension).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
+      return reply.type(contentType)
+        .header("content-disposition", `attachment; filename="project-${suffix}.${extension}"; filename*=UTF-8''${filename}`)
         .header("content-length", size)
         .header("cache-control", "private, no-store")
         .header("x-accel-buffering", "no")
@@ -4046,6 +4073,7 @@ export function createApp(options: AppOptions = {}) {
     Querystring: {
       format?: "playable" | StoryDownloadFormat | "pico-web" | "pico-apk" | "android-apk" | "platform";
       delivery?: "download";
+      container?: WindowsStoryContainer;
       target?: PlayableExportTargetId;
       androidFormat?: "apk" | "aab" | "update";
     };
@@ -4057,6 +4085,7 @@ export function createApp(options: AppOptions = {}) {
         properties: {
           format: { enum: ["playable", ...STORY_DOWNLOAD_FORMATS, "pico-web", "pico-apk", "android-apk", "platform"] },
           delivery: { const: "download" },
+          container: { enum: [...WINDOWS_STORY_CONTAINERS] },
           target: { enum: PLAYABLE_EXPORT_TARGETS.map((target) => target.id) },
           androidFormat: { enum: ["apk", "aab", "update"] },
         },
@@ -4069,10 +4098,14 @@ export function createApp(options: AppOptions = {}) {
     if (agents.isProjectBusy(project.id)) return reply.code(409).send({ error: "Wait for the agent to finish before building" });
     try {
       const format = request.query.format ?? "playable";
+      const container = request.query.container;
       const targetId = request.query.target;
       const androidFormat = request.query.androidFormat;
       const androidTarget =
         targetId === "google-play" || targetId === "china-android-stores";
+      if (container && format !== "douyin-mini-app") {
+        return reply.code(400).send({ error: "A Windows container can only be used with Douyin mini program export." });
+      }
       if (format === "platform" && !targetId) {
         return reply.code(400).send({ error: "Choose a platform target before exporting." });
       }
@@ -4120,9 +4153,28 @@ export function createApp(options: AppOptions = {}) {
           }
           options = body as DouyinMiniAppOptions;
         }
-        const archive = await artifacts.prepareStoryDownload(project, format, options);
+        const startedAt = Date.now();
+        const launcher = container ? await resolveVerifiedWindowsLauncher(repositoryRoot, windowsLauncherDirectories) : undefined;
+        const archive = await artifacts.prepareStoryDownload(
+          project,
+          format,
+          options,
+          launcher && container ? { launcher, container } : undefined,
+        );
+        app.log.info(
+          {
+            format,
+            container: archive.container,
+            assetCount: archive.assetCount,
+            prepareMs: Date.now() - startedAt,
+          },
+          "story export prepared",
+        );
         if (request.query.delivery === "download") {
-          return reply.header("cache-control", "no-store").send({ downloadId: storyDownloads.offer(project.id, archive) });
+          return reply.header("cache-control", "no-store").send({
+            downloadId: storyDownloads.offer(project.id, archive),
+            ...(archive.container ? { container: archive.container } : {}),
+          });
         }
         projectWrites.release(request);
         return sendStoryArchive(reply, archive, project.name);

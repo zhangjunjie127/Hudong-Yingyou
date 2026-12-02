@@ -1,7 +1,8 @@
 import { t } from "./i18n.js";
+import type { WindowsStoryContainer } from "../shared/story-download-formats.js";
+export type { WindowsStoryContainer };
 const BASE = "./downloads/DouyinWorkbench";
 const MAX_ZIP = 4 * 1024 ** 3;
-export type WindowsStoryContainer = "windows-exe" | "windows-preview-exe";
 export function wrapWindowsStory(
   launcher: Uint8Array,
   zip: ReadableStream<Uint8Array>,

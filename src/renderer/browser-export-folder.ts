@@ -76,7 +76,12 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 /** Uses a fresh filename so an earlier export is never overwritten. */
-export async function writeExportToFolder(folder: ExportDirectory, name: string, data: Blob | ReadableStream<Uint8Array>): Promise<string> {
+export async function writeExportToFolder(
+  folder: ExportDirectory,
+  name: string,
+  data: Blob | ReadableStream<Uint8Array>,
+  onProgress?: (writtenBytes: number) => void,
+): Promise<string> {
   const dot = name.lastIndexOf(".");
   const base = dot > 0 ? name.slice(0, dot) : name;
   const extension = dot > 0 ? name.slice(dot) : "";
@@ -89,14 +94,19 @@ export async function writeExportToFolder(folder: ExportDirectory, name: string,
       const file = await folder.getFileHandle(candidate, { create: true });
       const writable = await file.createWritable();
       try {
-        if (data instanceof Blob) await writable.write(data);
-        else {
+        if (data instanceof Blob) {
+          await writable.write(data);
+          onProgress?.(data.size);
+        } else {
           const reader = data.getReader();
+          let written = 0;
           try {
             for (;;) {
               const chunk = await reader.read();
               if (chunk.done) break;
               await writable.write(chunk.value);
+              written += chunk.value.byteLength;
+              onProgress?.(written);
             }
           } catch (cause) { await reader.cancel(cause).catch(() => {}); throw cause; }
           finally { reader.releaseLock(); }

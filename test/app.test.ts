@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -2597,6 +2598,96 @@ describe("Playable Nodes projects", () => {
     expect(updated.graph.assets.portrait).toBeUndefined();
     expect(updated.graph.nodes[0].assets).not.toContain("portrait");
     expect(await readFile(htmlPath, "utf8")).not.toContain('="portrait"');
+  });
+
+  it("streams bundled Douyin Windows EXEs when the launcher is available and falls back cleanly otherwise", async () => {
+    const fixtureRoot = await mkdtemp(path.join(tmpdir(), "ohmygame-win-route-"));
+    const playerDir = path.join(fixtureRoot, "player");
+    const workbenchDir = path.join(fixtureRoot, "workbench");
+    const missingDir = path.join(fixtureRoot, "missing-workbench");
+    await mkdir(path.join(playerDir, "assets"), { recursive: true });
+    await mkdir(workbenchDir, { recursive: true });
+    await writeFile(path.join(playerDir, "index.html"), "<!doctype html><html><body>player</body></html>");
+    await writeFile(path.join(playerDir, "playable-sandbox.html"), "<!doctype html><html><body>sandbox</body></html>");
+    await writeFile(path.join(playerDir, "assets", "playable-sandbox.js"), "console.log('sandbox');");
+
+    const peStub = Buffer.alloc(512, 0);
+    peStub.write("MZ", 0, "ascii");
+    peStub.writeUInt32LE(128, 60);
+    peStub.write("PE\0\0", 128, "ascii");
+    await writeFile(path.join(workbenchDir, "DouyinWorkbench.exe"), peStub);
+    await writeFile(
+      path.join(workbenchDir, "DouyinWorkbench.json"),
+      JSON.stringify({
+        format: "HDIDE001",
+        bytes: peStub.length,
+        sha256: createHash("sha256").update(peStub).digest("hex"),
+      }),
+    );
+
+    const bundledApp = await createPlayableApp("ohmygame-win-bundled-", {
+      interactiveStoryPlayerDirectory: playerDir,
+      windowsWorkbenchDirectory: workbenchDir,
+    });
+    const bundledProject = (
+      await bundledApp.inject({ method: "POST", url: "/projects", payload: { name: "Win Story", type: "interactive-story" } })
+    ).json();
+    await addStartScene(bundledApp, bundledProject.id);
+
+    const wrongFormat = await bundledApp.inject({
+      method: "POST",
+      url: `/projects/${bundledProject.id}/interactive-story/build?format=editable&delivery=download&container=windows-exe`,
+    });
+    expect(wrongFormat.statusCode).toBe(400);
+
+    const prepared = await bundledApp.inject({
+      method: "POST",
+      url: `/projects/${bundledProject.id}/interactive-story/build?format=douyin-mini-app&delivery=download&container=windows-exe`,
+      payload: { previewUnconnected: true },
+    });
+    expect(prepared.statusCode).toBe(200);
+    expect(prepared.json()).toEqual({
+      downloadId: expect.any(String),
+      container: "windows-exe",
+    });
+
+    const exeResponse = await bundledApp.inject({
+      method: "GET",
+      url: `/projects/${bundledProject.id}/interactive-story/downloads/${prepared.json().downloadId}`,
+    });
+    expect(exeResponse.statusCode).toBe(200);
+    expect(exeResponse.headers["content-type"]).toContain("application/octet-stream");
+    expect(exeResponse.headers["content-disposition"]).toContain(".exe");
+    expect(exeResponse.headers["content-length"]).toBe(String(exeResponse.rawPayload.length));
+    expect(exeResponse.rawPayload.subarray(0, peStub.length)).toEqual(peStub);
+    expect(exeResponse.rawPayload.subarray(peStub.length, peStub.length + 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+    const tail = exeResponse.rawPayload.subarray(exeResponse.rawPayload.length - 16);
+    expect(tail.subarray(0, 8).toString("ascii")).toBe("HDIDE001");
+    expect(Number(tail.readBigUInt64LE(8))).toBe(exeResponse.rawPayload.length - peStub.length - 16);
+
+    const fallbackApp = await createPlayableApp("ohmygame-win-fallback-", {
+      interactiveStoryPlayerDirectory: playerDir,
+      windowsWorkbenchDirectory: missingDir,
+    });
+    const fallbackProject = (
+      await fallbackApp.inject({ method: "POST", url: "/projects", payload: { name: "Fallback Story", type: "interactive-story" } })
+    ).json();
+    await addStartScene(fallbackApp, fallbackProject.id);
+
+    const fallbackPrepared = await fallbackApp.inject({
+      method: "POST",
+      url: `/projects/${fallbackProject.id}/interactive-story/build?format=douyin-mini-app&delivery=download&container=windows-exe`,
+      payload: { previewUnconnected: true },
+    });
+    expect(fallbackPrepared.statusCode).toBe(200);
+    expect(fallbackPrepared.json()).toEqual({ downloadId: expect.any(String) });
+    const zipResponse = await fallbackApp.inject({
+      method: "GET",
+      url: `/projects/${fallbackProject.id}/interactive-story/downloads/${fallbackPrepared.json().downloadId}`,
+    });
+    expect(zipResponse.statusCode).toBe(200);
+    expect(zipResponse.headers["content-type"]).toContain("application/zip");
+    await rm(fixtureRoot, { recursive: true, force: true });
   });
 });
 

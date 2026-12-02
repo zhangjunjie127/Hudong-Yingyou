@@ -31,12 +31,42 @@ const exportCopy = {
   "douyin-mini-app": ["storySettings.exportDouyin", "storySettings.exportDouyinHint"],
 } as const satisfies Record<StoryExportFormat, readonly [string, string]>;
 
+export interface StoryExportStage {
+  kind: "saving" | "preparing" | "writing" | "downloading";
+  writtenBytes?: number;
+  totalBytes?: number;
+}
+
+function formatExportBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace(/\.0$/, "")} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2).replace(/\.00$/, "")} GB`;
+}
+
+function formatExportStage(
+  stage: StoryExportStage | undefined,
+  fallbackKey: "storySettings.preparingDownload" | "storyPreview.windowsPacking",
+): string {
+  if (stage?.kind === "saving") return t("storySettings.savingProject");
+  if (stage?.kind === "writing") {
+    const written = formatExportBytes(stage.writtenBytes ?? 0);
+    return stage.totalBytes
+      ? t("storySettings.writingProgressTotal", { written, total: formatExportBytes(stage.totalBytes) })
+      : t("storySettings.writingProgress", { size: written });
+  }
+  return fallbackKey === "storySettings.preparingDownload"
+    ? t("storySettings.preparingDownload")
+    : t("storyPreview.windowsPacking");
+}
+
 const ExportPhoneSimulator = lazy(() => import("./douyin-web-preview.js").then(module => ({ default: module.ExportPhoneSimulator })));
 
 export function PlayableProjectSettingsDialog({
   project,
   graph,
   exporting,
+  exportStage,
   canExport,
   onSave,
   onExport,
@@ -46,6 +76,7 @@ export function PlayableProjectSettingsDialog({
   project: ProjectState;
   graph: NodeGraph;
   exporting: boolean;
+  exportStage?: StoryExportStage;
   canExport: boolean;
   onSave: (viewport: Viewport) => Promise<void>;
   onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory, container?: WindowsStoryContainer) => Promise<void>;
@@ -212,6 +243,10 @@ export function PlayableProjectSettingsDialog({
       ) : null}
     </fieldset>
   );
+  const zipExporting = exporting && !windowsMode;
+  const windowsIdeExporting = exporting && windowsMode === "windows-exe";
+  const windowsPreviewExporting = exporting && windowsMode === "windows-preview-exe";
+
   const downloadAction = (
     <button
       className={
@@ -224,18 +259,14 @@ export function PlayableProjectSettingsDialog({
       title={withSimulator && canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : undefined}
       onClick={() => void exportProject()}
     >
-      {exporting ? (
+      {zipExporting ? (
         <LoaderCircle className="spin" size={14} />
       ) : (
         <Download size={14} />
       )}
-      {t(
-        exporting
-          ? "storySettings.preparingDownload"
-          : withSimulator
-            ? "storyPreview.exportZip"
-            : "storySettings.exportSelected",
-      )}
+      {zipExporting
+        ? formatExportStage(exportStage, "storySettings.preparingDownload")
+        : t(withSimulator ? "storyPreview.exportZip" : "storySettings.exportSelected")}
     </button>
   );
   const downloadStatus = requestedFormat === exportFormat && (
@@ -484,10 +515,16 @@ export function PlayableProjectSettingsDialog({
         )}
         {withSimulator && downloadAction}
         {withSimulator && <button type="button" disabled={strictFooterDisabled} onClick={() => void exportProject(false, "windows-exe")} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsExportHint")}>
-          <Download size={14} />{t(exporting && windowsMode === "windows-exe" ? "storyPreview.windowsPacking" : "storyPreview.windowsExport")}
+          {windowsIdeExporting ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />}
+          {windowsIdeExporting
+            ? formatExportStage(exportStage, "storyPreview.windowsPacking")
+            : t("storyPreview.windowsExport")}
         </button>}
         {withSimulator && <button type="button" className="project-settings-submit" disabled={strictFooterDisabled} onClick={() => void exportProject(false, "windows-preview-exe")} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsLocalExportHint")}>
-          <Download size={14} />{t(exporting && windowsMode === "windows-preview-exe" ? "storyPreview.windowsPacking" : "storyPreview.windowsLocalExport")}
+          {windowsPreviewExporting ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />}
+          {windowsPreviewExporting
+            ? formatExportStage(exportStage, "storyPreview.windowsPacking")
+            : t("storyPreview.windowsLocalExport")}
         </button>}
       </footer>
     </ProjectSettingsDialogFrame>

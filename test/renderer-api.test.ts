@@ -2,7 +2,7 @@ import { observeWorkspaceVersion, workspaceVersion } from "../src/renderer/works
 import { request } from "../src/renderer/api.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { approvePlan, cancelPlan, compactConversation, createConversation, createLibraryImage, createProject, deleteWorkspaceEntry, deleteLibraryAsset, deleteProject, duplicateProject, forceDeleteLibraryAsset, getConversation, getConversationCapabilities, getConversationContextUsage, getHomeComposerCapabilities, getLibraryAsset, getOpenAIEndpointSettings, getNodeCodebase, getProjectCover, getWorkspaceAsset, getWorkspaceFile, inspectPluginSource, installPlugin, listLibraryAssetReferences, listLibraryAssets, listModels, listPlugins, listProjects, listWorkspaceFiles, readPlugin, readPluginSkill, refinePlan, removePendingPrompt, renameWorkspaceEntry, renameConversation, renameLibraryAsset, renameProject, reviseLastPrompt, sendPrompt, setConversationModel, setConversationReasoning, setProjectCover, steerPendingPrompt, subscribeToProject, uninstallPlugin, updateAgentDefaults, updateOpenAIEndpointSettings, updateNodeCodebase, updatePluginSettings, updateProjectRunSettings, updateProjectStartupDirectory, uploadLibraryAsset, getCheckpointChanges, getCheckpointFile, getUnfinishedChanges, getUnfinishedRestore, restoreCheckpoint, restoreUnfinished, undoCheckpoint, reapplyCheckpoint } from "../src/renderer/api.js";
-import { readPluginIconImage, updatePluginDraftIcon, cancelToolJob, getProjectCoverState, listToolJobs, setProjectCoverMode, retryToolJob, startToolJob, prepareStoryDownload } from "../src/renderer/api.js";
+import { readPluginIconImage, updatePluginDraftIcon, cancelToolJob, getProjectCoverState, listToolJobs, setProjectCoverMode, retryToolJob, startToolJob, prepareDouyinWindowsDownload, prepareStoryDownload } from "../src/renderer/api.js";
 import { translatePlayableScreenplay, writePlayableScreenplaySection } from "../src/renderer/api.js";
 import type { RuntimeEvent } from "../src/shared/contracts.js";
 
@@ -125,6 +125,34 @@ describe("renderer event stream", () => {
       "/api/projects/project-1/interactive-story/build?format=douyin-mini-app&delivery=download",
       expect.objectContaining({ method: "POST", body: JSON.stringify(options) }),
     );
+  });
+
+  it("prepares a Douyin Windows EXE download and distinguishes server-bundled vs fallback responses", async () => {
+    installWindow();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ downloadId: "exe-id", container: "windows-exe" }))
+      .mockResolvedValueOnce(Response.json({ downloadId: "zip-id" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      prepareDouyinWindowsDownload("project-1", { previewUnconnected: true }, "windows-exe"),
+    ).resolves.toEqual({
+      url: "/api/projects/project-1/interactive-story/downloads/exe-id",
+      bundled: true,
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/projects/project-1/interactive-story/build?format=douyin-mini-app&delivery=download&container=windows-exe",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ previewUnconnected: true }) }),
+    );
+
+    await expect(
+      prepareDouyinWindowsDownload("project-1", {}, "windows-preview-exe"),
+    ).resolves.toEqual({
+      url: "/api/projects/project-1/interactive-story/downloads/zip-id",
+      bundled: false,
+    });
   });
 
   it("creates a project with the requested type", async () => {

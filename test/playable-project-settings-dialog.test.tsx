@@ -210,6 +210,51 @@ describe("Playable project settings dialog", () => {
     expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
   });
 
+  it("shows export stage progress only on the clicked Douyin export button", async () => {
+    const onExport = vi.fn(async () => {});
+    const renderWithStage = (
+      exporting: boolean,
+      exportStage?: Parameters<typeof PlayableProjectSettingsDialog>[0]["exportStage"],
+    ) =>
+      root.render(
+        <PlayableProjectSettingsDialog
+          project={{ id: "sample", name: "Sample" } as never}
+          graph={createNodeGraphFixture()}
+          canExport={!exporting}
+          exporting={exporting}
+          exportStage={exportStage}
+          beforeWebPreview={async () => {}}
+          onSave={async () => {}}
+          onClose={() => {}}
+          onExport={onExport}
+        />,
+      );
+
+    await act(async () => renderWithStage(false));
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
+    await act(async () => button("导出本机试玩 EXE").click());
+    expect(onExport).toHaveBeenCalledWith("douyin-mini-app", {}, undefined, "windows-preview-exe");
+
+    await act(async () => renderWithStage(true, { kind: "saving" }));
+    expect(button("正在保存工程…").disabled).toBe(true);
+    expect(button("导出一键导入 EXE").disabled).toBe(true);
+    expect(button("导出小程序 ZIP").disabled).toBe(true);
+
+    await act(async () =>
+      renderWithStage(true, {
+        kind: "writing",
+        writtenBytes: 12 * 1024 ** 2,
+        totalBytes: 24 * 1024 ** 2,
+      }),
+    );
+    expect(button("正在写入（12 MB / 24 MB）…").disabled).toBe(true);
+    expect(button("导出一键导入 EXE").textContent).toBe("导出一键导入 EXE");
+    expect(button("导出小程序 ZIP").textContent).toBe("导出小程序 ZIP");
+
+    await act(async () => renderWithStage(true, { kind: "preparing" }));
+    expect(button("正在打包 Windows EXE…").disabled).toBe(true);
+  });
+
   it("pins explicit preview actions for Douyin IDE EXE after unconnected exits block release export", async () => {
     const onExport = vi.fn(async () => {});
     onExport.mockRejectedValueOnce(new ApiError("Unconnected exits", 409, "export_unconnected_exits"));

@@ -1,6 +1,9 @@
-import { constants } from "node:fs";
-import { copyFile, link, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { copyFile, link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { isNodeGraph } from "../../shared/playable-graph-validation.js";
 import { PLAYABLE_MOTION_ATTRIBUTES as motion } from "../../shared/playable-motion.js";
 import { playableHtmlStartTags } from "../../shared/playable-source-locations.js";
@@ -13,6 +16,35 @@ import {
   resolveWorkspaceEntry,
 } from "../workspace.js";
 
+const CROSS_LINK_FALLBACK_CODES = new Set([
+  "EXDEV",
+  "EPERM",
+  "EACCES",
+  "ENOTSUP",
+  "EOPNOTSUPP",
+  "ENOSYS",
+  "EMLINK",
+]);
+
+function isCrossLinkFallback(cause: unknown): boolean {
+  return CROSS_LINK_FALLBACK_CODES.has(
+    (cause as NodeJS.ErrnoException).code ?? "",
+  );
+}
+
+/** Streams a file once to compute its SHA-256 digest and byte size. */
+export async function hashFileSha256(
+  file: string,
+): Promise<{ digest: Buffer; size: number }> {
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk);
+    size += chunk.length;
+  }
+  return { digest: hash.digest(), size };
+}
+
 export async function copyExportResource(
   source: string,
   destination: string,
@@ -24,18 +56,7 @@ export async function copyExportResource(
       await link(source, destination);
       return;
     } catch (cause) {
-      if (
-        ![
-          "EXDEV",
-          "EPERM",
-          "EACCES",
-          "ENOTSUP",
-          "EOPNOTSUPP",
-          "ENOSYS",
-          "EMLINK",
-        ].includes((cause as NodeJS.ErrnoException).code ?? "")
-      )
-        throw cause;
+      if (!isCrossLinkFallback(cause)) throw cause;
     }
   }
   await copyFile(
@@ -43,6 +64,43 @@ export async function copyExportResource(
     destination,
     constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL,
   );
+}
+
+/** Hardlinks immutable library assets or copies workspace files while computing SHA-256 in a single pass. */
+export async function copyAndHashExportResource(
+  source: string,
+  destination: string,
+  libraryBlob: boolean,
+  getCachedDigest?: (file: string) => Promise<{ digest: Buffer; size: number }>,
+): Promise<{ digest: Buffer; size: number }> {
+  if (libraryBlob) {
+    try {
+      await link(source, destination);
+      return await (getCachedDigest
+        ? getCachedDigest(source)
+        : hashFileSha256(source));
+    } catch (cause) {
+      if (!isCrossLinkFallback(cause)) throw cause;
+    }
+  }
+  const hash = createHash("sha256");
+  let size = 0;
+  const input = createReadStream(source);
+  const output = createWriteStream(destination, { flags: "wx" });
+  const tap = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      hash.update(chunk);
+      size += chunk.length;
+      callback(null, chunk);
+    },
+  });
+  try {
+    await pipeline(input, tap, output);
+    return { digest: hash.digest(), size };
+  } catch (cause) {
+    await rm(destination, { force: true }).catch(() => {});
+    throw cause;
+  }
 }
 
 const uiAttributes = new Set<string>([

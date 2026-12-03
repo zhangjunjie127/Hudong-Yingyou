@@ -18,7 +18,7 @@ export function LocalTenantEmailSettings() {
   const [cooldown, setCooldown] = useState(0);
   const cooling = cooldown > 0;
   const siteKey =
-    status?.available && !status.verifiedEmail
+    status?.available
       ? status.turnstileSiteKey
       : undefined;
   const turnstile = useLocalTenantTurnstile(siteKey);
@@ -29,7 +29,7 @@ export function LocalTenantEmailSettings() {
       .then((loaded) => {
         if (controller.signal.aborted) return;
         setStatus(loaded);
-        setEmail(loaded.pendingEmail ?? "");
+        setEmail(loaded.pendingEmail ?? loaded.verifiedEmail ?? "");
       })
       .catch(() => {
         if (!controller.signal.aborted)
@@ -87,9 +87,9 @@ export function LocalTenantEmailSettings() {
     setBusy("verify");
     setError(undefined);
     try {
-      setStatus(
-        await emailRequest<LocalTenantEmailStatus>("/verify", { code }),
-      );
+      const verified = await emailRequest<LocalTenantEmailStatus>("/verify", { code });
+      setStatus(verified);
+      setEmail(verified.verifiedEmail ?? "");
       setCode("");
     } catch (cause) {
       showError(cause);
@@ -103,16 +103,15 @@ export function LocalTenantEmailSettings() {
       <h4 id={titleId}>{t("settings.emailVerification.title")}</h4>
       {status?.verifiedEmail ? (
         <p className="settings-success" role="status">
-          {t("settings.emailVerification.verified", {
-            email: status.verifiedEmail,
-          })}
+          {t("settings.emailVerification.verified", { email: status.verifiedEmail })}
         </p>
-      ) : status ? (
+      ) : null}
+      {status ? (
         <>
           {siteKey ? (
             <form onSubmit={(event) => void send(event)}>
               <label className="settings-detail-field">
-                {t("signIn.email")}
+                {t(status.verifiedEmail ? "settings.account.newEmail" : "signIn.email")}
                 <input
                   className="settings-search-input"
                   type="email"
@@ -123,6 +122,7 @@ export function LocalTenantEmailSettings() {
                   maxLength={254}
                   required
                   disabled={!!busy}
+                  placeholder={status.verifiedEmail}
                 />
               </label>
               <div ref={turnstile.container} />
@@ -148,7 +148,7 @@ export function LocalTenantEmailSettings() {
               <button
                 className="settings-primary-button"
                 type="submit"
-                disabled={!!busy || cooling || !turnstile.token}
+                disabled={!!busy || cooling || !turnstile.token || email.trim().toLowerCase() === status.verifiedEmail?.toLowerCase()}
               >
                 {busy === "send"
                   ? t("settings.emailVerification.sending")

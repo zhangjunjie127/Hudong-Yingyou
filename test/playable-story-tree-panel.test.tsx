@@ -136,6 +136,12 @@ async function openScreenplayEditor(sectionId = "scene-1"): Promise<void> {
   await act(async () => editButton?.click());
 }
 
+async function openScreenplayAnalysis(): Promise<void> {
+  const tab = [...host!.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    .find((button) => button.textContent?.includes("分析"));
+  await act(async () => tab?.click());
+}
+
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   host?.remove();
@@ -177,6 +183,7 @@ it("shows world rules and distinguishes matching excerpts from unsupported analy
     root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
     await Promise.resolve();
   });
+  await openScreenplayAnalysis();
   expect(host.querySelector(".story-tree-screenplay-interactions")).toBeNull();
   const analysis = host.querySelector(".story-tree-screenplay-analysis")!;
   expect(analysis.textContent).toContain("城门每晚十点关闭");
@@ -201,11 +208,17 @@ it("keeps screenplay actions below the analysis", async () => {
     root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
     await Promise.resolve();
   });
+  await openScreenplayAnalysis();
 
   const tools = host.querySelector<HTMLElement>(".story-tree-screenplay-tools")!;
+  const controlRow = host.querySelector<HTMLElement>(".story-tree-screenplay-control-row")!;
   const actions = host.querySelector<HTMLElement>(".story-tree-screenplay-tool-actions")!;
-  expect(tools.nextElementSibling).toBe(actions);
+  const footer = host.querySelector<HTMLElement>(".story-tree-chapter-footer")!;
+  expect(tools.nextElementSibling).toBe(controlRow);
+  expect(controlRow.contains(actions)).toBe(true);
+  expect(controlRow.contains(footer)).toBe(true);
   expect(actions.querySelectorAll("button")).toHaveLength(3);
+  expect(footer.querySelectorAll("button")).toHaveLength(2);
   expect(tools.textContent).toContain("测试世界");
 });
 
@@ -401,57 +414,58 @@ it("stops analysis if another tab changes the story before a progress save", asy
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("The story tree changed");
 });
 
-it("continues three episodes after the existing screenplay without replacing it", async () => {
+it("starts screenplay continuation in the AI conversation instead of generating in the panel", async () => {
   const source = parseScreenplayText(["第1集：开始", "1-1 房间", "主角收到来信。"], "story.txt").tree;
   source.overview = { sourceFingerprint: screenplayOverviewFingerprint(source), world: "", outline: "", characters: [], props: [] };
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
-  const generate = vi.spyOn(canvasApi, "generateCanvasText").mockImplementation(async (_id, instruction) => {
-    const number = Number(/episode (\d+) only/u.exec(instruction)?.[1]);
-    return { model: { provider: "test", id: "model" }, text: `第${number}集：续篇\n${number}-1 车站\n主角继续调查线索${number}。` };
-  });
+  const generate = vi.spyOn(canvasApi, "generateCanvasText");
   const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(async (_id, nextTree) => ({ tree: nextTree, revision: "revision-2" }));
+  const onStartScreenplayContinuation = vi.fn();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    root?.render(createElement(PlayableStoryTreePanel, {
+      projectId: "project-1",
+      visible: true,
+      model: { provider: "test", id: "model" },
+      continuationChatReady: true,
+      onStartScreenplayContinuation,
+    }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("续写剧本"));
   await act(async () => button?.click());
-  const start = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "开始续写");
-  await act(async () => {
-    start?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  const saved = save.mock.calls[0]?.[1];
-  expect(saved?.chapters.flatMap((chapter) => chapter.episodes.map((episode) => episode.number))).toEqual([1, 2, 3, 4]);
-  expect(playableStoryTreeSections(saved!)[0]?.scriptText).toContain("主角收到来信");
-  expect(generate.mock.calls.slice(0, 3).map((call) => /episode (\d+) only/u.exec(call[1])?.[1])).toEqual(["2", "3", "4"]);
-  expect(generate.mock.calls[1]?.[1]).toContain("主角继续调查线索2");
-  expect(generate.mock.calls[2]?.[1]).toContain("主角继续调查线索3");
+  expect(onStartScreenplayContinuation).toHaveBeenCalledOnce();
+  expect(onStartScreenplayContinuation).toHaveBeenCalledWith(1);
+  expect(host.querySelector(".story-tree-screenplay-continuation")).toBeNull();
+  expect(generate).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
 });
 
-it("does not save any episodes when the continuation returns a wrong episode number", async () => {
+it("keeps screenplay continuation unavailable while the AI chat is busy", async () => {
   const source = parseScreenplayText(["第1集：开始", "1-1 房间", "主角收到来信。"], "story.txt").tree;
   source.overview = { sourceFingerprint: screenplayOverviewFingerprint(source), world: "", outline: "", characters: [], props: [] };
   vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
-  vi.spyOn(canvasApi, "generateCanvasText").mockResolvedValue({ model: { provider: "test", id: "model" }, text: "第9集：错误\n9-1 房间\n内容。" });
-  const save = vi.spyOn(api, "savePlayableStoryTree");
+  const onStartScreenplayContinuation = vi.fn();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true, model: { provider: "test", id: "model" } }));
+    root?.render(createElement(PlayableStoryTreePanel, {
+      projectId: "project-1",
+      visible: true,
+      model: { provider: "test", id: "model" },
+      continuationChatReady: false,
+      onStartScreenplayContinuation,
+    }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  await act(async () => [...host!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("续写剧本"))?.click());
-  await act(async () => {
-    [...host!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "开始续写")?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  expect(save).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("续写未保存");
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")]
+    .find((item) => item.textContent?.includes("续写剧本"))!;
+  expect(button.disabled).toBe(true);
+  await act(async () => button.click());
+  expect(onStartScreenplayContinuation).not.toHaveBeenCalled();
 });
 
 it("reports a truncated analysis without saving partial results", async () => {
@@ -472,7 +486,13 @@ it("reports a truncated analysis without saving partial results", async () => {
     button?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent)
+    .toBe("分析");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("模型输出达到长度上限");
+  const error = host.querySelector<HTMLElement>(".story-tree-error")!;
+  const actions = host.querySelector<HTMLElement>(".story-tree-screenplay-tool-actions")!;
+  expect(Boolean(error.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING))
+    .toBe(true);
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -647,11 +667,12 @@ it("keeps screenplay and the read-only story tree visible side by side", async (
   const screenplayPane = host.querySelector(".story-tree-chapters-pane");
   expect(screenplayPane).toBeTruthy();
   expect(screenplayPane?.getAttribute("aria-label")).toBe("剧本");
-  expect(screenplayPane?.querySelector("strong")?.textContent).toBe("剧本");
+  expect(screenplayPane?.querySelector('[role="tab"][aria-selected="true"]')?.textContent)
+    .toBe("剧本");
   expect(host.querySelector(".story-tree-outline-pane")).toBeTruthy();
   expect(host.querySelector(".story-tree-chapters-pane")?.textContent).not.toContain("待生成");
   expect(host.querySelector(".story-tree-outline-pane")?.textContent).toContain("待生成");
-  expect(host.querySelector('[role="tab"]')).toBeNull();
+  expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
   expect(host.querySelector(".story-tree-outline")).toBeTruthy();
   expect(host.querySelector(".story-tree-editor")).toBeNull();
   expect(host.querySelector(".story-tree-actions")).toBeNull();
@@ -1181,6 +1202,65 @@ it("keeps the update-nodes action wired to canvas synchronization", async () => 
     "update",
   );
   expect(onCanvasSyncComplete).toHaveBeenCalledWith("update");
+});
+
+it("offers canvas synchronization after saving full screenplay changes", async () => {
+  const sourceText = "第1集：第一集\n1-1 初遇\n旧正文。";
+  const screenplayTree = parseScreenplayText(
+    sourceText.split("\n"),
+    "screenplay.txt",
+  ).tree;
+  screenplayTree.source = {
+    fileName: "screenplay.txt",
+    fingerprint: fingerprint(sourceText),
+    screenplayText: sourceText,
+  };
+  const save = vi.spyOn(api, "savePlayableStoryTree").mockImplementation(
+    async (_projectId, nextTree) => ({ tree: nextTree, revision: "revision-2" }),
+  );
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree: screenplayTree,
+    revision: "revision-1",
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, {
+      projectId: "project-1",
+      visible: true,
+    }));
+    await Promise.resolve();
+  });
+  const open = [...host.querySelectorAll<HTMLButtonElement>("button")]
+    .find((button) => button.textContent?.includes("编辑完整剧本"));
+  await act(async () => open?.click());
+  const textarea = document.querySelector<HTMLTextAreaElement>(
+    ".screenplay-full-editor textarea",
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
+      .set!.call(textarea, "第1集：第一集\n1-1 初遇\n更新正文。");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const preview = [...document.querySelectorAll<HTMLButtonElement>(
+    ".screenplay-full-editor button",
+  )].find((button) => button.textContent?.includes("预览剧本变更"));
+  await act(async () => preview?.click());
+  const apply = [...document.querySelectorAll<HTMLButtonElement>(
+    ".screenplay-full-editor button",
+  )].find((button) => button.textContent?.includes("确认并保存"));
+  await act(async () => {
+    apply?.click();
+    await Promise.resolve();
+  });
+
+  expect(save).toHaveBeenCalledOnce();
+  expect(host.querySelector(".story-tree-notice")?.textContent)
+    .toContain("完整剧本和剧情树已保存");
+  expect(host.querySelector(".story-tree-notice button")?.textContent)
+    .toBe("更新画布节点");
 });
 
 it("shows screenplay editing and AI writing controls in the scene editor", async () => {

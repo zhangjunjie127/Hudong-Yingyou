@@ -28,6 +28,7 @@ export class LocalTenantRegistrationError extends Error {
       | "invalid_batch"
       | "invalid_username"
       | "invalid_password"
+      | "invalid_current_password"
       | "username_taken"
       | "email_taken"
       | "account_limit",
@@ -83,6 +84,59 @@ export class LocalTenantAccounts {
       false,
     );
     return account!;
+  }
+
+  async updateName(account: LocalTenantAccount, rawName: string): Promise<void> {
+    const name = rawName.trim().normalize("NFC");
+    if (!name || name.length > 80 || CONTROL_CHARACTERS.test(name))
+      throw new LocalTenantRegistrationError(
+        "invalid_username",
+        400,
+        "Enter a valid display name.",
+      );
+    const write = this.#writes.then(async () => {
+      const updated = [...this.#byUsername.values()].map((entry) =>
+        entry.id === account.id ? { ...entry, name } : entry,
+      );
+      await this.persist(updated);
+      account.name = name;
+    });
+    this.#writes = write.then(() => {}, () => {});
+    return write;
+  }
+
+  async updatePassword(
+    account: LocalTenantAccount,
+    currentPassword: string,
+    password: string,
+  ): Promise<void> {
+    if (
+      password.length < LOCAL_TENANT_PASSWORD_MIN ||
+      password.length > LOCAL_TENANT_PASSWORD_MAX
+    )
+      throw new LocalTenantRegistrationError(
+        "invalid_password",
+        400,
+        "Enter a valid password.",
+      );
+    const write = this.#writes.then(async () => {
+      if (!(await verifyLocalTenantPassword(account, currentPassword)))
+        throw new LocalTenantRegistrationError(
+          "invalid_current_password",
+          400,
+          "The current password is incorrect.",
+        );
+      const salt = randomBytes(16).toString("hex");
+      const hash = (await passwordHash(password, salt)).toString("hex");
+      const updated = [...this.#byUsername.values()].map((entry) =>
+        entry.id === account.id ? { ...entry, salt, hash } : entry,
+      );
+      await this.persist(updated);
+      account.salt = salt;
+      account.hash = hash;
+    });
+    this.#writes = write.then(() => {}, () => {});
+    return write;
   }
 
   /** Private operator socket only. Retrying the same file must never reset an existing password. */
@@ -228,9 +282,10 @@ export class LocalTenantAccounts {
   bindVerifiedEmail(
     account: LocalTenantAccount,
     email: string,
-  ): Promise<"verified" | "already_verified" | "email_taken"> {
+  ): Promise<"verified" | "email_taken"> {
     const write = this.#writes.then(async () => {
-      if (account.verifiedEmail) return "already_verified" as const;
+      if (account.verifiedEmail?.toLowerCase() === email.toLowerCase())
+        return "verified" as const;
       const owner = this.find(email);
       if (owner && owner.id !== account.id) return "email_taken" as const;
       await this.persist(

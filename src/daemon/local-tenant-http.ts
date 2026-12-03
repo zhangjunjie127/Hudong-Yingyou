@@ -11,6 +11,7 @@ import path from "node:path";
 import {
   LOCAL_TENANT_API,
   LOCAL_TENANT_EMAIL_PATH,
+  LOCAL_TENANT_ACCOUNT_PATH,
   type TenantAccountMode,
   LOCAL_TENANT_LOGIN_MAX,
   LOCAL_TENANT_PASSWORD_MAX,
@@ -61,7 +62,7 @@ export interface LocalTenantServerOptions {
   publicOrigin?: string;
   accountMode?: TenantAccountMode;
   registration?: TenantRegistration;
-  accounts: Pick<LocalTenantAccounts, "find" | "register">;
+  accounts: Pick<LocalTenantAccounts, "find" | "register" | "updateName" | "updatePassword">;
   emailVerification?: LocalTenantEmailVerification;
   turnstile?: LocalTenantTurnstile;
   getWorker(
@@ -304,6 +305,33 @@ export function createLocalTenantServer(
       });
     }
     const workspacePath = url.pathname.slice(prefix.length);
+    if (
+      (workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/profile` ||
+        workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/password`) &&
+      req.method === "POST"
+    ) {
+      const input = (await jsonBody(req)) ?? {};
+      if (!sessionIsActive(token, session, res))
+        return json(res, 401, { code: "sign_in_required" });
+      try {
+        if (workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/profile`)
+          await options.accounts.updateName(
+            session.account,
+            typeof input.name === "string" ? input.name : "",
+          );
+        else
+          await options.accounts.updatePassword(
+            session.account,
+            typeof input.currentPassword === "string" ? input.currentPassword : "",
+            typeof input.password === "string" ? input.password : "",
+          );
+        return json(res, 200, { user: localTenantUser(session.account) });
+      } catch (error) {
+        if (error instanceof LocalTenantRegistrationError)
+          return json(res, error.status, { code: error.code });
+        throw error;
+      }
+    }
     if (
       accountMode === "manual" &&
       (workspacePath === LOCAL_TENANT_EMAIL_PATH ||

@@ -1,0 +1,15 @@
+{
+  "output": "D:\\影游工具2\\docs\\互动影游工具完整流程演示课件.docx",
+  "reference_sha256": "77cccb08388bf122fa4b99d98378c5461dcce3db94efcd99c0e81f7146dbb140",
+  "pages_expected": "render required; see renderer availability",
+  "screenshots": [
+    "06-novel-guide.png",
+    "03-script-and-tree.png",
+    "04-canvas.png",
+    "04-canvas-detail.png",
+    "05-scene-editor-settings.png",
+    "07-asset-library.png",
+    "08-playtest.png",
+    "09-export.png"
+  ]
+}

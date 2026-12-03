@@ -5,8 +5,8 @@ import { SignInPage, type SignInPageMode } from "./sign-in-page.js";
 import type { SignInProvider } from "./sign-in-dialog.js";
 import { useReadyRuntimeGeneration } from "./runtime-connection.js";
 import { isLocalDebugEnabled, isLocalDebugHost, LOCAL_DEBUG_ACCESS_TOKEN, LOCAL_DEBUG_USER } from "../shared/local-debug.js";
-import { LOCAL_TENANT_API, type TenantAccountMode } from "../shared/local-tenant.js";
-import { bindLocalTenantAccount, localTenantAccountId, localTenantMode } from "./local-tenant-session.js";
+import { LOCAL_TENANT_ACCOUNT_PATH, LOCAL_TENANT_API, type TenantAccountMode } from "../shared/local-tenant.js";
+import { bindLocalTenantAccount, localTenantAccountId, localTenantApiBase, localTenantMode } from "./local-tenant-session.js";
 import { t } from "./i18n.js";
 
 export type AuthState =
@@ -23,10 +23,15 @@ export interface AuthUser {
 
 interface AuthContextValue {
   tenantAccountMode?: TenantAccountMode;
+  accountManagement: "supabase" | "local-tenant" | "unavailable";
   state: AuthState;
   openSignIn: () => void;
   requestAccessToken: () => Promise<string | undefined>;
   signOut: () => Promise<void>;
+  updateName: (name: string) => Promise<void>;
+  updateEmail: (email: string) => Promise<void>;
+  updatePassword: (currentPassword: string, password: string) => Promise<void>;
+  updateLocalAccount: (changes: { name?: string; currentPassword?: string; password?: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -73,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [pendingProvider, setPendingProvider] = useState<SignInProvider>();
   const [busy, setBusy] = useState(false);
   const pendingAccessToken = useRef<((token: string | undefined) => void) | undefined>(undefined);
+  const authenticatedUserId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!supabase) return;
@@ -81,18 +87,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let authRevision = 0;
     void client.auth.getSession().then(({ data }) => {
       if (!active || authRevision !== 0) return;
+      authenticatedUserId.current = data.session?.user.id;
       setState(authState(data.session?.user));
     }).catch(() => { if (active && authRevision === 0) setState({ status: "signed-out" }); });
     const { data } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       authRevision++;
+      const previousUserId = authenticatedUserId.current;
+      authenticatedUserId.current = session?.user.id;
       setState(authState(session?.user));
       if (event === "PASSWORD_RECOVERY") {
         setPageMode("recovery");
       } else if (session) {
         setPendingProvider(undefined);
         settleAccessTokenRequest(session.access_token);
-        if (event === "SIGNED_IN") {
+        if (event === "SIGNED_IN" && previousUserId !== session.user.id) {
           window.history.replaceState({}, "", "#/");
           window.location.reload();
         }
@@ -105,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [serviceGeneration]);
 
   const value = useMemo<AuthContextValue>(() => ({
+    accountManagement: supabase && !localDebug ? "supabase" : "unavailable",
     state,
     openSignIn: () => {
       if (localDebug) {
@@ -126,6 +136,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!supabase) return;
       await signOut(supabase);
+    },
+    updateName: async (name) => {
+      if (!supabase || localDebug) throw new Error(t("settings.account.unavailable"));
+      const user = await updateAccountName(supabase, name);
+      setState({ status: "signed-in", user });
+    },
+    updateEmail: async (email) => {
+      if (!supabase || localDebug) throw new Error(t("settings.account.unavailable"));
+      await updateAccountEmail(supabase, email);
+    },
+    updatePassword: async (currentPassword, password) => {
+      if (!supabase || localDebug || state.status !== "signed-in" || !state.user.email)
+        throw new Error(t("settings.account.unavailable"));
+      await signInWithPassword(supabase, state.user.email, currentPassword);
+      await updatePassword(supabase, password);
+    },
+    updateLocalAccount: async () => {
+      throw new Error(t("settings.account.unavailable"));
     },
   }), [state]);
 
@@ -367,11 +395,21 @@ export function LocalTenantAuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
+      accountManagement: "local-tenant",
       state,
       tenantAccountMode: accountMode,
       openSignIn: () => setError(undefined),
       requestAccessToken: async () => undefined,
       signOut: leave,
+      updateName: async () => { throw new Error(t("settings.account.unavailable")); },
+      updateEmail: async () => { throw new Error(t("settings.account.emailViaVerification")); },
+      updatePassword: async () => { throw new Error(t("settings.account.unavailable")); },
+      updateLocalAccount: async (changes) => {
+        const user = await localTenantAccountRequest(changes);
+        if (!user) throw new Error(t("settings.account.unavailable"));
+        setState({ status: "signed-in", user });
+        channel.current?.postMessage("session-changed");
+      },
     }}>
       {state.status === "signed-in" ? (
         <div className="auth-app-content" key={state.user.id}>{children}</div>
@@ -427,6 +465,26 @@ async function localTenantAuth(action: "session" | "sign-in" | "sign-out", crede
     throw new Error(t("signIn.unavailable"));
   }
   return response.json();
+}
+
+async function localTenantAccountRequest(changes: { name?: string; currentPassword?: string; password?: string }): Promise<AuthUser | null> {
+  const action = changes.name !== undefined ? "profile" : "password";
+  const response = await fetch(`${localTenantApiBase()}${LOCAL_TENANT_ACCOUNT_PATH}/${action}`, {
+    credentials: "same-origin",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  }).catch(() => { throw new Error(t("settings.account.updateFailed")); });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const key = body?.code === "invalid_current_password"
+      ? "settings.account.currentPasswordIncorrect"
+      : body?.code === "invalid_password"
+        ? "settings.account.passwordInvalid"
+        : "settings.account.updateFailed";
+    throw new Error(t(key));
+  }
+  return body?.user ?? null;
 }
 
 export function useAuth(): AuthContextValue {
@@ -494,6 +552,22 @@ export async function sendPasswordReset(client: AuthClient, email: string, redir
 
 export async function updatePassword(client: AuthClient, password: string): Promise<void> {
   const { error } = await client.auth.updateUser({ password });
+  if (error) throw error;
+}
+
+export async function updateAccountName(client: AuthClient, name: string): Promise<AuthUser> {
+  const normalized = name.trim();
+  if (!normalized || normalized.length > 80) throw new Error(t("settings.account.nameInvalid"));
+  const { data, error } = await client.auth.updateUser({ data: { full_name: normalized } });
+  if (error) throw error;
+  if (!data.user) throw new Error(t("settings.account.updateFailed"));
+  return authUser(data.user);
+}
+
+export async function updateAccountEmail(client: AuthClient, email: string): Promise<void> {
+  const normalized = email.trim();
+  if (!normalized || normalized.length > 254) throw new Error(t("settings.account.emailInvalid"));
+  const { error } = await client.auth.updateUser({ email: normalized });
   if (error) throw error;
 }
 

@@ -901,6 +901,14 @@ export function ProjectShell({
     composerDrafts.get({ projectId, conversationId: state.conversation.id }).insertPrompt(text);
   }
 
+  async function startScreenplayContinuation(episodeCount: number): Promise<void> {
+    if (!project || !conversation || agentBusy || state.pendingPrompts.length > 0 ||
+      state.connection !== "open" || questionnaire || state.plan.mode === "awaiting_approval") return;
+    setAgentCollapsed(false);
+    const prompt = t("storyTree.continuationChatPrompt", { episodeCount });
+    if (!await submitPrompt(prompt, [], [], "normal")) requestPrompt(prompt);
+  }
+
   const agentIsCollapsed = !playtest && !isGodotProject && agentCollapsed;
   const viewerCollapsed = isGodotProject && !godotWorkspaceOpen && !designOpen;
   const storyTreePanelVisible = storyTreeVisible && !storyTreeCollapsed;
@@ -934,6 +942,17 @@ export function ProjectShell({
               ? storyTreeCanvasEdges.edges
               : undefined}
             onBeforeSync={flushCanvasBeforeTreeSync}
+            continuationChatReady={
+              Boolean(conversation) &&
+              !agentBusy &&
+              state.pendingPrompts.length === 0 &&
+              state.connection === "open" &&
+              !questionnaire &&
+              state.plan.mode !== "awaiting_approval"
+            }
+            onStartScreenplayContinuation={(episodeCount) => {
+              void startScreenplayContinuation(episodeCount);
+            }}
             onCanvasSyncComplete={handleStoryTreeCanvasSyncComplete}
             onCanvasSyncProgressChange={(mode) =>
               setStoryTreeCanvasSyncProgress(

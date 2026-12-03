@@ -63,11 +63,12 @@ it("opens only the latest three settings directly from the account name and avat
       (item) => item.textContent,
     ),
   ).toEqual(
-    (["account", "appearance", "about"] as const).map((section) =>
+    (["account", "settings", "about"] as const).map((section) =>
       t(`settings.nav.${section}`),
     ),
   );
   expect(container.querySelector(".home-sidebar-account-menu")).toBeNull();
+  expect(container.querySelector(".home-sidebar-sign-out")).not.toBeNull();
   expect(menu.textContent).not.toBe(t("common.settings"));
 });
 

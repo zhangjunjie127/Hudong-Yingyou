@@ -138,6 +138,8 @@ const en = {
       passwordSaved: "Password updated.",
       passwordInvalid: "Use a password between 6 and 128 characters.",
       currentPasswordIncorrect: "The current password is incorrect.",
+      credentialConflict: "Your password was changed elsewhere. Re-enter your current password and try again.",
+      tooManyAttempts: "Too many password change attempts. Wait a minute and try again.",
       updateFailed: "Couldn't update the account. Try again.",
     },
     emailVerification: {
@@ -3435,8 +3437,7 @@ const en = {
     closeScreenplayEditor: "Close full screenplay",
     analyzeScreenplay: "Analyze screenplay with AI",
     continueScreenplay: "Continue screenplay",
-    continuationChatPrompt: "I want to continue the interactive screenplay in this project, which currently has {{episodeCount}} episodes. First read editor/story-tree.json and any existing full-story analysis to understand the plot, character relationships, clues, unresolved conflicts, branch choices, and their consequences. For a long story, check both the full-story canon and the recent episodes so chronology, character knowledge, clues, and branch causality remain consistent. Do not write or save screenplay text yet, and do not call playable_save_screenplay. Ask me one most important question first, prioritizing how many episodes to continue or the target total. After I answer, ask step by step only for missing details such as plot direction, key events, character changes, and requirements to preserve or avoid; do not repeat questions already answered by the screenplay. After I confirm the requirements, continue episode by episode, add only new episodes without rewriting existing content, and save them to the Screenplay panel with playable_save_screenplay. After a successful save, briefly confirm and remind me to review the result.",
-    continuationChatUnavailable: "Wait for the current AI conversation or queued message to finish before starting a continuation.",
+    continuationChatUnavailable: "Connect a model and wait for the current AI conversation or queued message to finish before starting a continuation.",
     reanalyzeScreenplay: "Analyze again",
     screenplayAnalysis: "Screenplay analysis",
     screenplayAnalysisTab: "Analysis",

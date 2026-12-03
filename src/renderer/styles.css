@@ -806,6 +806,50 @@ body {
   transition: color 140ms ease;
 }
 
+.settings-chat-layout-control,
+.settings-language-control {
+  --segmented-indicator-radius: 5px;
+  --segmented-indicator-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--settings-row-surface);
+}
+
+.settings-chat-layout-control button,
+.settings-language-control button {
+  min-width: 52px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.settings-chat-layout-control button:hover,
+.settings-chat-layout-control button:focus-visible,
+.settings-language-control button:hover,
+.settings-language-control button:focus-visible {
+  color: var(--text);
+}
+
+.settings-chat-layout-control button:focus-visible,
+.settings-language-control button:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.settings-chat-layout-control button[aria-pressed="true"],
+.settings-language-control button[aria-pressed="true"] {
+  color: var(--text);
+}
+
 .settings-connection-list {
   display: grid;
   gap: 8px;

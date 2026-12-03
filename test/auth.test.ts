@@ -11,6 +11,8 @@ import {
   signUpWithPassword,
   signOut,
   startOAuth,
+  updateAccountEmail,
+  updateAccountName,
   updatePassword,
 } from "../src/renderer/auth.js";
 
@@ -94,9 +96,19 @@ describe("renderer auth", () => {
 
     await sendPasswordReset(authenticated, "di@example.com", "http://localhost/auth/callback");
     await updatePassword(authenticated, "new-secret-password");
+    await updateAccountEmail(authenticated, "new@example.com", "http://localhost/#/settings/account");
 
     expect(resetPasswordForEmail).toHaveBeenCalledWith("di@example.com", { redirectTo: "http://localhost/auth/callback" });
     expect(updateUser).toHaveBeenCalledWith({ password: "new-secret-password" });
+    expect(updateUser).toHaveBeenCalledWith(
+      { email: "new@example.com" },
+      { emailRedirectTo: "http://localhost/#/settings/account" },
+    );
+
+    const renamed = client({
+      updateUser: vi.fn(async () => ({ data: { user: user({ full_name: "Updated Name" }) }, error: null })),
+    });
+    await expect(updateAccountName(renamed, "Updated Name")).resolves.toMatchObject({ name: "Updated Name" });
   });
 
   it("clears a consumed recovery code without dropping the app route", () => {

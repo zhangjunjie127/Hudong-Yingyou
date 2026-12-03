@@ -338,6 +338,7 @@ export function PlayableStoryTreePanel({
     let disposed = false;
     setLoading(true);
     setPendingImport(undefined);
+    setScreenplaySyncSuggested(false);
     setError("");
     setNotice("");
     void getPlayableStoryTree(projectId)
@@ -386,6 +387,7 @@ export function PlayableStoryTreePanel({
         setRevision(detail.revision);
         setDirty(normalized?.changed ?? false);
         setPendingScreenplayDraft(undefined);
+        setScreenplaySyncSuggested(false);
         setConfirmations([]);
         setVideoMatchReview(undefined);
         setSelectedVideoIds({});
@@ -581,7 +583,7 @@ export function PlayableStoryTreePanel({
       setDirty(false);
       setDiff(undefined);
       setScreenplaySyncSuggested(true);
-      setNotice(t("storyTree.screenplayEditSaved"));
+      setNotice("");
       return saved.revision;
     } catch (cause) {
       setError(errorText(cause));
@@ -1957,19 +1959,22 @@ export function PlayableStoryTreePanel({
                 </p>
               ) : null}
             </section>
-            {operation === "chapters" && notice ? (
-              <div className="story-tree-notice" role="status">
-                <span>{notice}</span>
-                {screenplaySyncSuggested ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void synchronize("update")}
-                  >
-                    {t("storyTree.syncScreenplayChanges")}
-                  </button>
-                ) : null}
+            {operation === "chapters" && screenplaySyncSuggested ? (
+              <div className="story-tree-notice story-tree-sync-notice" role="status">
+                <span>{t("storyTree.screenplayEditSaved")}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void synchronize("update")}
+                >
+                  {t("storyTree.syncScreenplayChanges")}
+                </button>
               </div>
+            ) : null}
+            {operation === "chapters" && notice ? (
+              <p className="story-tree-notice" role="status">
+                {notice}
+              </p>
             ) : null}
             {operation === "chapters" && error ? (
               <p className="story-tree-error" role="alert">
@@ -1991,7 +1996,7 @@ export function PlayableStoryTreePanel({
                 </button>
                 <button
                   type="button"
-                  disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending || !continuationChatReady || !onStartScreenplayContinuation}
+                  disabled={!tree || !sections.length || busy || dirty || screenplayDraftPending || !continuationChatReady || !onStartScreenplayContinuation}
                   title={!continuationChatReady ? t("storyTree.continuationChatUnavailable") : t("storyTree.continueScreenplay")}
                   onClick={() => {
                     const episodeCount = tree?.chapters

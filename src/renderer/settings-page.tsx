@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, ExternalLink } from "./icons.js";
 import { useAuth } from "./auth.js";
 import { localTenantMode } from "./local-tenant-session.js";
@@ -175,6 +175,7 @@ function AccountSettings() {
             <p className="settings-account-hint">{t("settings.account.unavailable")}</p>
           ) : (
             <AccountEditForms
+              key={auth.state.user.id}
               user={auth.state.user}
               management={auth.accountManagement}
               onError={setError}
@@ -205,6 +206,14 @@ function AccountEditForms({ user, management, onError, onNotice }: {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState<string>();
+
+  useEffect(() => {
+    setName(user.name);
+  }, [user.name]);
+
+  useEffect(() => {
+    setEmail(user.email ?? "");
+  }, [user.email]);
 
   async function run(key: string, action: () => Promise<void>, success: string): Promise<void> {
     setBusy(key);

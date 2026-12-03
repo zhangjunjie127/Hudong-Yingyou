@@ -137,6 +137,8 @@ const zhCN: typeof en = {
       passwordSaved: "密码已更新。",
       passwordInvalid: "密码长度需为 6 至 128 个字符。",
       currentPasswordIncorrect: "当前密码不正确。",
+      credentialConflict: "密码已在其他会话中被修改，请重新输入当前密码后再试。",
+      tooManyAttempts: "修改密码尝试过于频繁，请稍后再试。",
       updateFailed: "账户信息修改失败，请重试。",
     },
     emailVerification: {
@@ -3370,8 +3372,7 @@ const zhCN: typeof en = {
     closeScreenplayEditor: "收起完整剧本",
     analyzeScreenplay: "AI 分析剧本",
     continueScreenplay: "续写剧本",
-    continuationChatPrompt: "我想续写当前项目中的互动剧本，目前剧本有 {{episodeCount}} 集。请先阅读项目中的 editor/story-tree.json 和已有的全剧分析，了解故事进展、人物关系、线索、未解决冲突、分支选择及其后果。长篇请同时核对全剧设定和最近集数，保持时间线、人物认知、伏笔与分支因果连续。现在不要写或保存正文，也不要调用 playable_save_screenplay。先只问我一个最关键的问题，优先确认续写集数或目标总集数；收到回复后，再逐步询问尚未明确的剧情方向、关键事件、人物变化及必须保留或避免的内容，不要重复询问剧本中已有答案的问题。等我确认续写要求后，再按集续写，只新增后续集数、不改写已有内容，并用 playable_save_screenplay 保存到剧本栏。保存成功后简短告知我并提醒人工校对。",
-    continuationChatUnavailable: "请等待当前 AI 对话或待发送消息完成后再开始续写。",
+    continuationChatUnavailable: "请先连接语言模型，并等待当前 AI 对话或待发送消息完成后再开始续写。",
     reanalyzeScreenplay: "重新分析",
     screenplayAnalysis: "剧本分析",
     screenplayAnalysisTab: "分析",

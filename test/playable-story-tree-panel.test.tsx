@@ -468,6 +468,30 @@ it("keeps screenplay continuation unavailable while the AI chat is busy", async 
   expect(onStartScreenplayContinuation).not.toHaveBeenCalled();
 });
 
+it("enables screenplay continuation for CLI runtimes without a built-in model", async () => {
+  const source = parseScreenplayText(["第1集：开始", "1-1 房间", "主角收到来信。"], "story.txt").tree;
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "revision-1" });
+  const onStartScreenplayContinuation = vi.fn();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, {
+      projectId: "project-1",
+      visible: true,
+      model: undefined,
+      continuationChatReady: true,
+      onStartScreenplayContinuation,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")]
+    .find((item) => item.textContent?.includes("续写剧本"))!;
+  expect(button.disabled).toBe(false);
+  await act(async () => button.click());
+  expect(onStartScreenplayContinuation).toHaveBeenCalledWith(1);
+});
+
 it("reports a truncated analysis without saving partial results", async () => {
   const source = structuredClone(tree) as PlayableStoryTree;
   source.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "城门每晚十点关闭。";
@@ -1257,10 +1281,81 @@ it("offers canvas synchronization after saving full screenplay changes", async (
   });
 
   expect(save).toHaveBeenCalledOnce();
-  expect(host.querySelector(".story-tree-notice")?.textContent)
+  expect(host.querySelector(".story-tree-sync-notice")?.textContent)
     .toContain("完整剧本和剧情树已保存");
-  expect(host.querySelector(".story-tree-notice button")?.textContent)
+  expect(host.querySelector(".story-tree-sync-notice button")?.textContent)
     .toBe("更新画布节点");
+});
+
+it("keeps the canvas sync prompt visible when auto-analysis runs after saving full screenplay changes", async () => {
+  const sourceText = "第1集：第一集\n1-1 初遇\n旧正文。";
+  const screenplayTree = parseScreenplayText(
+    sourceText.split("\n"),
+    "screenplay.txt",
+  ).tree;
+  screenplayTree.source = {
+    fileName: "screenplay.txt",
+    fingerprint: fingerprint(sourceText),
+    screenplayText: sourceText,
+  };
+  screenplayTree.overview = {
+    sourceFingerprint: screenplayOverviewFingerprint(screenplayTree),
+    world: "测试世界",
+    outline: "测试大纲",
+    characters: [],
+    props: [],
+  };
+  vi.spyOn(api, "savePlayableStoryTree").mockImplementation(
+    async (_projectId, nextTree) => ({ tree: nextTree, revision: "revision-2" }),
+  );
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({
+    tree: screenplayTree,
+    revision: "revision-1",
+  });
+  vi.spyOn(canvasApi, "generateCanvasText").mockResolvedValue({
+    model: { provider: "test", id: "model" },
+    text: JSON.stringify({ world: "新世界", outline: "新大纲", characters: [], props: [] }),
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, {
+      projectId: "project-1",
+      visible: true,
+      model: { provider: "test", id: "model" },
+    }));
+    await Promise.resolve();
+  });
+  const open = [...host.querySelectorAll<HTMLButtonElement>("button")]
+    .find((button) => button.textContent?.includes("编辑完整剧本"));
+  await act(async () => open?.click());
+  const textarea = document.querySelector<HTMLTextAreaElement>(
+    ".screenplay-full-editor textarea",
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!
+      .set!.call(textarea, "第1集：第一集\n1-1 初遇\n更新正文。");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const preview = [...document.querySelectorAll<HTMLButtonElement>(
+    ".screenplay-full-editor button",
+  )].find((button) => button.textContent?.includes("预览剧本变更"));
+  await act(async () => preview?.click());
+  const apply = [...document.querySelectorAll<HTMLButtonElement>(
+    ".screenplay-full-editor button",
+  )].find((button) => button.textContent?.includes("确认并保存"));
+  await act(async () => {
+    apply?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  const syncNotice = host.querySelector(".story-tree-sync-notice");
+  expect(syncNotice?.textContent).toContain("完整剧本和剧情树已保存");
+  const syncButton = syncNotice?.querySelector<HTMLButtonElement>("button");
+  expect(syncButton?.textContent).toBe("更新画布节点");
+  expect(syncButton?.disabled).toBe(false);
 });
 
 it("shows screenplay editing and AI writing controls in the scene editor", async () => {

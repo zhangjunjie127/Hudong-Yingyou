@@ -4,8 +4,9 @@ The browser workbench uses a black-and-cyan visual theme inspired by the supplie
 reference. Navigation, primary actions, dialogs, model menus, chat, and screenplay
 editor chrome share the same surface, border, focus, and accent tokens.
 
-- New installations default to dark appearance. Existing explicit light, dark,
-  and system preferences are preserved.
+- New installations default to dark appearance. Existing explicit light
+  and dark preferences are preserved; saved `system` preferences migrate to
+  dark.
 - Light appearance remains available with the same cyan visual vocabulary and
   readable dark text.
 - Primary actions have a restrained cyan lower-edge highlight. Destructive,
@@ -77,8 +78,8 @@ page's demonstration-only authentication controls are not used.
 
 ## Account Navigation
 
-Click the sidebar avatar or account name to open Account, Appearance, or About
-directly. The menu preserves the latest upstream three-item set, without restoring
+Click the sidebar avatar or account name to open Account, Settings, or About
+directly. The menu preserves the latest three-item set, without restoring
 the removed advanced entries. Each selection opens its existing
 `#/settings/<section>` route as a standalone page, without a settings sidebar.
 The page's Back button returns to the entry page, including after a refresh.

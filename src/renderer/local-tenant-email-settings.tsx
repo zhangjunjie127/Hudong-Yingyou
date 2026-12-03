@@ -88,7 +88,10 @@ export function LocalTenantEmailSettings() {
     setError(undefined);
     try {
       const verified = await emailRequest<LocalTenantEmailStatus>("/verify", { code });
-      setStatus(verified);
+      setStatus((current) => ({
+        ...verified,
+        turnstileSiteKey: verified.turnstileSiteKey ?? current?.turnstileSiteKey,
+      }));
       setEmail(verified.verifiedEmail ?? "");
       setCode("");
     } catch (cause) {

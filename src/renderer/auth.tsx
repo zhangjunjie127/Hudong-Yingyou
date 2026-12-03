@@ -138,18 +138,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signOut(supabase);
     },
     updateName: async (name) => {
-      if (!supabase || localDebug) throw new Error(t("settings.account.unavailable"));
+      if (!supabase || localDebug || state.status !== "signed-in")
+        throw new Error(t("settings.account.unavailable"));
+      const expectedUserId = authenticatedUserId.current ?? state.user.id;
       const user = await updateAccountName(supabase, name);
-      setState({ status: "signed-in", user });
+      if (authenticatedUserId.current === expectedUserId) {
+        setState({ status: "signed-in", user });
+      }
     },
     updateEmail: async (email) => {
       if (!supabase || localDebug) throw new Error(t("settings.account.unavailable"));
-      await updateAccountEmail(supabase, email);
+      await updateAccountEmail(supabase, email, authRedirectUrl());
     },
     updatePassword: async (currentPassword, password) => {
       if (!supabase || localDebug || state.status !== "signed-in" || !state.user.email)
         throw new Error(t("settings.account.unavailable"));
+      const expectedUserId = authenticatedUserId.current ?? state.user.id;
       await signInWithPassword(supabase, state.user.email, currentPassword);
+      if (authenticatedUserId.current !== expectedUserId)
+        throw new Error(t("settings.account.updateFailed"));
       await updatePassword(supabase, password);
     },
     updateLocalAccount: async () => {
@@ -477,11 +484,17 @@ async function localTenantAccountRequest(changes: { name?: string; currentPasswo
   }).catch(() => { throw new Error(t("settings.account.updateFailed")); });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const key = body?.code === "invalid_current_password"
-      ? "settings.account.currentPasswordIncorrect"
-      : body?.code === "invalid_password"
-        ? "settings.account.passwordInvalid"
-        : "settings.account.updateFailed";
+    const key = body?.code === "invalid_username"
+      ? "settings.account.nameInvalid"
+      : body?.code === "rate_limited"
+        ? "settings.account.tooManyAttempts"
+        : body?.code === "credential_conflict"
+          ? "settings.account.credentialConflict"
+          : body?.code === "invalid_current_password"
+            ? "settings.account.currentPasswordIncorrect"
+            : body?.code === "invalid_password"
+              ? "settings.account.passwordInvalid"
+              : "settings.account.updateFailed";
     throw new Error(t(key));
   }
   return body?.user ?? null;
@@ -564,10 +577,17 @@ export async function updateAccountName(client: AuthClient, name: string): Promi
   return authUser(data.user);
 }
 
-export async function updateAccountEmail(client: AuthClient, email: string): Promise<void> {
+export async function updateAccountEmail(
+  client: AuthClient,
+  email: string,
+  emailRedirectTo?: string,
+): Promise<void> {
   const normalized = email.trim();
   if (!normalized || normalized.length > 254) throw new Error(t("settings.account.emailInvalid"));
-  const { error } = await client.auth.updateUser({ email: normalized });
+  const { error } = await client.auth.updateUser(
+    { email: normalized },
+    emailRedirectTo ? { emailRedirectTo } : undefined,
+  );
   if (error) throw error;
 }
 

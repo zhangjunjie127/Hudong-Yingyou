@@ -94,3 +94,28 @@ it("fills existing empty scenes but atomically refuses to overwrite an occupied 
     await rm(workspace, { recursive: true, force: true });
   }
 });
+
+it("does not invent cross-episode suggested links out of existing branch or choice scenes", async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), "screenplay-branch-append-"));
+  try {
+    const first = [
+      "第1集：抉择",
+      "1-1 大厅",
+      "主角面前有两扇门。",
+      "选项一：【推开左门】",
+      "选项二：【推开右门】",
+    ].join("\n");
+    await saveAgentScreenplay(workspace, first);
+    const before = await readPlayableStoryTree(workspace);
+    const choiceSection = playableStoryTreeSections(before.tree!)[0]!;
+    expect(choiceSection.beats.some((beat) => beat.kind === "choice")).toBe(true);
+    await saveAgentScreenplay(workspace, "第2集：后续\n2-1 走廊\n新的剧情继续展开。");
+    const after = await readPlayableStoryTree(workspace);
+    expect(after.tree!.chapters.flatMap((chapter) => chapter.episodes.map((ep) => ep.number))).toEqual([1, 2]);
+    expect(
+      after.tree!.links.some((link) => link.fromSectionId === choiceSection.id),
+    ).toBe(false);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});

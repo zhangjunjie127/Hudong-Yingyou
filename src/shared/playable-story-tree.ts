@@ -321,6 +321,21 @@ export function playableStoryTreeSectionIsEnding(
   );
 }
 
+/**
+ * Puts each chapter's episodes in the order of their numbers, keeping the relative order of episodes that share
+ * one, so a screenplay whose headings arrived out of sequence still reads as numbered episodes.
+ */
+export function sortPlayableStoryTreeEpisodes(tree: PlayableStoryTree): PlayableStoryTree {
+  let moved = false;
+  const chapters = tree.chapters.map((chapter) => {
+    const episodes = [...chapter.episodes].sort((left, right) => left.number - right.number);
+    if (episodes.every((episode, index) => episode === chapter.episodes[index])) return chapter;
+    moved = true;
+    return { ...chapter, episodes };
+  });
+  return moved ? { ...tree, chapters } : tree;
+}
+
 export function disambiguatePlayableStoryTreeEpisodeTitles(
   episode: PlayableStoryTreeEpisode,
 ): PlayableStoryTreeEpisode {
@@ -1855,6 +1870,8 @@ export function parseScreenplayText(
   if (chapters.some((chapter) => chapter.title === "待命名篇章")) {
     warnings.push("unnamed-chapter");
   }
+  // Headings can arrive out of sequence; the tree always reads episodes by number, and the suggested links follow it.
+  for (const chapter of chapters) chapter.episodes.sort((left, right) => left.number - right.number);
   const links = suggestStoryTreeLinks(chapters);
   const tree: PlayableStoryTree = {
     version: 1,

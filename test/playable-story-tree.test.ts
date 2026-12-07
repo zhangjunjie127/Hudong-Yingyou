@@ -577,4 +577,23 @@ describe("playable story tree", () => {
     expect(parsed.tree.chapters).toEqual([]);
     expect(parsed.warnings).toContain("no-scenes");
   });
+
+  it("orders parsed episodes by number when their headings arrive out of sequence", () => {
+    const tree = parseScreenplayText([
+      "第2集：后写的一集",
+      "2-1 场景二",
+      "第二集的正文。",
+      "第1集：先写的一集",
+      "1-1 场景一",
+      "第一集的正文。",
+      "第3集：最后的一集",
+      "3-1 场景三",
+      "第三集的正文。",
+    ], "unordered.txt").tree;
+
+    expect(tree.chapters.flatMap((chapter) => chapter.episodes.map((episode) => episode.number))).toEqual([1, 2, 3]);
+    expect(tree.chapters[0]!.episodes.map((episode) => episode.sections[0]!.scriptText)).toEqual([
+      "第一集的正文。", "第二集的正文。", "第三集的正文。",
+    ]);
+  });
 });

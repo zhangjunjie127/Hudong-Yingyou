@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -23,6 +23,28 @@ it("saves new screenplay episodes and refuses conflicting or malformed additions
     await expect(saveAgentScreenplay(workspace, "第3集：后续\n没有场次标题的正文")).rejects.toThrow("Nothing was saved");
     await expect(saveAgentScreenplay(workspace, "第3集：后续\n3-1 空场景")).rejects.toThrow("Every scene needs screenplay text");
     expect((await readPlayableStoryTree(workspace)).revision).toBe(revision);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+it("reads a saved story tree with its episodes in number order", async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), "story-tree-order-"));
+  try {
+    const tree = parseScreenplayText([
+      "第1集：开端",
+      "1-1 甲场",
+      "甲场的正文。",
+      "第2集：承接",
+      "2-1 乙场",
+      "乙场的正文。",
+    ], "order.txt").tree;
+    tree.chapters[0]!.episodes.reverse();
+    await mkdir(path.join(workspace, "editor"), { recursive: true });
+    await writeFile(path.join(workspace, "editor", "story-tree.json"), `${JSON.stringify(tree, null, 2)}\n`);
+
+    const saved = await readPlayableStoryTree(workspace);
+    expect(saved.tree!.chapters[0]!.episodes.map((episode) => episode.number)).toEqual([1, 2]);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

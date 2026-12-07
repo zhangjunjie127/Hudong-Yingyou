@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { formatPlayableScreenplayText, playableStoryTreeSections, type PlayableStoryTree } from "../shared/playable-story-tree.js";
+import { classifyStoryTreeBeatLine, formatPlayableScreenplayText, playableStoryTreeSections, type PlayableStoryTree } from "../shared/playable-story-tree.js";
 import type { AgentModelRef } from "../shared/contracts.js";
 import {
   type PlayableScreenplayTranslationDirection,
@@ -232,13 +232,15 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
       ? <p role="status">{t("storyTree.screenplayReconstructed")}</p>
       : tree.source?.screenplayText ? <p>{t("storyTree.screenplaySourceNotice")}</p> : null}
     <div className="screenplay-editor-text-layer" style={maximized ? undefined : { height: editorHeight }}>
-      <pre ref={highlightRef} className="screenplay-editor-highlight" aria-hidden="true">{lines.map((line, index) => {
-        const kind = /^\s*(?:【\s*)?(?:选项|选择|分支)\s*[A-Za-z\d一二三四五六七八九十]/u.test(line)
-          ? "choice"
-          : /^\s*(?:【\s*)?(?:操作|互动|按钮|QTE)(?:\s*[\d一二三四五六七八九十]+)?\s*[：:】]/iu.test(line)
-            ? "operation" : undefined;
-        return <span key={index} className={kind ? `screenplay-line-${kind}` : undefined}>{line || " "}{index < lines.length - 1 ? "\n" : ""}</span>;
-      })}</pre>
+      <pre ref={highlightRef} className="screenplay-editor-highlight" aria-hidden="true">{(() => {
+        let inChoiceList = false;
+        return lines.map((line, index) => {
+          const classified = classifyStoryTreeBeatLine(line, inChoiceList);
+          inChoiceList = classified.nextInChoiceList;
+          const kind = classified.kind === "choice" || classified.kind === "operation" ? classified.kind : undefined;
+          return <span key={index} className={kind ? `screenplay-line-${kind}` : undefined}>{line || " "}{index < lines.length - 1 ? "\n" : ""}</span>;
+        });
+      })()}</pre>
       <textarea ref={textareaRef} aria-label={t("storyTree.screenplayEditor")} value={draft.text} spellCheck={false}
         placeholder={t("storyTree.screenplayEditorPlaceholder")} disabled={busy || translationBusy}
         onChange={(event) => change(event.target.value)}

@@ -367,10 +367,11 @@ canvas until the author chooses **Use draft**. After adoption, the text remains
 editable in the screenplay field; saving the Story Tree persists it. **Update
 nodes** then previews tree-managed canvas changes and asks before overwriting
 edited nodes. Discarding a preview leaves the screenplay untouched. The writer
-uses the existing import syntax, including `【操作：长按】` for supported
-operations and `选项一：` / `选项二：` for choices; these are parsed into beats
-so node generation and route checks can use them. Unsupported operations still
-need review in the Scene editor.
+uses the existing import syntax, including bracketed `【...】` tags such as
+`【操作：长按】` or `【互动节点 ...】` (while narrative tags like `【闪回】`
+stay prose), explicit `按钮：` / `操作：` prefixes, and `选项一：` / `选项二：`
+for choices; prose action verbs alone are not promoted to operations. Unsupported
+operations still need review in the Scene editor.
 
 **Export screenplay** creates a normalized screenplay document as UTF-8 TXT,
 Word, or a print-ready PDF flow. It writes chapter, episode, and scene headings

@@ -12,6 +12,7 @@ export interface PlayableNodeButtonPreview {
   id: string;
   label: string;
   asset?: PlayableAssetDefinition;
+  theme?: "ancient";
   style: CSSProperties;
 }
 
@@ -41,14 +42,17 @@ export function getPlayableNodeButtonPreviews(
     const asset = assetId ? assets[assetId] : undefined;
     const previewAsset = asset?.type === "image" ? asset : undefined;
     const style = buttonStyle(button);
+    const buttonTheme = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme);
+    const hasCustomBackgroundImage = /url\s*\(/i.test(button.style.backgroundImage);
     if (
-      button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "modern" &&
+      buttonTheme === "modern" &&
       !assetId &&
-      !/url\s*\(/i.test(button.style.backgroundImage)
+      !hasCustomBackgroundImage
     ) {
       Object.assign(style, playableButtonThemeStyle("modern"));
     }
 
+    let isAncient = false;
     if (previewAsset) {
       style.background = "transparent";
       style.border ||= PLAYABLE_BUTTON_PRESET_STYLE.border;
@@ -57,14 +61,24 @@ export function getPlayableNodeButtonPreviews(
     } else {
       const systemArt = playableSystemButtonArt(button);
       if (systemArt) {
-        style.background = "transparent";
+        isAncient = buttonTheme === "ancient";
+        delete style.background;
+        style.backgroundColor = "transparent";
         style.backgroundImage = `url("${systemArt.default}")`;
-        style.backgroundSize = "100% 100%";
+        style.backgroundSize = "contain";
+        style.backgroundPosition = "center";
         style.backgroundRepeat = "no-repeat";
         style.border = "0";
-        style.color = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient"
+        style.color = isAncient
           ? "#4b3828"
           : style.color || PLAYABLE_BUTTON_PRESET_STYLE.color;
+      } else if (hasCustomBackgroundImage) {
+        delete style.background;
+        style.backgroundColor = button.style.backgroundColor || "transparent";
+        style.backgroundImage = button.style.backgroundImage;
+        style.backgroundSize = "contain";
+        style.backgroundPosition = "center";
+        style.backgroundRepeat = "no-repeat";
       }
     }
 
@@ -73,6 +87,7 @@ export function getPlayableNodeButtonPreviews(
         id: `${signal}-${index}`,
         label,
         ...(previewAsset ? { asset: previewAsset } : {}),
+        ...(isAncient ? { theme: "ancient" as const } : {}),
         style,
       },
     ];
@@ -116,7 +131,7 @@ function PlayableNodeButtonPreviewItem({
   );
   return (
     <span
-      className="playable-node-button-preview"
+      className={`playable-node-button-preview${preview.theme === "ancient" ? " is-ancient" : ""}`}
       role="listitem"
       aria-label={preview.label}
       title={preview.label}
@@ -131,6 +146,8 @@ function PlayableNodeButtonPreviewItem({
 function buttonStyle(button: HTMLButtonElement): CSSProperties {
   const style: CSSProperties = {};
   if (button.style.background) style.background = button.style.background;
+  else if (button.style.backgroundImage)
+    style.backgroundImage = button.style.backgroundImage;
   if (button.style.border) style.border = button.style.border;
   if (button.style.borderRadius) style.borderRadius = button.style.borderRadius;
   if (button.style.color) style.color = button.style.color;

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,6 +56,10 @@ it("shows ancient artwork with readable dark text under the node", () => {
     {},
   );
   expect(previews[0]?.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.default);
+  expect(previews[0]?.style.backgroundSize).toBe("contain");
+  expect(previews[0]?.style.backgroundPosition).toBe("center");
+  expect(previews[0]?.style.backgroundRepeat).toBe("no-repeat");
+  expect(previews[0]?.theme).toBe("ancient");
   expect(previews[0]?.style.color).toBe("#4b3828");
 });
 
@@ -68,6 +73,24 @@ it("shows the new system image beneath a newly inserted choice", () => {
   );
   const previews = getPlayableNodeButtonPreviews(result!.html, {});
   expect(previews[0]?.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
+  expect(previews[0]?.style.backgroundSize).toBe("contain");
+  expect(previews[0]?.style.backgroundPosition).toBe("center");
+  expect(previews[0]?.style.backgroundRepeat).toBe("no-repeat");
+  expect(previews[0]?.style.background).toBeUndefined();
+});
+
+it("keeps inline custom button background images proportional at a fixed size", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    `<button data-signal="choice" style="background: url(custom-bg.png) 0 0 / 100% 100% no-repeat">
+      Very long choice text that should not stretch the background artwork
+    </button>`,
+    {},
+  );
+  expect(previews[0]?.style.backgroundImage).toContain("custom-bg.png");
+  expect(previews[0]?.style.backgroundSize).toBe("contain");
+  expect(previews[0]?.style.backgroundPosition).toBe("center");
+  expect(previews[0]?.style.backgroundRepeat).toBe("no-repeat");
+  expect(previews[0]?.style.background).toBeUndefined();
 });
 
 it("updates old default choice previews without changing custom choices", () => {
@@ -201,4 +224,50 @@ it("updates the displayed image when the button asset changes", async () => {
 
   await act(async () => root.unmount());
   container.remove();
+});
+
+it("keeps node button preview dimensions fixed regardless of label length", async () => {
+  const styles = readFileSync(path.resolve("src/renderer/styles.css"), "utf8");
+  const start = styles.indexOf(".playable-node-button-previews");
+  const end = styles.indexOf(".playable-node-open-button", start);
+  const section = styles.slice(start, end);
+
+  const styleElement = document.createElement("style");
+  styleElement.textContent = section;
+  document.head.append(styleElement);
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const previews = getPlayableNodeButtonPreviews(
+    `<main>
+      <button data-signal="short" data-putenggame-button-preset data-putenggame-system-art>短</button>
+      <button data-signal="long" data-putenggame-button-preset data-putenggame-system-art>刘副厂长（一把按住图纸）：不行老许！这炉钢可是部里点名要的急件，明天下午必须装车！</button>
+      <button data-signal="ancient" data-putenggame-button-preset data-putenggame-button-theme="ancient">古风选项很长很长</button>
+    </main>`,
+    {},
+  );
+
+  await act(async () => {
+    root.render(createElement(PlayableNodeButtonPreviews, { previews }));
+  });
+
+  const items = Array.from(
+    container.querySelectorAll<HTMLElement>(".playable-node-button-preview"),
+  );
+  expect(items).toHaveLength(3);
+  for (const item of items) {
+    const computed = getComputedStyle(item);
+    expect(computed.height).toBe("36px");
+    expect(computed.minHeight).toBe("36px");
+    expect(computed.maxHeight).toBe("36px");
+    expect(computed.overflow).toBe("hidden");
+  }
+  expect(items[2]?.classList.contains("is-ancient")).toBe(true);
+  expect(items[0]?.style.backgroundSize).toBe("contain");
+  expect(items[1]?.style.backgroundSize).toBe("contain");
+
+  await act(async () => root.unmount());
+  container.remove();
+  styleElement.remove();
 });

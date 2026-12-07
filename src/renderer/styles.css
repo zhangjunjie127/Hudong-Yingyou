@@ -17505,7 +17505,7 @@ button {
 
 .playable-node-button-previews {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
@@ -17519,23 +17519,29 @@ button {
   position: relative;
   display: inline-grid;
   width: 100%;
+  height: 36px;
   min-width: 0;
-  min-height: 22px;
+  min-height: 36px;
   max-width: 100%;
+  max-height: 36px;
   box-sizing: border-box;
   overflow: hidden;
   place-items: center;
   isolation: isolate;
-  padding: 3px 6px !important;
+  padding: 4px 8px !important;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--control-surface);
   color: var(--text);
   font-size: 9px !important;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.25 !important;
   text-align: center;
   text-shadow: 0 1px 2px rgb(0 0 0 / 38%);
+}
+
+.playable-node-button-preview.is-ancient {
+  padding-inline: 18px !important;
 }
 
 .playable-node-button-preview > img {
@@ -17549,7 +17555,22 @@ button {
 }
 
 .playable-node-button-preview > span {
+  display: -webkit-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+.playable-node-button-preview.is-ancient > span {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
 }
 
 .playable-node-open-button {

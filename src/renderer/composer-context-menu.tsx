@@ -18,7 +18,7 @@ interface ContextMenuItem {
   mention?: ComposerMention;
 }
 
-export function composerContextItems({ capabilities, query, planning, canTogglePlanning, supportsDesign, showCompact = false, contextPercent }: {
+export function composerContextItems({ capabilities, query, planning, canTogglePlanning, supportsDesign, showCompact = false, contextPercent, filesOnly = false }: {
   capabilities: ConversationCapabilities;
   query?: ComposerMentionQuery;
   planning: boolean;
@@ -26,7 +26,11 @@ export function composerContextItems({ capabilities, query, planning, canToggleP
   supportsDesign: boolean;
   showCompact?: boolean;
   contextPercent?: number;
+  /** Only the file attachment stays in the menu; typing @ or / opens nothing. */
+  filesOnly?: boolean;
 }): ContextMenuItem[] {
+  // The attachment is the whole menu where the composer offers files and nothing else.
+  if (filesOnly) return query ? [] : [{ id: "files", section: "Add", label: t("contextMenu.attachFiles"), description: t("contextMenu.attachFilesHint"), action: "files" }];
   const actions: ContextMenuItem[] = query?.trigger === "$" ? [] : query?.trigger === "/" ? [
     ...(canTogglePlanning ? [{ id: "plan", command: "plan" as const, section: "Commands" as const, label: t("planMode.mode"), description: planning ? t("planMode.turnOff") : t("planMode.turnOn"), action: "plan" as const }] : []),
     ...(showCompact ? [{ id: "compact", command: "compact" as const, section: "Commands" as const, label: t("planMode.compact"), description: `${t("planMode.compactHint")}${contextPercent === undefined ? "" : t("planMode.full", { percent: contextPercent })}`, action: "compact" as const }] : []),
@@ -54,7 +58,7 @@ export function composerContextItems({ capabilities, query, planning, canToggleP
   ];
 }
 
-export function useComposerContextMenu({ prompt, cursor, textarea, disabled, capabilities, planning, canTogglePlanning, onFiles, onDesignReference, onTogglePlanning, onCompact, onMention, onChange, onSelectionChange, contextPercent, usageLimits }: {
+export function useComposerContextMenu({ prompt, cursor, textarea, disabled, capabilities, planning, canTogglePlanning, onFiles, onDesignReference, onTogglePlanning, onCompact, onMention, onChange, onSelectionChange, contextPercent, usageLimits, filesOnly }: {
   prompt: string;
   cursor: number;
   textarea: RefObject<HTMLTextAreaElement | null>;
@@ -72,6 +76,8 @@ export function useComposerContextMenu({ prompt, cursor, textarea, disabled, cap
   contextPercent?: number;
   /** A coding agent's account quota, shown under the commands when they are opened with "/". */
   usageLimits?: AgentUsageLimit[];
+  /** Only the file attachment stays in the menu; typing @ or / opens nothing. */
+  filesOnly?: boolean;
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -83,8 +89,8 @@ export function useComposerContextMenu({ prompt, cursor, textarea, disabled, cap
   const candidate = mentionQuery(prompt, cursor) ?? slashCommandQuery(prompt, cursor);
   const mentionKey = candidate ? `${candidate.start}:${candidate.trigger}:${candidate.query}` : undefined;
   const query = mentionKey === dismissed ? undefined : candidate;
-  const open = !disabled && (openedByButton || Boolean(query));
-  const items = composerContextItems({ capabilities, query, planning, canTogglePlanning, supportsDesign: Boolean(onDesignReference), showCompact: Boolean(onCompact), contextPercent });
+  const open = !disabled && (openedByButton || (!filesOnly && Boolean(query)));
+  const items = composerContextItems({ capabilities, query, planning, canTogglePlanning, supportsDesign: Boolean(onDesignReference), showCompact: Boolean(onCompact), contextPercent, filesOnly });
   const selectedIndex = Math.min(selected, Math.max(0, items.length - 1));
 
   useEffect(() => setSelected(0), [query?.start, query?.trigger, query?.query, openedByButton]);

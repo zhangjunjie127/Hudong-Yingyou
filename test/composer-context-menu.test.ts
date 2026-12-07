@@ -57,4 +57,10 @@ describe("unified composer context menu", () => {
     expect(composerContextItems({ ...options, canTogglePlanning: false, supportsDesign: false }).map((item) => item.id)).toEqual(["files", "plugin:images", "skill:game-design"]);
     expect(composerContextItems({ ...options, planning: true }).find((item) => item.id === "plan")?.description).toBe("Turn plan mode off");
   });
+
+  it("keeps only the file attachment where the composer asks for files only", () => {
+    expect(composerContextItems({ ...options, filesOnly: true }).map((item) => item.id)).toEqual(["files"]);
+    expect(composerContextItems({ ...options, filesOnly: true, query: mentionQuery("@", 1) })).toEqual([]);
+    expect(composerContextItems({ ...options, filesOnly: true, query: mentionQuery("/", 1) })).toEqual([]);
+  });
 });

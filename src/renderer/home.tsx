@@ -90,6 +90,7 @@ export function Home({ onNavigate, onCreate, onOpen }: HomeProps) {
             onProjectTypeChange={setProjectType}
             onOpenProject={onOpen}
             onCreate={onCreate}
+            filesOnly
           />
           <button className="home-start-blank" type="button" onClick={() => setCreateOpen(true)}>
             <Plus size={14} />{t("home.startBlank")}

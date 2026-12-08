@@ -1129,7 +1129,6 @@ const zhCN: typeof en = {
       audio: "音频文件夹",
       image: "图片文件夹",
       ui: "界面素材文件夹",
-      model: "3D 模型文件夹",
       remove: "移除文件夹",
     },
     usedByProject: "{{name}} 正被这个项目使用。",

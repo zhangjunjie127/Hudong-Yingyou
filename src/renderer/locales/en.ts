@@ -1144,7 +1144,6 @@ const en = {
       audio: "Audio folder",
       image: "Image folder",
       ui: "UI assets folder",
-      model: "3D models folder",
       remove: "Remove folder",
     },
     usedByProject: "{{name}} is used by this project.",

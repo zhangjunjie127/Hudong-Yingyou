@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Box, Film, FolderOpen, Image as ImageIcon, Layers3, LoaderCircle, Music2, RefreshCw, X } from "./icons.js";
+import { Film, FolderOpen, Image as ImageIcon, Layers3, LoaderCircle, Music2, RefreshCw, X } from "./icons.js";
 import type { LibrarySourceFolderCategory, LibrarySourceFolders } from "../shared/contracts.js";
 import { readLanguage, t, translateText } from "./i18n.js";
 
@@ -30,15 +30,13 @@ export function LibrarySourceFoldersControl({
       | "library.sourceFolders.video"
       | "library.sourceFolders.audio"
       | "library.sourceFolders.image"
-      | "library.sourceFolders.ui"
-      | "library.sourceFolders.model";
+      | "library.sourceFolders.ui";
     Icon: typeof Film;
   }[] = [
     { id: "video", label: "library.sourceFolders.video", Icon: Film },
     { id: "audio", label: "library.sourceFolders.audio", Icon: Music2 },
     { id: "image", label: "library.sourceFolders.image", Icon: ImageIcon },
     { id: "ui", label: "library.sourceFolders.ui", Icon: Layers3 },
-    { id: "model", label: "library.sourceFolders.model", Icon: Box },
   ];
   const shownCategories = visibleCategories
     ? categories.filter(({ id }) => visibleCategories.includes(id))

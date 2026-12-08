@@ -1492,6 +1492,7 @@ const zhCN: typeof en = {
       progress: "第 {{number}} 步，共 {{total}} 步",
       reviewTitle: "确认创作需求",
       reviewDescription: "逐项检查需求，可让 AI 按文字修改，也可以直接编辑；确认后才开始创作。",
+      stop: "关闭一起梳理",
       close: "收起引导并保留草稿",
       saveAndClose: "保存并收起",
       review: "查看需求清单",

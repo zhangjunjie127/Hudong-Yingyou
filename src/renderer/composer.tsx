@@ -104,6 +104,7 @@ export function Composer({
   const draft = useSyncExternalStore(draftSession.subscribe, draftSession.getSnapshot, draftSession.getSnapshot);
   const { prompt, selectedSkill, selectedPlugin, mentions: pluginMentions, attachments, designReference, reference, planning, writingGuide, submitting } = draft;
   const updateDraft = draftSession.update;
+  const writingGuideActive = Boolean(writingGuide && !writingGuide.submitted);
   const [referencingDesign, setReferencingDesign] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [history, setHistory] = useState(() => createPromptHistory(promptHistory.map((entry) => entry.prompt)));
@@ -164,15 +165,20 @@ export function Composer({
   async function startWritingGuide(): Promise<void> {
     if (!projectId || !conversationReady || running || stopping || draftSession.getSnapshot().submitting) return;
     setAttachmentError(undefined);
+    const current = draftSession.getSnapshot().writingGuide;
+    if (current && !current.submitted) {
+      updateDraft({ writingGuide: undefined });
+      return;
+    }
     try {
       if (draftSession.getSnapshot().planning) {
         await togglePlanning(false);
         if (draftSession.getSnapshot().planning) return;
       }
       const previous = draftSession.getSnapshot().writingGuide;
-      const guide = previous && !previous.submitted ? previous : createWritingGuideDraft();
+      const guide = createWritingGuideDraft();
       updateDraft({ writingGuide: guide, submitting: true });
-      const sent = await onSubmit(writingGuideChatPrompt(guide), [], [], "normal", [], [], []);
+      const sent = await onSubmit(writingGuideChatPrompt(previous), [], [], "normal", [], [], []);
       if (!sent) {
         updateDraft((current) => current.writingGuide === guide ? { writingGuide: previous } : {});
       }
@@ -482,11 +488,11 @@ export function Composer({
           <>
             {contextMenu.button}
             <button
-              className={`composer-writing-guide-trigger${writingGuide && !writingGuide.submitted ? " is-active" : ""}`}
+              className={`composer-writing-guide-trigger${writingGuideActive ? " is-active" : ""}`}
               type="button"
-              title={t("composer.writingGuide.welcome")}
+              title={writingGuideActive ? t("composer.writingGuide.stop") : t("composer.writingGuide.welcome")}
               aria-label={t("composer.writingGuide.trigger")}
-              aria-pressed={Boolean(writingGuide && !writingGuide.submitted)}
+              aria-pressed={writingGuideActive}
               disabled={inputDisabled || running || stopping || Boolean(selectedSkill || selectedPlugin)}
               onClick={() => { void startWritingGuide(); }}
             >

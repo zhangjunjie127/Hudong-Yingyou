@@ -93,29 +93,41 @@ describe("removed novel writing guide entry", () => {
     expect(onSubmit.mock.calls[0]?.slice(1)).toEqual([[], [], "normal", [], [], []]);
     expect(container.querySelector(".writing-guide-options")).toBeNull();
     expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("尚未发送的想法");
+    expect(container.querySelector(".composer-writing-guide-trigger")?.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("carries an unfinished guide into chat, keeps it active, and retains it when sending fails", async () => {
+  it("marks a restored guide as active and turns it off without sending", async () => {
     const projectId = crypto.randomUUID();
     const storageKey = `ohmygame:composer-draft:v1:${projectId}:novel-conversation`;
     localStorage.setItem(storageKey, JSON.stringify({
       version: 1, prompt: "", mentions: [], planning: false,
       writingGuide: { stage: "questions", step: 1, answers: { genre: "suspense" }, revision: "背景设在海边", orderVersion: 3 },
     }));
-    onSubmit.mockResolvedValueOnce(false);
     try {
       await act(async () => renderComposer(projectId));
       const start = container.querySelector<HTMLButtonElement>(".composer-writing-guide-trigger")!;
-      await act(async () => start.click());
-      expect(onSubmit.mock.calls[0]?.[0]).toContain("悬疑推理");
-      expect(onSubmit.mock.calls[0]?.[0]).toContain("背景设在海边");
-      expect(JSON.parse(localStorage.getItem(storageKey)!).writingGuide).toBeDefined();
-      await act(async () => start.click());
-      expect(onSubmit).toHaveBeenCalledTimes(2);
-      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}").writingGuide).toBeDefined();
       expect(start.getAttribute("aria-pressed")).toBe("true");
+      expect(start.title).toContain("关闭一起梳理");
+
+      await act(async () => start.click());
+
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}").writingGuide).toBeUndefined();
+      expect(start.getAttribute("aria-pressed")).toBe("false");
     } finally {
       localStorage.removeItem(storageKey);
     }
+  });
+
+  it("returns to the inactive state when the guide prompt fails to send", async () => {
+    onSubmit.mockResolvedValueOnce(false);
+    await act(async () => renderComposer());
+    const start = container.querySelector<HTMLButtonElement>(".composer-writing-guide-trigger")!;
+
+    await act(async () => start.click());
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(start.getAttribute("aria-pressed")).toBe("false");
+    expect(start.getAttribute("aria-label")).toBe("一起梳理");
   });
 });

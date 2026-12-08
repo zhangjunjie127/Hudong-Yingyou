@@ -1515,6 +1515,7 @@ const en = {
       progress: "Step {{number}} of {{total}}",
       reviewTitle: "Review your creative brief",
       reviewDescription: "Review each item, revise it with AI or edit the brief, then confirm before creation starts.",
+      stop: "Turn off shaping",
       close: "Close guide and keep draft",
       saveAndClose: "Save and close",
       review: "Review brief",

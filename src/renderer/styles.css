@@ -19680,18 +19680,21 @@ button {
 }
 
 .composer-writing-guide-trigger.is-active {
-  border-color: color-mix(in srgb, var(--success) 45%, transparent);
-  background: color-mix(in srgb, var(--success) 16%, transparent);
-  color: var(--success);
+  border-color: var(--success);
+  background: var(--success);
+  color: var(--accent-ink);
 }
 
 .composer-writing-guide-trigger.is-active:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--success) 60%, transparent);
-  background: color-mix(in srgb, var(--success) 24%, transparent);
-  color: var(--success);
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 88%, #000);
+  color: var(--accent-ink);
 }
 
-.composer-writing-guide-trigger.is-active svg,
+.composer-writing-guide-trigger.is-active svg {
+  color: inherit;
+}
+
 .writing-guide-heading svg {
   color: var(--success);
 }

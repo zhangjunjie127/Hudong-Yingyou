@@ -2220,9 +2220,26 @@ export function createApp(options: AppOptions = {}) {
     await conversationImages.removeProject(project.id);
     await canvasStore.cancelProject(project.id);
     await canvasStore.waitForProject(project.id);
+    const associations = await projects.libraryAssetAssociations(
+      (candidate, cause) => request.log.warn({ projectId: candidate.id, err: cause }, "Could not read Library asset usage"),
+    );
+    // Library entries saved by this project alone leave with it; folded folders and other projects keep theirs.
+    const ownedAssetIds = [...associations]
+      .filter(([, association]) => association.projects.length === 1 && association.projects[0]?.id === project.id)
+      .map(([assetId]) => assetId);
     // A snapshot that is still being taken writes into the folder that is about to be removed.
     await checkpoints.settled(project);
     await projects.delete(project.id);
+    for (const assetId of ownedAssetIds) {
+      const asset = library.get(assetId);
+      if (!asset || asset.origin === "local") continue;
+      try {
+        if ((await projects.referencesLibraryAsset(assetId)).length) continue;
+        await library.delete(assetId);
+      } catch (cause) {
+        request.log.warn({ assetId, err: cause }, "Could not remove the deleted project's Library asset");
+      }
+    }
     return reply.code(204).send();
     });
   });

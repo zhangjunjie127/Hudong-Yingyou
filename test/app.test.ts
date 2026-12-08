@@ -464,6 +464,51 @@ describe("daemon", () => {
     expect((await app.inject({ method: "GET", url: `/projects/${project.id}` })).statusCode).toBe(404);
   });
 
+  it("removes Library assets that only the deleted project used", async () => {
+    const app = createApp({ dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-project-library-")) });
+    apps.push(app);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const upload = await app.inject({
+      method: "POST",
+      url: "/library/assets",
+      payload: { name: "reference.webp", image: { mediaType: "image/png", data: png.toString("base64") } },
+    });
+    expect(upload.statusCode, upload.body).toBe(201);
+    const project = (await app.inject({
+      method: "POST",
+      url: "/projects",
+      payload: { name: "Story", type: "interactive-story" },
+    })).json();
+    await useLibraryAssetInGraph(app, project.id, "reference", "image", upload.json().id);
+
+    expect((await app.inject({ method: "DELETE", url: `/projects/${project.id}` })).statusCode).toBe(204);
+
+    expect((await app.inject({ method: "GET", url: "/library/assets" })).json()).toEqual([]);
+    expect((await app.inject({ method: "GET", url: `/library/assets/${upload.json().id}/content` })).statusCode).toBe(404);
+  });
+
+  it("keeps a Library asset that another project still uses", async () => {
+    const app = createApp({ dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-project-library-")) });
+    apps.push(app);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const asset = (await app.inject({
+      method: "POST",
+      url: "/library/assets",
+      payload: { name: "shared.webp", image: { mediaType: "image/png", data: png.toString("base64") } },
+    })).json();
+    const first = (await app.inject({ method: "POST", url: "/projects", payload: { name: "First", type: "interactive-story" } })).json();
+    const second = (await app.inject({ method: "POST", url: "/projects", payload: { name: "Second", type: "interactive-story" } })).json();
+    await useLibraryAssetInGraph(app, first.id, "shared", "image", asset.id);
+    await useLibraryAssetInGraph(app, second.id, "shared", "image", asset.id);
+
+    expect((await app.inject({ method: "DELETE", url: `/projects/${first.id}` })).statusCode).toBe(204);
+
+    expect((await app.inject({ method: "GET", url: "/library/assets" })).json()).toHaveLength(1);
+    expect((await app.inject({ method: "GET", url: `/library/assets/${asset.id}/references` })).json()).toEqual([
+      { id: second.id, name: "Second", type: "interactive-story" },
+    ]);
+  });
+
   it("exposes workspace code and media with project provenance", async () => {
     const app = createApp({ dataDirectory: await mkdtemp(path.join(tmpdir(), "ohmygame-workspace-api-")) });
     apps.push(app);

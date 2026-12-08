@@ -20,7 +20,7 @@ import { t } from "./i18n.js";
 import type { AgentContextUsage } from "../shared/contracts.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import { PlayableBriefGuide } from "./playable-brief-guide.js";
-import { writingGuideChatPrompt } from "./writing-guide.js";
+import { createWritingGuideDraft, writingGuideChatPrompt } from "./writing-guide.js";
 
 export type { ComposerDraft } from "./composer-drafts.js";
 
@@ -169,11 +169,12 @@ export function Composer({
         await togglePlanning(false);
         if (draftSession.getSnapshot().planning) return;
       }
-      const guide = draftSession.getSnapshot().writingGuide;
-      updateDraft({ submitting: true });
+      const previous = draftSession.getSnapshot().writingGuide;
+      const guide = previous && !previous.submitted ? previous : createWritingGuideDraft();
+      updateDraft({ writingGuide: guide, submitting: true });
       const sent = await onSubmit(writingGuideChatPrompt(guide), [], [], "normal", [], [], []);
-      if (sent && guide && !guide.submitted) {
-        updateDraft((current) => current.writingGuide === guide ? { writingGuide: undefined } : {});
+      if (!sent) {
+        updateDraft((current) => current.writingGuide === guide ? { writingGuide: previous } : {});
       }
     } catch (cause) {
       setAttachmentError(cause instanceof Error ? cause.message : String(cause));
@@ -485,6 +486,7 @@ export function Composer({
               type="button"
               title={t("composer.writingGuide.welcome")}
               aria-label={t("composer.writingGuide.trigger")}
+              aria-pressed={Boolean(writingGuide && !writingGuide.submitted)}
               disabled={inputDisabled || running || stopping || Boolean(selectedSkill || selectedPlugin)}
               onClick={() => { void startWritingGuide(); }}
             >

@@ -95,7 +95,7 @@ describe("removed novel writing guide entry", () => {
     expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("尚未发送的想法");
   });
 
-  it("carries an unfinished guide into chat and retains it when sending fails", async () => {
+  it("carries an unfinished guide into chat, keeps it active, and retains it when sending fails", async () => {
     const projectId = crypto.randomUUID();
     const storageKey = `ohmygame:composer-draft:v1:${projectId}:novel-conversation`;
     localStorage.setItem(storageKey, JSON.stringify({
@@ -112,7 +112,8 @@ describe("removed novel writing guide entry", () => {
       expect(JSON.parse(localStorage.getItem(storageKey)!).writingGuide).toBeDefined();
       await act(async () => start.click());
       expect(onSubmit).toHaveBeenCalledTimes(2);
-      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}").writingGuide).toBeUndefined();
+      expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}").writingGuide).toBeDefined();
+      expect(start.getAttribute("aria-pressed")).toBe("true");
     } finally {
       localStorage.removeItem(storageKey);
     }

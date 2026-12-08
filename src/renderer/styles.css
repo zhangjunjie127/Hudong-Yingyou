@@ -19679,9 +19679,21 @@ button {
   color: var(--text);
 }
 
+.composer-writing-guide-trigger.is-active {
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.composer-writing-guide-trigger.is-active:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--success) 60%, transparent);
+  background: color-mix(in srgb, var(--success) 24%, transparent);
+  color: var(--success);
+}
+
 .composer-writing-guide-trigger.is-active svg,
 .writing-guide-heading svg {
-  color: #267d56;
+  color: var(--success);
 }
 
 .composer-writing-guide-trigger:focus-visible,

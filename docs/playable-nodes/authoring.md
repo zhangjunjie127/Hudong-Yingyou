@@ -75,9 +75,6 @@ The workspace keeps the current Interactive Story layout:
   the copy. Copied filenames avoid collisions between letter case variants
   and canonically equivalent Unicode spellings, so extracting on Windows
   or macOS preserves distinct Library assets.
-  In supported browsers, choose an export folder in Project settings; the
-  browser remembers the choice and may ask for permission again. Existing
-  filenames receive a numeric suffix. Other browsers use their download settings.
   Choosing the unzipped folder in **New project** opens the same
   project on another computer.
 - The export options also include a PICO WebXR/PWA ZIP. Host the extracted

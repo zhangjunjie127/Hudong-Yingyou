@@ -4096,19 +4096,6 @@ button.home-nav-item-active:hover {
   align-items: center;
   gap: 8px;
 }
-.project-settings-export-folder-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: auto;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border-color, #ccc);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
 .project-settings-export-formats {
   display: grid;
   gap: 6px;
@@ -20314,6 +20301,3 @@ button {
     align-items: stretch;
   }
 }
-
-.project-settings-export-section { position: relative; }
-.project-settings-export-section > .project-settings-export-folder-button { position: absolute; top: -25px; right: 0; }

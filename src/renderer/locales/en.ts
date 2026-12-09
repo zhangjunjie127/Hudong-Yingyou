@@ -1082,15 +1082,6 @@ const en = {
   },
   storySettings: {
     canvasFormat: "Canvas format",
-    exportFolder: "Export folder",
-    chooseExportFolder: "Choose folder",
-    changeExportFolder: "Change folder",
-    defaultExportFolder: "Use browser downloads",
-    exportFolderDefault: "Browser downloads",
-    exportFolderUnsupported: "This browser does not support choosing a folder here. Files use the browser's download settings.",
-    exportFolderDenied: "Folder permission was not granted. Choose the folder again or use browser downloads.",
-    exportFolderSelectFailed: "Could not choose the export folder.",
-    exportFolderSaved: "Export saved in {{name}}.",
     variablesHelp:
       "What the game remembers between Scenes. Ask the AI to add or change these values.",
     screenSize: "Screen size",

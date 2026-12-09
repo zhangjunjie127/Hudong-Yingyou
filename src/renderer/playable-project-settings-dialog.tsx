@@ -18,7 +18,6 @@ import {
 import { ApiError } from "./api.js";
 import { CanvasFormatOptions } from "./canvas-format-options.js";
 import { Download, FolderOpen, LoaderCircle, Smartphone } from "./icons.js";
-import { chooseExportFolder, rememberedExportFolder, supportsExportFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
 import { t, translateText } from "./i18n.js";
 import type { WindowsStoryContainer } from "./windows-workbench-export.js";
@@ -79,7 +78,7 @@ export function PlayableProjectSettingsDialog({
   exportStage?: StoryExportStage;
   canExport: boolean;
   onSave: (viewport: Viewport) => Promise<void>;
-  onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory, container?: WindowsStoryContainer) => Promise<void>;
+  onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, container?: WindowsStoryContainer) => Promise<void>;
   beforeWebPreview: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -88,22 +87,6 @@ export function PlayableProjectSettingsDialog({
   );
   const formId = useId();
   const [saving, setSaving] = useState(false);
-  const [exportFolder, setExportFolder] = useState<ExportDirectory>();
-  const [folderLoading, setFolderLoading] = useState(supportsExportFolder);
-  useEffect(() => {
-    if (!supportsExportFolder()) return;
-    let active = true;
-    void rememberedExportFolder().then((folder) => { if (active) setExportFolder(folder); })
-      .catch(() => {}).finally(() => { if (active) setFolderLoading(false); });
-    return () => { active = false; };
-  }, []);
-  async function selectExportFolder(): Promise<void> {
-    try { setExportFolder(await chooseExportFolder(exportFolder)); setError(undefined); }
-    catch (cause) {
-      if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setError(t("storySettings.exportFolderSelectFailed"));
-    }
-  }
   const [error, setError] = useState<string>();
   const [requestedFormat, setRequestedFormat] = useState<StoryExportFormat>();
   const [playerUrl, setPlayerUrl] = useState("");
@@ -177,10 +160,6 @@ export function PlayableProjectSettingsDialog({
       setUnconnectedExits([]);
     }
     try {
-      if (exportFolder && await exportFolder.requestPermission({ mode: "readwrite" }) !== "granted") {
-        setError(t("storySettings.exportFolderDenied"));
-        return;
-      }
       if (exportFormat === "douyin-mini-app") {
         const url = container === "windows-preview-exe" ? "" : playerUrl.trim();
         const id = container === "windows-preview-exe" ? "" : appId.trim();
@@ -197,12 +176,10 @@ export function PlayableProjectSettingsDialog({
           ...(id ? { appId: id } : {}),
           ...(previewUnconnected ? { previewUnconnected: true } : {}),
         };
-        if (container) await onExport(exportFormat, options, exportFolder, container);
-        else if (exportFolder) await onExport(exportFormat, options, exportFolder);
+        if (container) await onExport(exportFormat, options, container);
         else await onExport(exportFormat, options);
       } else {
-        if (exportFolder) await onExport(exportFormat, undefined, exportFolder);
-        else await onExport(exportFormat);
+        await onExport(exportFormat);
       }
       setRequestedFormat(exportFormat);
     } catch (cause) {
@@ -271,9 +248,7 @@ export function PlayableProjectSettingsDialog({
   );
   const downloadStatus = requestedFormat === exportFormat && (
     <p className="project-settings-hint" role="status">
-      {exportFolder
-        ? t("storySettings.exportFolderSaved", { name: exportFolder.name })
-        : t("storySettings.downloadRequested")}
+      {t("storySettings.downloadRequested")}
       {withSimulator && windowsMode
         ? " " + t(windowsMode === "windows-preview-exe" ? "storyPreview.windowsLocalAfterDownload" : "storyPreview.windowsAfterDownload")
         : ""}
@@ -344,30 +319,10 @@ export function PlayableProjectSettingsDialog({
           </div>
           <div className="playable-settings-export-scroll">
             <fieldset
-              className="project-settings-section project-settings-export-section"
+              className="project-settings-section"
               disabled={busy}
             >
               <legend>{t("storySettings.export")}</legend>
-              <button
-                className="project-settings-export-folder-button"
-                type="button"
-                disabled={!supportsExportFolder() || folderLoading || busy}
-                aria-label={t(
-                  exportFolder
-                    ? "storySettings.changeExportFolder"
-                    : "storySettings.chooseExportFolder",
-                )}
-                title={
-                  !supportsExportFolder()
-                    ? t("storySettings.exportFolderUnsupported")
-                    : exportFolder
-                      ? `${t("storySettings.changeExportFolder")}：${exportFolder.name}`
-                      : t("storySettings.chooseExportFolder")
-                }
-                onClick={() => void selectExportFolder()}
-              >
-                <FolderOpen size={16} aria-hidden="true" />
-              </button>
               <div
                 className="project-settings-export-formats"
                 role="radiogroup"

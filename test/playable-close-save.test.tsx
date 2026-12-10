@@ -11,7 +11,7 @@ import { parsePlayableMotionConfig } from "../src/shared/playable-motion.js";
 
 const codebase = createStarterCodebaseWithScene("Close save", { width: 1280, height: 720 });
 const update = vi.fn(async (_projectId: string, _next: NodeCodebaseUpdate) => ({ revision: "saved" }));
-const validate = vi.fn(async (): Promise<any> => ({ issues: [] }));
+const validate = vi.fn(async (): Promise<any> => ({ ok: true, issues: [], nodes: {} }));
 let move!: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
 let viewport = { x: 32, y: 64, zoom: 1.2 };
 let workbenchProps: Record<string, any> | undefined;
@@ -78,7 +78,7 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async original => ({
   }),
   listPlayablePresets: async () => ({ presets: [] }),
   listPlayableThumbnails: async () => ({}),
-  getPlayableValidation: validate,
+  getPlayableCanvasValidation: validate,
   updateNodeCodebase: update,
 }));
 const { PlayableEditorWorkspace } = await import("../src/renderer/playable-editor-workspace.js");
@@ -100,7 +100,7 @@ beforeEach(async () => {
     htmlSource = next.sources?.["nodes/start/index.html"] ?? htmlSource;
     return { revision: "saved" };
   });
-  validate.mockReset().mockResolvedValue({ issues: [] });
+  validate.mockReset().mockResolvedValue({ ok: true, issues: [], nodes: {} });
   htmlSource = "<main>Original</main>";
   persistedCodebase = undefined;
   workbenchProps = undefined;
@@ -145,31 +145,20 @@ it("flushes the pending viewport when the browser page is hidden", async () => {
   ));
 });
 
-it("keeps node button previews visible while a saved canvas position is revalidated", async () => {
-  const definition = {
-    graph: { assets: {} },
-    compiled: { nodes: { start: { html: '<button data-signal="next">Next</button>' } } },
-  };
-  validate.mockResolvedValueOnce({ issues: [], definition });
-  viewport = { x: 20, y: 30, zoom: 1 };
-  await act(async () => { move(null, viewport); await flushCanvas!(); });
-  expect(editorCanvasProps!.nodes[0].data.buttonPreviews).toHaveLength(1);
+it("persists canvas movement without revalidating or clearing card buttons", async () => {
+  validate.mockResolvedValue({ issues: [], nodes: { start: { html: '<button data-signal="next">Next</button>' } } });
+  await act(async () => root.render(<WorkspaceHarness key="layout-test" />));
+  const validations = validate.mock.calls.length;
+  viewport = { x: 40, y: 60, zoom: 1.5 };
+  await act(async () => move(null, viewport));
+  await act(async () => flushCanvas!());
+  expect(persistedCodebase?.editorLayout.viewport).toEqual(viewport);
+  expect(validate).toHaveBeenCalledTimes(validations);
+  expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].label).toBe("Next");
 
-  let finishValidation!: (value: unknown) => void;
-  validate.mockImplementationOnce(() => new Promise((resolve) => {
-    finishValidation = resolve;
-  }));
-  viewport = { x: 40, y: 60, zoom: 1 };
-  await act(async () => { move(null, viewport); await flushCanvas!(); });
-  expect(editorCanvasProps!.nodes[0].data.buttonPreviews).toHaveLength(1);
-  await act(async () => finishValidation({
-    issues: [],
-    definition: {
-      ...definition,
-      compiled: { nodes: { start: { html: '<button data-signal="next">Updated</button>' } } },
-    },
-  }));
-  expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].label).toBe("Updated");
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => workbenchProps!.onClose());
+  expect(validate).toHaveBeenCalledTimes(validations);
 });
 
 it("keeps button artwork out of the scene cover after scene changes", async () => {
@@ -184,8 +173,7 @@ it("keeps button artwork out of the scene cover after scene changes", async () =
   const html = `<main><div data-media="backdrop"></div>
     <button data-signal="next" data-putenggame-button-asset="normal"
       data-putenggame-button-pressed-asset="pressed">Next</button></main>`;
-  const definition = { graph: saved.graph, compiled: { nodes: { start: { html } } } };
-  validate.mockResolvedValue({ issues: [], definition });
+  validate.mockResolvedValue({ issues: [], nodes: { start: { html } } });
   await act(async () => root.render(<WorkspaceHarness key="button-cover-test" />));
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   await vi.waitFor(() => expect(editorCanvasProps?.nodes[0].data.buttonPreviews).toHaveLength(1));
@@ -193,11 +181,15 @@ it("keeps button artwork out of the scene cover after scene changes", async () =
   expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].asset).toEqual(saved.graph.assets.normal);
 
   const withBackdrop = html.replace('data-media="backdrop"', 'data-media="backdrop" data-asset="scene" data-type="video"');
-  validate.mockResolvedValueOnce({
-    issues: [], definition: { ...definition, compiled: { nodes: { start: { html: withBackdrop } } } },
-  });
-  viewport = { x: 44, y: 55, zoom: 1.2 };
-  await act(async () => { move(null, viewport); await flushCanvas!(); });
+  const beforeEdit = validate.mock.calls.length;
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => workbenchProps!.onRename("New Scene title"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(persistedCodebase?.graph.nodes[0]?.title).toBe("New Scene title");
+  expect(validate).toHaveBeenCalledTimes(beforeEdit);
+  validate.mockResolvedValueOnce({ issues: [], nodes: { start: { html: withBackdrop } } });
+  await act(async () => workbenchProps!.onClose());
+  expect(validate).toHaveBeenCalledTimes(beforeEdit + 1);
   expect(editorCanvasProps!.nodes[0].data.coverAsset).toEqual(saved.graph.assets.scene);
 });
 

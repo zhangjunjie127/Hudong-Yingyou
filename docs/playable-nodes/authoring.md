@@ -468,6 +468,12 @@ a tool bar, short messages, and popovers floating over it. Every Scene gets
 the same Workbench. There is no inspector: the Agent changes the Scene, the author
 points at, edits, or draws on the preview to say what to change.
 
+Opening the Workbench builds the selected Scene and its imports. An unfinished
+script in another Scene does not block that preview. Moving cards, panning, or
+zooming the canvas saves the layout without rebuilding Scenes. The canvas still
+checks the Story for errors after content changes, and Playtest and export
+continue to build the whole Story.
+
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ Scenes / [Title]                      Replay · Play from here │

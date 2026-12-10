@@ -76,7 +76,7 @@ import {
 } from "../shared/playable-editor.js";
 import {
   getLibraryAsset,
-  getNodeRuntime,
+  getPlayableNodePreview,
   getWorkspaceFile,
   listLibrarySourceFolders,
   playableSandboxUrl,
@@ -5523,8 +5523,8 @@ function fixErrorsRequest(title: string, errors: readonly string[]): string {
 }
 
 /**
- * Builds the project's current sources for a Workbench preview. A rebuild
- * with identical output keeps the running preview.
+ * Loads the open Scene and its assets. A rebuild with identical output keeps
+ * the running preview; switching Scenes must never mount the previous surface.
  */
 export function usePlayablePreviewRuntime(
   projectId: string,
@@ -5533,33 +5533,23 @@ export function usePlayablePreviewRuntime(
   skipNextRevision?: { current: number },
   forceRefresh = 0,
 ): PreviewRuntime {
-  const [runtime, setRuntime] = useState<PreviewRuntime>({});
+  const [runtime, setRuntime] = useState<
+    PreviewRuntime & { projectId: string; nodeId: string }
+  >();
   const runtimeKey = useRef<string | undefined>(undefined);
-  const assetCache = useRef(new Map<string, Blob>());
-  const graphRef = useRef<NodeGraph | undefined>(undefined);
-  const lastRevision = useRef({ projectId, revision });
+  const assetCache = useMemo(() => new Map<string, Blob>(), [projectId]);
+  const lastRevision = useRef({ projectId, nodeId, revision });
   const lastForcedRefresh = useRef(forceRefresh);
-  const loadAssets = useCallback(
-    (assetIds: readonly string[]) => {
-      const graph = graphRef.current;
-      if (!graph) throw new Error("Scene Assets are not available yet.");
-      return loadPlayableAssets(projectId, graph, assetCache.current, assetIds);
-    },
-    [projectId],
-  );
 
   useEffect(() => {
     const previous = lastRevision.current;
-    if (previous.projectId !== projectId) {
+    const sameScene = previous.projectId === projectId && previous.nodeId === nodeId;
+    if (!sameScene) {
       runtimeKey.current = undefined;
-      assetCache.current.clear();
-      graphRef.current = undefined;
+      if (skipNextRevision) skipNextRevision.current = 0;
     }
-    const revisionDelta =
-      previous.projectId === projectId
-        ? Math.max(0, revision - previous.revision)
-        : 0;
-    lastRevision.current = { projectId, revision };
+    const revisionDelta = sameScene ? Math.max(0, revision - previous.revision) : 0;
+    lastRevision.current = { projectId, nodeId, revision };
     // Never skip the first runtime load: an edit can finish while that load is
     // still in flight, and skipping its replacement would leave the preview empty.
     const canKeepRunningPreview = runtimeKey.current !== undefined;
@@ -5574,46 +5564,52 @@ export function usePlayablePreviewRuntime(
       skipNextRevision.current -= skippedRevisions;
       if (canKeepRunningPreview && skippedRevisions === revisionDelta) return;
     }
-    let disposed = false;
-    void getNodeRuntime(projectId)
+    const controller = new AbortController();
+    const { signal } = controller;
+    void getPlayableNodePreview(projectId, nodeId, signal)
       .then(async (result) => {
+        if (signal.aborted) return;
         if (!result.available)
-          throw new Error("This project has no Scenes yet.");
-        graphRef.current = result.definition.graph;
-        const key = playableRuntimeKey(result.definition);
-        const selectedNode =
-          result.definition.graph.nodes.find((node) => node.id === nodeId) ??
-          result.definition.graph.nodes.find(
-            (node) => node.id === result.definition.graph.entryNodeId,
-          );
-        if (!selectedNode)
-          throw new Error("This project has no Scenes yet.");
-        const assets = await loadAssets(selectedNode.assets);
-        if (disposed) return;
-        if (key === runtimeKey.current) {
-          setRuntime((current) => ({
-            ...current,
-            definition: result.definition,
-            assets: { ...current.assets, ...assets },
-            loadAssets,
-            refreshToken: forceRefresh,
-            error: undefined,
-          }));
-          return;
-        }
+          throw new Error(t("sceneWorkbench.noScenes"));
+        const { definition } = result;
+        const selectedNode = playableNodeById(definition.graph, nodeId);
+        if (!selectedNode || !definition.compiled.nodes[nodeId])
+          throw new Error(t("assetCanvas.missingNode"));
+        const loadAssets = (assetIds: readonly string[]) =>
+          loadPlayableAssets(projectId, definition.graph, assetCache, assetIds);
+        const assets = await loadPlayableAssets(
+          projectId,
+          definition.graph,
+          assetCache,
+          selectedNode.assets,
+          signal,
+        );
+        if (signal.aborted) return;
+        const key = playableRuntimeKey(definition);
+        const keepAssets = key === runtimeKey.current;
         runtimeKey.current = key;
-        setRuntime({ definition: result.definition, assets, loadAssets, refreshToken: forceRefresh });
+        setRuntime((current) => ({
+          projectId,
+          nodeId,
+          definition,
+          loadAssets,
+          refreshToken: forceRefresh,
+          assets: keepAssets ? { ...current?.assets, ...assets } : assets,
+        }));
       })
       .catch((cause) => {
-        if (!disposed)
-          setRuntime((current) => ({ ...current, error: errorMessage(cause) }));
+        if (!signal.aborted)
+          setRuntime((current) => ({
+            ...(current?.projectId === projectId && current.nodeId === nodeId ? current : {}),
+            projectId,
+            nodeId,
+            error: errorMessage(cause),
+          }));
       });
-    return () => {
-      disposed = true;
-    };
-  }, [projectId, nodeId, revision, skipNextRevision, loadAssets, forceRefresh]);
+    return () => controller.abort();
+  }, [projectId, nodeId, revision, skipNextRevision, assetCache, forceRefresh]);
 
-  return runtime;
+  return runtime?.projectId === projectId && runtime.nodeId === nodeId ? runtime : {};
 }
 
 function errorMessage(error: unknown): string {

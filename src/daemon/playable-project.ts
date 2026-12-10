@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import {
   removeRetiredPlayableGraphSettings,
   validateNodeGraph,
@@ -8,11 +7,9 @@ import {
 } from "../shared/playable-graph-validation.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
-import { compileNodeGraph, NodeCompilerError } from "./playable-compiler.js";
-import type {
-  PlayableProjectValidationResult,
-} from "../shared/playable-editor.js";
-import { listWorkspaceFiles } from "./workspace.js";
+import { compileNodeGraph, compilePreviewSurface, NodeCompilerError } from "./playable-compiler.js";
+import type { PlayableProjectValidationResult } from "../shared/playable-editor.js";
+import { listWorkspaceFiles, resolveWorkspaceEntry } from "./workspace.js";
 
 export async function buildPlayableProject(
   workspacePath: string,
@@ -27,34 +24,75 @@ export async function buildPlayableProject(
   return validation.definition;
 }
 
+export class PlayablePreviewNodeNotFoundError extends Error {}
+
+/** Preserve routes, variables and story map metadata, but only build the Scene the workbench can mount. */
+export async function buildPlayableNodePreview(
+  workspacePath: string,
+  nodeId: string,
+): Promise<NodePlayerDefinition | undefined> {
+  const loaded = await readPlayableGraph(workspacePath);
+  if ("error" in loaded) {
+    if (loaded.error.missing) return undefined;
+    throw new Error(loaded.error.issues[0]!.message);
+  }
+  const { graph } = loaded;
+  const validation = validateNodeGraph(graph);
+  if (!validation.ok) {
+    const issue = validation.issues[0]!;
+    throw new Error(`${issue.path}: ${issue.message}`);
+  }
+  const node = graph.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) throw new PlayablePreviewNodeNotFoundError(`Scene "${nodeId}" not found.`);
+  const surface = await compilePreviewSurface(workspacePath, node);
+  return {
+    version: 1,
+    graph,
+    compiled: { version: 1, nodes: { [node.id]: surface } },
+    graphSignature: nodeGraphSignature(graph),
+  };
+}
+
+async function readPlayableGraph(
+  workspacePath: string,
+): Promise<{ graph: NodeGraph } | { error: PlayableProjectValidationResult }> {
+  let source: string;
+  try {
+    const { absolutePath } = await resolveWorkspaceEntry(workspacePath, "graph.json");
+    source = await readFile(absolutePath, "utf8");
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+      return {
+        error: {
+          ok: false,
+          missing: true,
+          issues: [{ phase: "graph", code: "missing-graph", path: "/", message: "graph.json is missing." }],
+        },
+      };
+    }
+    throw cause;
+  }
+
+  try {
+    return { graph: removeRetiredPlayableGraphSettings(JSON.parse(source) as unknown) as NodeGraph };
+  } catch {
+    return {
+      error: {
+        ok: false,
+        issues: [{ phase: "graph", code: "invalid-json", path: "/", message: "graph.json is not valid JSON." }],
+      },
+    };
+  }
+}
+
 export async function validatePlayableProject(
   workspacePath: string,
   mode: NodeGraphValidationMode = "draft",
   options: { previewUnconnected?: true } = {},
 ): Promise<PlayableProjectValidationResult> {
-  let source: string;
-  try {
-    source = await readFile(path.join(workspacePath, "graph.json"), "utf8");
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return {
-      ok: false,
-      missing: true,
-      issues: [{ phase: "graph", code: "missing-graph", path: "/", message: "graph.json is missing." }],
-    };
-    throw cause;
-  }
-
-  let graph: NodeGraph;
-  try {
-    graph = removeRetiredPlayableGraphSettings(
-      JSON.parse(source) as unknown,
-    ) as NodeGraph;
-  } catch {
-    return {
-      ok: false,
-      issues: [{ phase: "graph", code: "invalid-json", path: "/", message: "graph.json is not valid JSON." }],
-    };
-  }
+  const loaded = await readPlayableGraph(workspacePath);
+  if ("error" in loaded) return loaded.error;
+  const { graph } = loaded;
   const files = new Set(
     (await listWorkspaceFiles(workspacePath))
       .filter((file) => !file.directory)

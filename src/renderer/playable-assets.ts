@@ -10,21 +10,25 @@ export async function loadPlayableAssets(
   graph: NodeGraph,
   cache?: Map<string, Blob>,
   assetIds?: readonly string[],
+  signal?: AbortSignal,
 ): Promise<Record<string, Blob>> {
   const entries = assetIds
     ? assetIds.flatMap((id) => graph.assets[id] ? [[id, graph.assets[id]!] as const] : [])
     : Object.entries(graph.assets);
   const assets = await mapConcurrent(entries, 4, async ([id, asset]) => {
+    signal?.throwIfAborted();
     const key = sourceKey(asset.source);
     const cached = cache?.get(key);
     if (cached) return [id, cached] as const;
     try {
       const blob = asset.source.kind === "library"
-        ? await getLibraryAsset(asset.source.assetId)
-        : await getWorkspaceAsset(projectId, asset.source.path);
+        ? await getLibraryAsset(asset.source.assetId, signal)
+        : await getWorkspaceAsset(projectId, asset.source.path, signal);
+      signal?.throwIfAborted();
       cache?.set(key, blob);
       return [id, blob] as const;
     } catch (cause) {
+      signal?.throwIfAborted();
       throw new Error(`Could not load Asset "${id}": ${cause instanceof Error ? cause.message : String(cause)}`);
     }
   });

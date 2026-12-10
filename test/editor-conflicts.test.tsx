@@ -63,7 +63,7 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async (original) => ({
   listVideoModelCatalog: async () => ({ models: [], providers: [] }),
   listPlayablePresets: async () => ({ presets: [] }),
   listPlayableThumbnails: async () => ({}),
-  getPlayableValidation: async () => ({ issues: [] }),
+  getPlayableCanvasValidation: async () => ({ ok: true, issues: [], nodes: {} }),
   getWorkspaceFile: async (_projectId: string, file: string) => ({
     path: file,
     content: `Source of ${file}`,

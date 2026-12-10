@@ -19,7 +19,7 @@ function LanguageProvider({ children }: { children: ReactNode }) {
   return children;
 }
 
-const getNodeRuntime = vi.fn();
+const getPlayableNodePreview = vi.fn();
 const loadLibraryAssets = vi.fn<() => Promise<LibraryAsset[]>>();
 const uploadLibraryAsset = vi.fn(async (file: File) => {
   const isVideo = /\.(mp4|mov|webm)$/i.test(file.name);
@@ -49,7 +49,7 @@ const readMediaFileDuration = vi.fn(async () => 1);
 
 vi.doMock(path.resolve("src/renderer/api.ts"), async (original) => ({
   ...(await original<typeof import("../src/renderer/api.js")>()),
-  getNodeRuntime,
+  getPlayableNodePreview,
   listLibrarySourceFolders: vi.fn(async () => ({})),
   uploadLibraryAsset,
 }));
@@ -461,14 +461,16 @@ function Probe({
   revision,
   skip,
   force = 0,
+  nodeId = definition.graph.entryNodeId,
 }: {
+  nodeId?: string;
   revision: number;
   skip: { current: number };
   force?: number;
 }) {
   const runtime = usePlayablePreviewRuntime(
     "project",
-    definition.graph.entryNodeId,
+    nodeId,
     revision,
     skip,
     force,
@@ -487,7 +489,7 @@ beforeEach(() => {
   loadLibraryAssets.mockReset().mockResolvedValue([]);
   uploadLibraryAsset.mockClear();
   readMediaFileDuration.mockClear();
-  getNodeRuntime.mockReset().mockResolvedValue({
+  getPlayableNodePreview.mockReset().mockResolvedValue({
     available: true,
     definition,
   });
@@ -781,42 +783,74 @@ it("offers session-only removal from the Custom picker context menu", async () =
   expect(container.querySelector('[role="menuitem"]')).toBeNull();
 });
 
+it("switches to a Scene-specific request without running or restoring the previous Scene", async () => {
+  const skip = { current: 0 };
+  await act(async () => root.render(<Probe revision={0} skip={skip} />));
+  expect(container.textContent).toBe("Preview");
+  expect(getPlayableNodePreview).toHaveBeenCalledWith("project", "start", expect.any(AbortSignal));
+
+  let finishMiddle!: (value: { available: true; definition: NodePlayerDefinition }) => void;
+  getPlayableNodePreview.mockImplementationOnce(() => new Promise((resolve) => { finishMiddle = resolve; }));
+  skip.current = 1;
+  // An outstanding in-place edit on the old Scene must not swallow the new Scene's request.
+  await act(async () => root.render(<Probe nodeId="middle" revision={1} skip={skip} />));
+  expect(container.textContent).toBe("loading");
+  const [projectId, nodeId, middleSignal] = getPlayableNodePreview.mock.calls.at(-1)!;
+  expect([projectId, nodeId]).toEqual(["project", "middle"]);
+  expect(middleSignal.aborted).toBe(false);
+
+  const ending: NodePlayerDefinition = {
+    ...definition,
+    graph: {
+      ...definition.graph, title: "Ending",
+      nodes: [...definition.graph.nodes, { ...definition.graph.nodes[0]!, id: "end" }],
+    },
+    compiled: { version: 1, nodes: { end: { ...definition.compiled.nodes.start!, id: "end" } } },
+  };
+  getPlayableNodePreview.mockResolvedValueOnce({ available: true, definition: ending });
+  await act(async () => root.render(<Probe nodeId="end" revision={1} skip={skip} />));
+  expect(middleSignal.aborted).toBe(true);
+  expect(container.textContent).toBe("Ending");
+  await act(async () => finishMiddle({ available: true, definition }));
+  expect(container.textContent).toBe("Ending");
+});
+
 it("skips each consecutive source-save revision without reloading the preview", async () => {
   const skip = { current: 0 };
   await act(async () => root.render(<Probe revision={0} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
 
   skip.current = 2;
   await act(async () => root.render(<Probe revision={1} skip={skip} />));
   await act(async () => root.render(<Probe revision={2} skip={skip} />));
 
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
   expect(skip.current).toBe(0);
 
   await act(async () => root.render(<Probe revision={3} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(2);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(2);
 });
 
 it("consumes batched source-save skips without hiding the next external refresh", async () => {
   const skip = { current: 0 };
   await act(async () => root.render(<Probe revision={0} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
 
   // Deleting multiple selected items saves each source edit, but React may
   // render the accumulated revision changes only once.
   skip.current = 2;
   await act(async () => root.render(<Probe revision={2} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
   expect(skip.current).toBe(0);
 
   await act(async () => root.render(<Probe revision={3} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(2);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(2);
 });
 
 it("keeps the preview running across every save in one composite button edit", async () => {
   const skip = { current: 0 };
   await act(async () => root.render(<Probe revision={0} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
 
   const writes = [
     vi.fn(async () => true),
@@ -829,19 +863,19 @@ it("keeps the preview running across every save in one composite button edit", a
 
   expect(skip.current).toBe(3);
   await act(async () => root.render(<Probe revision={3} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
   expect(skip.current).toBe(0);
 });
 
 it("reloads restored source even when an earlier live edit skipped its revision", async () => {
   const skip = { current: 0 };
   await act(async () => root.render(<Probe revision={0} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
   skip.current = 1;
   await act(async () => root.render(<Probe revision={1} skip={skip} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(1);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(1);
   await act(async () => root.render(<Probe revision={1} skip={skip} force={1} />));
-  expect(getNodeRuntime).toHaveBeenCalledTimes(2);
+  expect(getPlayableNodePreview).toHaveBeenCalledTimes(2);
   expect(container.querySelector("output")?.getAttribute("data-refresh")).toBe("1");
 });
 

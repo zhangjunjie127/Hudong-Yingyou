@@ -87,7 +87,7 @@ import type {
   PlayableScreenplayTranslationResult,
 } from "../shared/playable-screenplay-translation.js";
 import type { PlayableStoryCreationMaterialsReview } from "../shared/playable-story-generation.js";
-import type { PlayableAddedNode, PlayablePresetSummary, PlayableProjectValidationResult as PlayableProjectValidation, PlayableThumbnailManifest } from "../shared/playable-editor.js";
+import type { PlayableAddedNode, PlayableCanvasValidation, PlayablePresetSummary, PlayableProjectValidationResult as PlayableProjectValidation, PlayableThumbnailManifest } from "../shared/playable-editor.js";
 import type { InstallPluginRequest, PluginCatalog, PluginDetail, PluginInstallInspection, PluginSettings, PluginSkillContent } from "../shared/plugins.js";
 import type { UpdateWebSearchSettings, WebSearchSettings } from "../shared/web-search.js";
 import type { NetworkConnectionTest, NetworkSettings, NetworkSettingsState } from "../shared/network-settings.js";
@@ -529,6 +529,10 @@ export async function getNodeRuntime(projectId: string): Promise<NodeRuntimeResp
   return request(`/projects/${projectId}/playable`);
 }
 
+export async function getPlayableNodePreview(projectId: string, nodeId: string, signal?: AbortSignal): Promise<NodeRuntimeResponse> {
+  return request(`/projects/${projectId}/playable/nodes/${encodeURIComponent(nodeId)}/preview`, { signal });
+}
+
 export async function getNodeCodebase(projectId: string): Promise<NodeCodebaseDetail> {
   return request(`/projects/${projectId}/playable/codebase`);
 }
@@ -656,6 +660,10 @@ export async function getPlayableValidation(
 
 export async function listPlayablePresets(): Promise<{ presets: PlayablePresetSummary[] }> {
   return request("/playable/presets");
+}
+
+export function getPlayableCanvasValidation(projectId: string, signal?: AbortSignal): Promise<PlayableCanvasValidation> {
+  return request(`/projects/${projectId}/playable/validation?view=canvas`, { signal });
 }
 
 export async function addPlayableNode(
@@ -829,8 +837,8 @@ export async function uploadLibraryAsset(
   );
 }
 
-export async function getLibraryAsset(assetId: string): Promise<Blob> {
-  const response = await fetch(apiUrl(`/library/assets/${encodeURIComponent(assetId)}/content`), { headers: runtimeHeaders() });
+export async function getLibraryAsset(assetId: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(apiUrl(`/library/assets/${encodeURIComponent(assetId)}/content`), { headers: runtimeHeaders(), signal });
   if (!response.ok) throw await responseError(response);
   return response.blob();
 }
@@ -875,9 +883,10 @@ export async function getConversationImage(url: string, signal?: AbortSignal): P
   return response.blob();
 }
 
-export async function getWorkspaceAsset(projectId: string, filePath: string): Promise<Blob> {
+export async function getWorkspaceAsset(projectId: string, filePath: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(apiUrl(`/projects/${projectId}/files/raw?path=${encodeURIComponent(filePath)}`), {
     headers: runtimeHeaders(),
+    signal,
   });
   if (!response.ok) throw await responseError(response);
   return response.blob();

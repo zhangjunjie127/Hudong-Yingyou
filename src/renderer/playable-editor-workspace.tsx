@@ -90,7 +90,6 @@ import {
   withPlayableStoryOption,
 } from "../shared/playable-story-map.js";
 import type {
-  NodePlayerDefinition,
   PlayableDeleteEdit,
   PlayableElementClipboardCommand,
   PlayableElementCopy,
@@ -128,6 +127,7 @@ import {
   removeOrphanedPlayableButtonSignals,
   setPlayableSignalLabel,
   togglePlayableButtonSignalRole,
+  type PlayableCanvasValidation,
   type PlayablePresetSummary,
   type PlayableProjectValidationIssue,
 } from "../shared/playable-editor.js";
@@ -139,7 +139,7 @@ import {
   prepareDouyinWindowsDownload,
   prepareStoryDownload,
   getNodeCodebase,
-  getPlayableValidation,
+  getPlayableCanvasValidation,
   getWorkspaceFile,
   listPlayablePresets,
   updateNodeCodebase,
@@ -195,6 +195,7 @@ import {
 import { t, translateText } from "./i18n.js";
 
 const DEFAULT_CANVAS_VIEWPORT = { x: 64, y: 32, zoom: 1 };
+const NO_CANVAS_ISSUES: PlayableProjectValidationIssue[] = [];
 
 const HISTORY_LIMIT = 50;
 const SAVE_ATTEMPTS = 3;
@@ -340,21 +341,25 @@ export function PlayableEditorWorkspace({
   const [copiedSelection, setCopiedSelection] =
     useState<CopiedPlayableSelection>();
   const [presets, setPresets] = useState<PlayablePresetSummary[]>([]);
-  const [issues, setIssues] = useState<PlayableProjectValidationIssue[]>([]);
-  const [builtDefinitionState, setBuiltDefinitionState] = useState<{
-    projectId: string;
-    workspaceRevision: number;
-    codeRevision: number;
-    definition: NodePlayerDefinition;
+  const contentVersion = useMemo(
+    () => ({ projectId, workspaceRevision, codeRevision }),
+    [projectId, workspaceRevision, codeRevision],
+  );
+  const [canvasVersion, setCanvasVersion] = useState<typeof contentVersion>();
+  const [validatedCanvas, setValidatedCanvas] = useState<{
+    version: typeof contentVersion;
+    result: PlayableCanvasValidation;
   }>();
   // Keep the last validated buttons on the canvas while a local save is revalidated.
-  const previewDefinition =
-    builtDefinitionState?.projectId === projectId &&
-    builtDefinitionState.workspaceRevision === workspaceRevision
-      ? builtDefinitionState.definition
+  const canvasResult =
+    validatedCanvas?.version.projectId === projectId &&
+    validatedCanvas.version.workspaceRevision === workspaceRevision
+      ? validatedCanvas.result
       : undefined;
-  const builtDefinition =
-    builtDefinitionState?.codeRevision === codeRevision ? previewDefinition : undefined;
+  const issues = validatedCanvas?.version === contentVersion ? validatedCanvas.result.issues : NO_CANVAS_ISSUES;
+  const previewNodes = canvasResult?.nodes;
+  const currentPreviewNodes =
+    validatedCanvas?.version === contentVersion ? previewNodes : undefined;
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [building, setBuilding] = useState(false);
   const [exportStage, setExportStage] = useState<StoryExportStage>();
@@ -579,28 +584,23 @@ export function PlayableEditorWorkspace({
   }, [projectId, workspaceRevision]);
 
   useEffect(() => {
-    if (phase !== "ready") return;
-    let disposed = false;
-    void getPlayableValidation(projectId)
+    // The Scene workbench previews its own node. Coalesce edits made there
+    // into one canvas validation when the author returns to the cards.
+    if (phase === "ready" && loadedWorkspaceRevision === workspaceRevision && !openedNodeId)
+      setCanvasVersion(contentVersion);
+  }, [phase, loadedWorkspaceRevision, workspaceRevision, openedNodeId, contentVersion]);
+
+  useEffect(() => {
+    if (!canvasVersion) return;
+    const controller = new AbortController();
+    void getPlayableCanvasValidation(canvasVersion.projectId, controller.signal)
       .then((result) => {
-        if (disposed) return;
-        setIssues(result.issues);
-        setBuiltDefinitionState(
-          result.definition
-            ? {
-                projectId,
-                workspaceRevision,
-                codeRevision,
-                definition: result.definition,
-              }
-            : undefined,
-        );
+        if (controller.signal.aborted) return;
+        setValidatedCanvas({ version: canvasVersion, result });
       })
       .catch(() => {});
-    return () => {
-      disposed = true;
-    };
-  }, [phase, projectId, codeRevision, workspaceRevision]);
+    return () => controller.abort();
+  }, [canvasVersion]);
 
   /**
    * Adopts a whole codebase into the editor. `diskRevision` says it is what
@@ -660,9 +660,11 @@ export function PlayableEditorWorkspace({
 
   /** Loads a version that reached disk while the editor was open, as reopening the project would. */
   function adoptDiskCodebase(loaded: NodeCodebase, revision: string): void {
+    const previous = diskCodebase.current?.codebase;
     resetHistory();
     applyCodebase(loaded, { diskRevision: revision });
-    setCodeRevision((current) => current + 1);
+    if (!previous || !samePlayableGraph(previous.graph, loaded.graph))
+      setCodeRevision((current) => current + 1);
     updateUndoRedoControls();
   }
 
@@ -709,6 +711,14 @@ export function PlayableEditorWorkspace({
               },
               revision: saved.revision,
             };
+            // Canvas positions, viewport and guides are persisted for the editor;
+            // none of them change the running Scene or its compiler diagnostics.
+            if (
+              Object.keys(outgoing.sources ?? {}).length > 0 ||
+              (outgoing.sourceDeletions?.length ?? 0) > 0 ||
+              !samePlayableGraph(disk.codebase.graph, outgoing.graph)
+            )
+              setCodeRevision((current) => current + 1);
           }
           return true;
         } catch (cause) {
@@ -1080,7 +1090,6 @@ export function PlayableEditorWorkspace({
               graph: next.graph,
               editorLayout: next.editorLayout,
             });
-          setCodeRevision((revision) => revision + 1);
         },
         (error) => {
           if (queuedCodebase.current === serialized)
@@ -2780,19 +2789,17 @@ export function PlayableEditorWorkspace({
       string,
       ReturnType<typeof getPlayableNodeButtonPreviews>
     >();
-    if (!previewDefinition) return previews;
-    for (const [nodeId, compiledNode] of Object.entries(
-      previewDefinition.compiled.nodes,
-    ))
+    if (!previewNodes || !graphMeta) return previews;
+    for (const [nodeId, node] of Object.entries(previewNodes))
       previews.set(
         nodeId,
         getPlayableNodeButtonPreviews(
-          compiledNode.html,
-          previewDefinition.graph.assets,
+          node.html,
+          graphMeta.assets,
         ),
       );
     return previews;
-  }, [previewDefinition]);
+  }, [previewNodes, graphMeta?.assets]);
   const renderedNodes = useMemo(() => {
     const pendingRemovalNodeIds = new Set(
       storyTreeCanvasStatus?.pendingRemovalNodeIds ?? [],
@@ -2827,7 +2834,7 @@ export function PlayableEditorWorkspace({
     return nodes.map((node): PlayableFlowNode => {
       const coverAsset = graphMeta
         ? playableNodeCoverAsset(
-            builtDefinition?.compiled.nodes[node.id]?.html,
+            currentPreviewNodes?.[node.id]?.html,
             node.data.node.assets,
             graphMeta.assets,
           )
@@ -2859,7 +2866,7 @@ export function PlayableEditorWorkspace({
     issues,
     graphMeta,
     codebase,
-    builtDefinition,
+    currentPreviewNodes,
     buttonPreviewsByNode,
     storyTreeCanvasStatus,
   ]);

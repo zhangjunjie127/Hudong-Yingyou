@@ -120,7 +120,7 @@ import type { GameRuntimeAdapter } from "../shared/playtest.js";
 import type { UpdateWebSearchSettings } from "../shared/web-search.js";
 import { WebSearchSettingsStore } from "./web-search-settings.js";
 import { WebSearchService } from "./web-search.js";
-import { buildPlayableProject, validatePlayableProject } from "./playable-project.js";
+import { buildPlayableNodePreview, buildPlayableProject, PlayablePreviewNodeNotFoundError, validatePlayableProject } from "./playable-project.js";
 import {
   createNodeCodebase,
   createPlayableStarterCodebase,
@@ -1419,6 +1419,22 @@ export function createApp(options: AppOptions = {}) {
     names: projects.list().map(({ id, name, nameSource }) => ({ id, name, nameSource })),
   }));
 
+  app.get<{ Params: { projectId: string; nodeId: string } }>(
+    "/projects/:projectId/playable/nodes/:nodeId/preview",
+    async (request, reply) => {
+      const project = projects.get(request.params.projectId);
+      if (!project) return reply.code(404).send({ error: "Project not found" });
+      if (project.type !== "interactive-story") return reply.code(409).send({ error: "Scene previews require an Interactive Story project" });
+      try {
+        const definition = await buildPlayableNodePreview(project.workspacePath, request.params.nodeId);
+        return definition ? { available: true, definition } : { available: false };
+      } catch (cause) {
+        const status = cause instanceof PlayablePreviewNodeNotFoundError ? 404 : 400;
+        return reply.code(status).send({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
+    },
+  );
+
   app.get<{ Params: { projectId: string } }>("/projects/:projectId/playable", async (request, reply) => {
     const project = projects.get(request.params.projectId);
     if (!project) return reply.code(404).send({ error: "Project not found" });
@@ -1431,14 +1447,14 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
-  app.get<{ Params: { projectId: string }; Querystring: { mode?: "draft" | "export" } }>(
+  app.get<{ Params: { projectId: string }; Querystring: { mode?: "draft" | "export"; view?: "canvas" } }>(
     "/projects/:projectId/playable/validation",
     {
       schema: {
         querystring: {
           type: "object",
           additionalProperties: false,
-          properties: { mode: { enum: ["draft", "export"] } },
+          properties: { mode: { enum: ["draft", "export"] }, view: { const: "canvas" } },
         },
       },
     },
@@ -1446,7 +1462,14 @@ export function createApp(options: AppOptions = {}) {
       const project = projects.get(request.params.projectId);
       if (!project) return reply.code(404).send({ error: "Project not found" });
       if (project.type !== "interactive-story") return reply.code(409).send({ error: "Playable validation requires an Interactive Story project" });
-      return validatePlayableProject(project.workspacePath, request.query.mode ?? "draft");
+      const result = await validatePlayableProject(project.workspacePath, request.query.mode ?? "draft");
+      if (request.query.view !== "canvas") return result;
+      return {
+        ok: result.ok,
+        issues: result.issues,
+        nodes: Object.fromEntries(Object.entries(result.definition?.compiled.nodes ?? {})
+          .map(([id, { html }]) => [id, { html }])),
+      };
     },
   );
 

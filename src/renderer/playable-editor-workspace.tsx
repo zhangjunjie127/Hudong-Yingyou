@@ -155,7 +155,6 @@ import {
   PlayableProjectSettingsDialog,
   type StoryExportStage,
 } from "./playable-project-settings-dialog.js";
-import { writeExportToFolder, type ExportDirectory } from "./browser-export-folder.js";
 import { requestPlaytestStart } from "./playable-playtest.js";
 import type { PlayableChatState } from "./playable-chat.js";
 import {
@@ -2685,29 +2684,7 @@ export function PlayableEditorWorkspace({
     link.remove();
   }
 
-  async function saveStreamToExportFolder(
-    folder: ExportDirectory,
-    filename: string,
-    url: string,
-  ): Promise<void> {
-    const response = await fetch(url);
-    if (!response.ok || !response.body) {
-      throw new Error(t("storySettings.exportRequestFailed"));
-    }
-    const rawLength = Number(response.headers.get("content-length") ?? "");
-    const totalBytes = Number.isFinite(rawLength) && rawLength > 0 ? rawLength : undefined;
-    let lastReport = 0;
-    setExportStage({ kind: "writing", writtenBytes: 0, totalBytes });
-    await writeExportToFolder(folder, filename, response.body, (writtenBytes) => {
-      const now = Date.now();
-      if (now - lastReport >= 150 || (totalBytes && writtenBytes >= totalBytes)) {
-        lastReport = now;
-        setExportStage({ kind: "writing", writtenBytes, totalBytes });
-      }
-    });
-  }
-
-  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, folder?: ExportDirectory, container?: WindowsStoryContainer): Promise<void> {
+  async function exportGame(format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, container?: WindowsStoryContainer): Promise<void> {
     if (!codebase || building) return;
     setBuilding(true);
     const startedAt = Date.now();
@@ -2722,25 +2699,14 @@ export function PlayableEditorWorkspace({
         const prepared = await prepareDouyinWindowsDownload(projectId, miniApp, container);
         const prepareMs = Date.now() - startedAt - saveMs;
         if (prepared.bundled) {
-          if (folder) {
-            await saveStreamToExportFolder(folder, filename, prepared.url);
-          } else {
-            setExportStage({ kind: "downloading" });
-            triggerBrowserDownload(prepared.url, filename);
-          }
+          setExportStage({ kind: "downloading" });
+          triggerBrowserDownload(prepared.url, filename);
           console.debug("story-export", { format, container, bundled: true, saveMs, prepareMs, totalMs: Date.now() - startedAt });
           return;
         }
         // Fallback for unbuilt local Vite dev environments where DouyinWorkbench.exe is only served dynamically.
         const { windowsStoryDownload } = await import("./windows-workbench-export.js");
         const body = await windowsStoryDownload(async () => prepared.url, container);
-        if (folder) {
-          setExportStage({ kind: "writing", writtenBytes: 0 });
-          await writeExportToFolder(folder, filename, body, (writtenBytes) => {
-            setExportStage({ kind: "writing", writtenBytes });
-          });
-          return;
-        }
         const url = URL.createObjectURL(await new Response(body).blob());
         triggerBrowserDownload(url, filename);
         window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -2748,12 +2714,8 @@ export function PlayableEditorWorkspace({
       }
       const downloadUrl = await prepareStoryDownload(projectId, format, miniApp);
       const prepareMs = Date.now() - startedAt - saveMs;
-      if (folder) {
-        await saveStreamToExportFolder(folder, filename, downloadUrl);
-      } else {
-        setExportStage({ kind: "downloading" });
-        triggerBrowserDownload(downloadUrl, filename);
-      }
+      setExportStage({ kind: "downloading" });
+      triggerBrowserDownload(downloadUrl, filename);
       console.debug("story-export", { format, bundled: false, saveMs, prepareMs, totalMs: Date.now() - startedAt });
     } finally {
       setBuilding(false);

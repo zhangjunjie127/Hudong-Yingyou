@@ -412,6 +412,36 @@ describe("playable story tree", () => {
     ]);
   });
 
+  it("classifies 【】 interaction blocks without falsely matching narrative verbs or descriptors", () => {
+    const parsed = parseScreenplayText([
+      "第1集",
+      "1-1 重症监护室 日 内",
+      "△老年林栋戴着面罩敲击笔记本电脑键盘，想按下回车键。",
+      "1-2 厂区 日 外",
+      "刘副厂长（一把按住图纸）：不行！",
+      "【互动节点 挤入人群・滑动 QTE】",
+      "交互形式：连续向前滑动",
+      "操作说明：3 秒内连续向前滑动屏幕",
+      "分支结果：",
+      "滑动达标：挤到前排",
+      "1-3 走廊 日 内",
+      "【闪回】",
+      "△算盘珠子滑动，他用力敲击桌面。",
+      "【闪出】",
+      "【互动节点 焊条选择・点击决策】",
+      "选择 E35 焊条：匹配热胀冷缩应力",
+    ], "brackets.txt");
+
+    const sections = playableStoryTreeSections(parsed.tree);
+    expect(sections[0]!.beats.every((beat) => beat.kind === "plot")).toBe(true);
+    expect(sections[1]!.beats.filter((beat) => beat.kind === "operation").map((beat) => beat.text))
+      .toEqual(["【互动节点 挤入人群・滑动 QTE】"]);
+    expect(sections[1]!.beats.filter((beat) => beat.kind !== "plot")).toHaveLength(1);
+    expect(sections[2]!.beats.filter((beat) => beat.kind === "operation").map((beat) => beat.text))
+      .toEqual(["【互动节点 焊条选择・点击决策】"]);
+    expect(sections[2]!.beats.filter((beat) => beat.kind === "choice")).toHaveLength(0);
+  });
+
   it("preserves screenplay heading and scene wording, spacing, and order", () => {
     const heading = "1-1  木屋 夜内  ";
     const firstLine = "  苏尘推开门，走进木屋。  ";
@@ -576,5 +606,24 @@ describe("playable story tree", () => {
 
     expect(parsed.tree.chapters).toEqual([]);
     expect(parsed.warnings).toContain("no-scenes");
+  });
+
+  it("orders parsed episodes by number when their headings arrive out of sequence", () => {
+    const tree = parseScreenplayText([
+      "第2集：后写的一集",
+      "2-1 场景二",
+      "第二集的正文。",
+      "第1集：先写的一集",
+      "1-1 场景一",
+      "第一集的正文。",
+      "第3集：最后的一集",
+      "3-1 场景三",
+      "第三集的正文。",
+    ], "unordered.txt").tree;
+
+    expect(tree.chapters.flatMap((chapter) => chapter.episodes.map((episode) => episode.number))).toEqual([1, 2, 3]);
+    expect(tree.chapters[0]!.episodes.map((episode) => episode.sections[0]!.scriptText)).toEqual([
+      "第一集的正文。", "第二集的正文。", "第三集的正文。",
+    ]);
   });
 });

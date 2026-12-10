@@ -27,7 +27,12 @@ function returnHash(hash: unknown): string | undefined {
     ["project", "playtest", "thumbnail", "plugin-builder"].includes(route.page)
   )
     return;
-  if (route.page === "home" && hash !== "#/" && hash !== "#/home") return;
+  if (
+    route.page === "interactive-story" &&
+    hash !== "#/" &&
+    hash !== "#/interactive-story"
+  )
+    return;
   return hash;
 }
 
@@ -68,8 +73,6 @@ function readLocation(previous: NavigationLocation): NavigationLocation {
 function returnPageLabel(hash: string): string {
   const route = parseAppRoute(hash);
   switch (route.page) {
-    case "home":
-      return t("sidebar.home");
     case "interactive-story":
       return t("projectType.interactive-story");
     case "library":

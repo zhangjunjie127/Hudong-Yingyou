@@ -234,6 +234,11 @@ test("checks human verification before sending mail and binds it to the correct 
       available: true,
       verifiedEmail: email,
     });
+    expect(await (await get(pathA, sessionA)).json()).toEqual({
+      available: true,
+      turnstileSiteKey: siteKey,
+      verifiedEmail: email,
+    });
     expect(
       (
         await post(

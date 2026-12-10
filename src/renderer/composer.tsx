@@ -20,7 +20,7 @@ import { t } from "./i18n.js";
 import type { AgentContextUsage } from "../shared/contracts.js";
 import { isAgentRuntimeId } from "../shared/agent-runtimes.js";
 import { PlayableBriefGuide } from "./playable-brief-guide.js";
-import { writingGuideChatPrompt } from "./writing-guide.js";
+import { createWritingGuideDraft, writingGuideChatPrompt } from "./writing-guide.js";
 
 export type { ComposerDraft } from "./composer-drafts.js";
 
@@ -104,6 +104,7 @@ export function Composer({
   const draft = useSyncExternalStore(draftSession.subscribe, draftSession.getSnapshot, draftSession.getSnapshot);
   const { prompt, selectedSkill, selectedPlugin, mentions: pluginMentions, attachments, designReference, reference, planning, writingGuide, submitting } = draft;
   const updateDraft = draftSession.update;
+  const writingGuideActive = Boolean(writingGuide && !writingGuide.submitted);
   const [referencingDesign, setReferencingDesign] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string>();
   const [history, setHistory] = useState(() => createPromptHistory(promptHistory.map((entry) => entry.prompt)));
@@ -164,16 +165,22 @@ export function Composer({
   async function startWritingGuide(): Promise<void> {
     if (!projectId || !conversationReady || running || stopping || draftSession.getSnapshot().submitting) return;
     setAttachmentError(undefined);
+    const current = draftSession.getSnapshot().writingGuide;
+    if (current && !current.submitted) {
+      updateDraft({ writingGuide: undefined });
+      return;
+    }
     try {
       if (draftSession.getSnapshot().planning) {
         await togglePlanning(false);
         if (draftSession.getSnapshot().planning) return;
       }
-      const guide = draftSession.getSnapshot().writingGuide;
-      updateDraft({ submitting: true });
-      const sent = await onSubmit(writingGuideChatPrompt(guide), [], [], "normal", [], [], []);
-      if (sent && guide && !guide.submitted) {
-        updateDraft((current) => current.writingGuide === guide ? { writingGuide: undefined } : {});
+      const previous = draftSession.getSnapshot().writingGuide;
+      const guide = createWritingGuideDraft();
+      updateDraft({ writingGuide: guide, submitting: true });
+      const sent = await onSubmit(writingGuideChatPrompt(previous), [], [], "normal", [], [], []);
+      if (!sent) {
+        updateDraft((current) => current.writingGuide === guide ? { writingGuide: previous } : {});
       }
     } catch (cause) {
       setAttachmentError(cause instanceof Error ? cause.message : String(cause));
@@ -481,10 +488,11 @@ export function Composer({
           <>
             {contextMenu.button}
             <button
-              className={`composer-writing-guide-trigger${writingGuide && !writingGuide.submitted ? " is-active" : ""}`}
+              className={`composer-writing-guide-trigger${writingGuideActive ? " is-active" : ""}`}
               type="button"
-              title={t("composer.writingGuide.welcome")}
+              title={writingGuideActive ? t("composer.writingGuide.stop") : t("composer.writingGuide.welcome")}
               aria-label={t("composer.writingGuide.trigger")}
+              aria-pressed={writingGuideActive}
               disabled={inputDisabled || running || stopping || Boolean(selectedSkill || selectedPlugin)}
               onClick={() => { void startWritingGuide(); }}
             >

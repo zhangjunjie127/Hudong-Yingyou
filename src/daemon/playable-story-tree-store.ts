@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs
 import path from "node:path";
 import {
   isPlayableStoryTree,
+  sortPlayableStoryTreeEpisodes,
   type PlayableStoryTree,
 } from "../shared/playable-story-tree.js";
 
@@ -48,7 +49,7 @@ async function readStoryTree(workspacePath: string): Promise<PlayableStoryTreeDe
   if (!isPlayableStoryTree(value)) {
     throw new PlayableStoryTreeError("The saved story tree does not match its schema.");
   }
-  return { tree: value, revision: revisionOf(content) };
+  return { tree: sortPlayableStoryTreeEpisodes(value), revision: revisionOf(content) };
 }
 
 export async function writePlayableStoryTree(
@@ -81,9 +82,10 @@ export async function changePlayableStoryTree<T>(
 
 async function writeStoryTree(
   workspacePath: string,
-  tree: PlayableStoryTree,
+  incoming: PlayableStoryTree,
   expectedRevision: string,
 ): Promise<PlayableStoryTreeDetail> {
+  const tree = sortPlayableStoryTreeEpisodes(incoming);
   if (!isPlayableStoryTree(tree)) {
     throw new PlayableStoryTreeError("The story tree does not match its schema.");
   }

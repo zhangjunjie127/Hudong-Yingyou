@@ -901,6 +901,22 @@ export function ProjectShell({
     composerDrafts.get({ projectId, conversationId: state.conversation.id }).insertPrompt(text);
   }
 
+  async function startScreenplayContinuation(episodeCount: number): Promise<void> {
+    if (!project || !conversation || !effectiveModel || agentBusy || state.pendingPrompts.length > 0 ||
+      state.connection !== "open" || questionnaire || state.plan.mode === "awaiting_approval") return;
+    setAgentCollapsed(false);
+    const prompt = screenplayContinuationPrompt(episodeCount);
+    followTimeline.current = true;
+    dispatch({ type: "notice", message: undefined });
+    try {
+      await saveDesign.current?.();
+      await sendPrompt(project.id, conversation.id, prompt, [], [], "normal", [], [], []);
+    } catch (error) {
+      dispatch({ type: "notice", message: errorMessage(error) });
+      requestPrompt(prompt);
+    }
+  }
+
   const agentIsCollapsed = !playtest && !isGodotProject && agentCollapsed;
   const viewerCollapsed = isGodotProject && !godotWorkspaceOpen && !designOpen;
   const storyTreePanelVisible = storyTreeVisible && !storyTreeCollapsed;
@@ -934,6 +950,18 @@ export function ProjectShell({
               ? storyTreeCanvasEdges.edges
               : undefined}
             onBeforeSync={flushCanvasBeforeTreeSync}
+            continuationChatReady={
+              Boolean(conversation) &&
+              Boolean(effectiveModel) &&
+              !agentBusy &&
+              state.pendingPrompts.length === 0 &&
+              state.connection === "open" &&
+              !questionnaire &&
+              state.plan.mode !== "awaiting_approval"
+            }
+            onStartScreenplayContinuation={(episodeCount) => {
+              void startScreenplayContinuation(episodeCount);
+            }}
             onCanvasSyncComplete={handleStoryTreeCanvasSyncComplete}
             onCanvasSyncProgressChange={(mode) =>
               setStoryTreeCanvasSyncProgress(
@@ -1278,6 +1306,10 @@ async function initialConversationModel(): Promise<AgentModelRef | undefined> {
   } catch {
     return undefined;
   }
+}
+
+function screenplayContinuationPrompt(episodeCount: number): string {
+  return `I want to continue the interactive screenplay in this project, which currently has ${episodeCount} episodes. First read editor/story-tree.json and any existing full-story analysis to understand the plot, character relationships, clues, unresolved conflicts, branch choices, and their consequences. For a long story, check both the full-story canon and the recent episodes so chronology, character knowledge, clues, and branch causality remain consistent. Do not write or save screenplay text yet, and do not call playable_save_screenplay. Ask me one most important question first, prioritizing how many episodes to continue or the target total. After I answer, ask step by step only for missing details such as plot direction, key events, character changes, and requirements to preserve or avoid; do not repeat questions already answered by the screenplay. After I confirm the requirements, continue episode by episode, add only new episodes without rewriting existing content, and save them to the Screenplay panel with playable_save_screenplay. After a successful save, briefly confirm and remind me to review the result.`;
 }
 
 function readGodotWorkspaceOpen(): boolean {

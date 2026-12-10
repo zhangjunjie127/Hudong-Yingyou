@@ -495,4 +495,23 @@ describe("story route completion", () => {
       expect.objectContaining({ fromSectionId: r1!.id, toSectionId: r3!.id, status: "confirmed" }),
     ]);
   });
+
+  it("keeps sequential routes when narrative outcome descriptions contain → arrows", () => {
+    const tree = parseScreenplayText([
+      "第1集",
+      "1-1 车间",
+      "【互动节点 挺身而出・决策选择】",
+      "直接高喊：吸引注意 → 接续原剧情",
+      "1-2 饭桌",
+      "主动道歉：父子关系缓和 → 父子关系缓和，好感+5",
+      "1-3 房间",
+      "继续剧情。",
+    ], "arrows.txt").tree;
+    const completed = completePlayableStoryTreeRoutes(tree);
+    const [s1, s2, s3] = playableStoryTreeSections(completed);
+    expect(completed.links.map((link) => [link.fromSectionId, link.toSectionId])).toEqual([
+      [s1!.id, s2!.id],
+      [s2!.id, s3!.id],
+    ]);
+  });
 });

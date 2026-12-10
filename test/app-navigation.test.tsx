@@ -80,7 +80,7 @@ describe("project return navigation", () => {
   });
 
   it.each([
-    ["#/", "Home"],
+    ["#/", "Interactive Story"],
     ["#/interactive-story", "Interactive Story"],
     ["#/library", "Library"],
     ["#/settings/plugins/plugin", "Plugins"],
@@ -153,6 +153,7 @@ describe("project return navigation", () => {
   it.each([
     "https://example.com",
     "#/unknown",
+    "#/home",
     "#/projects/other",
     "#/playtest/project",
     "#/thumbnail/project/node",

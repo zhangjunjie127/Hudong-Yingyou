@@ -321,6 +321,21 @@ export function playableStoryTreeSectionIsEnding(
   );
 }
 
+/**
+ * Puts each chapter's episodes in the order of their numbers, keeping the relative order of episodes that share
+ * one, so a screenplay whose headings arrived out of sequence still reads as numbered episodes.
+ */
+export function sortPlayableStoryTreeEpisodes(tree: PlayableStoryTree): PlayableStoryTree {
+  let moved = false;
+  const chapters = tree.chapters.map((chapter) => {
+    const episodes = [...chapter.episodes].sort((left, right) => left.number - right.number);
+    if (episodes.every((episode, index) => episode === chapter.episodes[index])) return chapter;
+    moved = true;
+    return { ...chapter, episodes };
+  });
+  return moved ? { ...tree, chapters } : tree;
+}
+
 export function disambiguatePlayableStoryTreeEpisodeTitles(
   episode: PlayableStoryTreeEpisode,
 ): PlayableStoryTreeEpisode {
@@ -1855,6 +1870,8 @@ export function parseScreenplayText(
   if (chapters.some((chapter) => chapter.title === "待命名篇章")) {
     warnings.push("unnamed-chapter");
   }
+  // Headings can arrive out of sequence; the tree always reads episodes by number, and the suggested links follow it.
+  for (const chapter of chapters) chapter.episodes.sort((left, right) => left.number - right.number);
   const links = suggestStoryTreeLinks(chapters);
   const tree: PlayableStoryTree = {
     version: 1,
@@ -1865,28 +1882,50 @@ export function parseScreenplayText(
   return { tree: resolveExplicitScreenplayRoutes(tree), warnings };
 }
 
+const NARRATIVE_BRACKET_RE =
+  /^【\s*(?:闪回|闪出|回忆|结束回忆|转场|切镜|切换|黑屏|白屏|字幕|旁白|画外音|音效|背景音|配乐|特写|近景|远景|全景|空镜|慢镜头|定格|时间|地点|人物|主线|汇合|汇合回[^】]*|结局|结尾|剧终|终|完|尾声|序幕|楔子|彩蛋|片头|片尾|第[一二三四五六七八九十\d]+[场集幕章](?:[（(][^）)]*[）)])?|分支[^】]*|选项)\s*】$/u;
+const CHOICE_PREFIX_RE = /^(?:[△▲]\s*)?(?:选项\s*[A-ZＡ-Ｚ一二三四五六七八九十\d]+|选择\s*[A-Z]?\d+\s*[:：、.．)）])/iu;
+const EXPLICIT_OPERATION_PREFIX_RE =
+  /^(?:[△▲]\s*)?(?:按钮|操作|互动|QTE)(?:\s*[A-Z]?\d+|\s*[一二三四五六七八九十]+)?\s*[:：]/iu;
+
+function hasInteractiveBracket(trimmed: string): boolean {
+  const withoutActionPrefix = trimmed.replace(/^[△▲]\s*/u, "");
+  if (NARRATIVE_BRACKET_RE.test(withoutActionPrefix)) return false;
+  return /【[^】\s][^】]*】|\{[^}\s][^}]*\}|｛[^｝\s][^｝]*｝/u.test(trimmed);
+}
+
+/** Classify a single screenplay line without splitting the full tree. */
+export function classifyStoryTreeBeatLine(
+  line: string,
+  inChoiceList = false,
+): { kind: PlayableStoryTreeBeatKind; nextInChoiceList: boolean } {
+  const trimmed = line.trim();
+  const choiceHeading = /^(?:【\s*选项\s*】|\[\s*选项\s*\]|选项\s*[:：])$/u.test(trimmed);
+  const choiceListItem = inChoiceList && /^[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：]\s*\S/iu.test(trimmed);
+  const nextInChoiceList = choiceHeading ? true : choiceListItem ? inChoiceList : false;
+  const kind: PlayableStoryTreeBeatKind =
+    choiceListItem || CHOICE_PREFIX_RE.test(trimmed)
+      ? "choice"
+      : EXPLICIT_OPERATION_PREFIX_RE.test(trimmed) || hasInteractiveBracket(trimmed)
+        ? "operation"
+        : /好感度|好感\s*[+\-＋－]\s*\d/u.test(line)
+          ? "state"
+          : "plot";
+  return { kind, nextInChoiceList };
+}
+
 function classifyStoryTreeBeats(
   sectionId: string,
   lines: readonly string[],
 ): PlayableStoryTreeBeat[] {
   let inChoiceList = false;
   return lines.filter((line) => line.trim().length > 0).map((text, index) => {
-    const trimmed = text.trim();
-    const choiceHeading = /^(?:【\s*选项\s*】|\[\s*选项\s*\]|选项\s*[:：])$/u.test(trimmed);
-    const choiceListItem = inChoiceList && /^[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：]\s*\S/iu.test(trimmed);
-    if (choiceHeading) inChoiceList = true;
-    else if (inChoiceList && !choiceListItem) inChoiceList = false;
-    const kind: PlayableStoryTreeBeatKind = choiceListItem || /选项\s*[A-ZＡ-Ｚ一二三四五六七八九十\d]|选择\s*[A-Z]?\d+/iu.test(text)
-      ? "choice"
-      : /按钮\s*[:：]|【操作|操作\s*[A-Z]?\d+\s*[:：]|点击|点按|长按|按住|按下|滑动|拖动|触摸|输入|敲击|完成(?:限时)?(?:操作|挑战|QTE)|进行(?:操作|互动)/u.test(text)
-        ? "operation"
-        : /好感度|好感\s*[+\-＋－]\s*\d/u.test(text)
-          ? "state"
-          : "plot";
-    const affection = parsePlayableStoryTreeAffectionChange(text, kind);
+    const classified = classifyStoryTreeBeatLine(text, inChoiceList);
+    inChoiceList = classified.nextInChoiceList;
+    const affection = parsePlayableStoryTreeAffectionChange(text, classified.kind);
     return {
       id: `${sectionId}-beat-${index + 1}`,
-      kind,
+      kind: classified.kind,
       text,
       ...(affection ? { affection } : {}),
     };

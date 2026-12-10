@@ -18,13 +18,15 @@ import { t } from "./i18n.js";
 
 const EMPTY_CAPABILITIES: ConversationCapabilities = { plugins: [], skills: [] };
 
-export function ProjectPromptCreator({ projectType, projectTypes = PROJECT_TYPES, placeholder, onProjectTypeChange, onOpenProject, onCreate }: {
+export function ProjectPromptCreator({ projectType, projectTypes = PROJECT_TYPES, placeholder, onProjectTypeChange, onOpenProject, onCreate, filesOnly = false }: {
   projectType: ProjectType;
   projectTypes?: readonly ProjectTypeOption[];
   placeholder: string;
   onProjectTypeChange?: (type: ProjectType) => void;
   onOpenProject?: (projectId: string) => void;
   onCreate: (project: ProjectState, conversationId: string, prompt: string, mentions: PluginMention[], images: PromptImage[], mode: PromptMode, attachments?: PromptAttachment[]) => void;
+  /** Only file attachment stays in the "+" menu; plugin and skill mentions are not offered. */
+  filesOnly?: boolean;
 }) {
   const [prompt, setPrompt] = useState("");
   const [selectedSkill, setSelectedSkill] = useState<string>();
@@ -60,16 +62,18 @@ export function ProjectPromptCreator({ projectType, projectTypes = PROJECT_TYPES
     onMention: selectMention,
     onChange: changePrompt,
     onSelectionChange: setMentionCursor,
+    filesOnly,
   });
 
   useEffect(() => {
+    if (filesOnly) return;
     let disposed = false;
     void waitForRuntime()
       .then(() => getHomeComposerCapabilities())
       .then((result) => { if (!disposed) setCapabilities(result); })
       .catch((cause) => { if (!disposed) setError(errorMessage(cause)); });
     return () => { disposed = true; };
-  }, []);
+  }, [filesOnly]);
 
   useEffect(() => {
     if (!selectedModel) return;

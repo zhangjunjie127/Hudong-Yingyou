@@ -24,6 +24,37 @@ describe("AssetLibrary", () => {
     expect(restored.list()).toEqual([first]);
   });
 
+  it("reuses identical content instead of listing the same file twice", async () => {
+    const library = new AssetLibrary(await mkdtemp(path.join(tmpdir(), "putenggame-library-")));
+    await library.load();
+
+    const first = await library.add("scene.png", Buffer.from("same-bytes"));
+    const repeated = await library.add("scene.png", Buffer.from("same-bytes"));
+    const different = await library.add("scene.png", Buffer.from("diff-bytes"));
+
+    expect(repeated.id).toBe(first.id);
+    expect(different.id).not.toBe(first.id);
+    expect(library.list().map((asset) => asset.id).sort()).toEqual([first.id, different.id].sort());
+  });
+
+  it("reuses a folder-backed file for an upload and promotes it", async () => {
+    const dataDirectory = await mkdtemp(path.join(tmpdir(), "putenggame-library-"));
+    const folder = await mkdtemp(path.join(tmpdir(), "putenggame-library-folder-"));
+    await writeFile(path.join(folder, "opening.mp4"), "video bytes");
+    const library = new AssetLibrary(dataDirectory);
+    await library.load();
+    await library.setSourceFolder("video", folder);
+    await library.syncSourceFolders();
+    const [local] = library.list();
+    expect(local).toMatchObject({ name: "opening.mp4", origin: "local" });
+
+    const uploaded = await library.add("opening.mp4", Buffer.from("video bytes"), { origin: "uploaded" });
+
+    expect(uploaded.id).toBe(local!.id);
+    expect(uploaded).toMatchObject({ origin: "uploaded", saved: true });
+    expect(library.list()).toHaveLength(1);
+  });
+
   it("renames metadata without moving content and deletes the asset", async () => {
     const dataDirectory = await mkdtemp(path.join(tmpdir(), "putenggame-library-"));
     const library = new AssetLibrary(dataDirectory);

@@ -11,6 +11,7 @@ import path from "node:path";
 import {
   LOCAL_TENANT_API,
   LOCAL_TENANT_EMAIL_PATH,
+  LOCAL_TENANT_ACCOUNT_PATH,
   type TenantAccountMode,
   LOCAL_TENANT_LOGIN_MAX,
   LOCAL_TENANT_PASSWORD_MAX,
@@ -61,7 +62,7 @@ export interface LocalTenantServerOptions {
   publicOrigin?: string;
   accountMode?: TenantAccountMode;
   registration?: TenantRegistration;
-  accounts: Pick<LocalTenantAccounts, "find" | "register">;
+  accounts: Pick<LocalTenantAccounts, "find" | "register" | "updateName" | "updatePassword">;
   emailVerification?: LocalTenantEmailVerification;
   turnstile?: LocalTenantTurnstile;
   getWorker(
@@ -76,9 +77,37 @@ export function createLocalTenantServer(
   const publicSite = tenantPublicSite(options.publicOrigin);
   const accountMode = options.accountMode ?? "manual";
   const sessions = new Map<string, TenantSession>();
+  const passwordAttempts = new Map<string, { count: number; resetAt: number }>();
   const renderer = path.resolve(options.renderer);
   let attempts = 0;
   let resetAt = 0;
+
+  function consumePasswordAttempt(accountId: string): number | undefined {
+    const now = Date.now();
+    if (passwordAttempts.size > 256) {
+      for (const [id, entry] of passwordAttempts) {
+        if (entry.resetAt <= now) passwordAttempts.delete(id);
+      }
+    }
+    const existing = passwordAttempts.get(accountId);
+    const entry =
+      existing && existing.resetAt > now
+        ? existing
+        : { count: 0, resetAt: now + 60_000 };
+    entry.count += 1;
+    passwordAttempts.set(accountId, entry);
+    if (entry.count > 8) {
+      return Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    }
+  }
+
+  function revokeOtherSessions(accountId: string, keepToken?: string): void {
+    for (const [otherToken, otherSession] of sessions) {
+      if (otherToken !== keepToken && otherSession.account.id === accountId) {
+        revoke(otherToken);
+      }
+    }
+  }
 
   function revoke(token: string | undefined): void {
     if (!token) return;
@@ -280,9 +309,13 @@ export function createLocalTenantServer(
           code: "rate_limited",
         });
       const account = options.accounts.find(input.username);
+      const snapshot = account ? { ...account } : undefined;
       if (
-        !(await verifyLocalTenantPassword(account, input.password)) ||
-        !account
+        !(await verifyLocalTenantPassword(snapshot, input.password)) ||
+        !account ||
+        !snapshot ||
+        account.salt !== snapshot.salt ||
+        account.hash !== snapshot.hash
       ) {
         return json(res, 401, {
           error: "Incorrect username or password.",
@@ -305,6 +338,48 @@ export function createLocalTenantServer(
     }
     const workspacePath = url.pathname.slice(prefix.length);
     if (
+      (workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/profile` ||
+        workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/password`) &&
+      req.method === "POST"
+    ) {
+      const input = (await jsonBody(req)) ?? {};
+      if (!sessionIsActive(token, session, res))
+        return json(res, 401, { code: "sign_in_required" });
+      try {
+        if (workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/profile`) {
+          await options.accounts.updateName(
+            session.account,
+            typeof input.name === "string" ? input.name : "",
+          );
+          if (!sessionIsActive(token, session, res))
+            return json(res, 401, { code: "sign_in_required" });
+          return json(res, 200, { user: localTenantUser(session.account) });
+        }
+        const retryAfter = consumePasswordAttempt(session.account.id);
+        if (retryAfter !== undefined) {
+          res.setHeader("retry-after", String(retryAfter));
+          return json(res, 429, {
+            error: "Too many attempts.",
+            code: "rate_limited",
+            retryAfterSeconds: retryAfter,
+          });
+        }
+        await options.accounts.updatePassword(
+          session.account,
+          typeof input.currentPassword === "string" ? input.currentPassword : "",
+          typeof input.password === "string" ? input.password : "",
+        );
+        revokeOtherSessions(session.account.id, token);
+        if (!sessionIsActive(token, session, res))
+          return json(res, 401, { code: "sign_in_required" });
+        return startSession(res, session.account, token, 200);
+      } catch (error) {
+        if (error instanceof LocalTenantRegistrationError)
+          return json(res, error.status, { code: error.code });
+        throw error;
+      }
+    }
+    if (
       accountMode === "manual" &&
       (workspacePath === LOCAL_TENANT_EMAIL_PATH ||
         workspacePath.startsWith(LOCAL_TENANT_EMAIL_PATH + "/"))
@@ -315,10 +390,7 @@ export function createLocalTenantServer(
       const status = mail?.status(session.account) ?? { available: false };
       return json(res, 200, {
         ...status,
-        turnstileSiteKey:
-          status.available && !status.verifiedEmail
-            ? options.turnstile?.siteKey
-            : undefined,
+        turnstileSiteKey: status.available ? options.turnstile?.siteKey : undefined,
       });
     }
     const sendCode = workspacePath === `${LOCAL_TENANT_EMAIL_PATH}/send-code`;

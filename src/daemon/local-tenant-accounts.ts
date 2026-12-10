@@ -28,10 +28,13 @@ export class LocalTenantRegistrationError extends Error {
       | "invalid_batch"
       | "invalid_username"
       | "invalid_password"
+      | "invalid_current_password"
+      | "credential_conflict"
+      | "account_not_found"
       | "username_taken"
       | "email_taken"
       | "account_limit",
-    readonly status: 400 | 409,
+    readonly status: 400 | 404 | 409,
     message: string,
   ) {
     super(message);
@@ -83,6 +86,100 @@ export class LocalTenantAccounts {
       false,
     );
     return account!;
+  }
+
+  private findById(id: string): LocalTenantAccount | undefined {
+    return [...this.#byUsername.values()].find((entry) => entry.id === id);
+  }
+
+  async updateName(account: LocalTenantAccount, rawName: string): Promise<void> {
+    const name = rawName.trim().normalize("NFC");
+    if (!name || name.length > 80 || CONTROL_CHARACTERS.test(name))
+      throw new LocalTenantRegistrationError(
+        "invalid_username",
+        400,
+        "Enter a valid display name.",
+      );
+    const write = this.#writes.then(async () => {
+      const current = this.findById(account.id);
+      if (!current)
+        throw new LocalTenantRegistrationError(
+          "account_not_found",
+          404,
+          "Account not found.",
+        );
+      const updated = [...this.#byUsername.values()].map((entry) =>
+        entry.id === current.id ? { ...entry, name } : entry,
+      );
+      await this.persist(updated);
+      current.name = name;
+      if (account !== current) account.name = name;
+    });
+    this.#writes = write.then(() => {}, () => {});
+    return write;
+  }
+
+  async updatePassword(
+    account: LocalTenantAccount,
+    currentPassword: string,
+    password: string,
+  ): Promise<void> {
+    if (
+      password.length < LOCAL_TENANT_PASSWORD_MIN ||
+      password.length > LOCAL_TENANT_PASSWORD_MAX
+    )
+      throw new LocalTenantRegistrationError(
+        "invalid_password",
+        400,
+        "Enter a valid password.",
+      );
+    if (
+      !currentPassword ||
+      currentPassword.length > LOCAL_TENANT_PASSWORD_MAX
+    )
+      throw new LocalTenantRegistrationError(
+        "invalid_current_password",
+        400,
+        "The current password is incorrect.",
+      );
+    const target = this.findById(account.id) ?? account;
+    const snapshot: LocalTenantAccount = { ...target };
+    // Run scrypt outside #writes so wrong-password guesses do not stall other accounts.
+    if (!(await verifyLocalTenantPassword(snapshot, currentPassword)))
+      throw new LocalTenantRegistrationError(
+        "invalid_current_password",
+        400,
+        "The current password is incorrect.",
+      );
+    const salt = randomBytes(16).toString("hex");
+    const hash = (await passwordHash(password, salt)).toString("hex");
+    const write = this.#writes.then(async () => {
+      const current = this.findById(snapshot.id);
+      if (!current)
+        throw new LocalTenantRegistrationError(
+          "account_not_found",
+          404,
+          "Account not found.",
+        );
+      if (current.salt !== snapshot.salt || current.hash !== snapshot.hash)
+        throw new LocalTenantRegistrationError(
+          "credential_conflict",
+          409,
+          "Credentials changed; retry with your current password.",
+        );
+      const updated = [...this.#byUsername.values()].map((entry) =>
+        entry.id === current.id ? { ...entry, salt, hash } : entry,
+      );
+      await this.persist(updated);
+      current.salt = salt;
+      current.hash = hash;
+      if (account !== current) {
+        account.salt = salt;
+        account.hash = hash;
+      }
+    });
+    this.#writes = write.then(() => {}, () => {});
+    return write;
   }
 
   /** Private operator socket only. Retrying the same file must never reset an existing password. */
@@ -228,17 +325,20 @@ export class LocalTenantAccounts {
   bindVerifiedEmail(
     account: LocalTenantAccount,
     email: string,
-  ): Promise<"verified" | "already_verified" | "email_taken"> {
+  ): Promise<"verified" | "email_taken"> {
     const write = this.#writes.then(async () => {
-      if (account.verifiedEmail) return "already_verified" as const;
+      const current = this.findById(account.id) ?? account;
+      if (current.verifiedEmail?.toLowerCase() === email.toLowerCase())
+        return "verified" as const;
       const owner = this.find(email);
-      if (owner && owner.id !== account.id) return "email_taken" as const;
+      if (owner && owner.id !== current.id) return "email_taken" as const;
       await this.persist(
         [...this.#byUsername.values()].map((entry) =>
-          entry.id === account.id ? { ...entry, verifiedEmail: email } : entry,
+          entry.id === current.id ? { ...entry, verifiedEmail: email } : entry,
         ),
       );
-      account.verifiedEmail = email;
+      current.verifiedEmail = email;
+      if (account !== current) account.verifiedEmail = email;
       return "verified" as const;
     });
     this.#writes = write.then(

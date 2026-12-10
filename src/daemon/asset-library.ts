@@ -110,6 +110,9 @@ export class AssetLibrary {
       if (existing) return existing;
       const media = workspaceMediaInfo(fileName);
       if (!media) throw new AssetLibraryError("File is not a supported media asset", 400);
+      const identical = await this.#identicalAsset(fileName, contents.byteLength, media.mediaType, async () =>
+        createHash("sha256").update(contents).digest("hex"));
+      if (identical) return await this.#reuse(identical, options);
       const id = randomUUID();
       const destination = this.#contentPath(id, fileName);
       const temporary = `${destination}.${randomUUID()}.tmp`;
@@ -227,6 +230,14 @@ export class AssetLibrary {
         existing.modifiedAt === modifiedAt &&
         existing.category === assetCategory
       ) return existing;
+      if (!existing) {
+        const identical = await this.#identicalAsset(fileName, source.size, media.mediaType, async () => {
+          const hash = createHash("sha256");
+          for await (const bytes of createReadStream(sourcePath)) hash.update(bytes);
+          return hash.digest("hex");
+        });
+        if (identical) return await this.#reuse(identical, options);
+      }
       const id = existing?.id ?? randomUUID();
       const destination = this.#contentPath(id, fileName);
       const temporary = `${destination}.${randomUUID()}.tmp`;
@@ -427,6 +438,44 @@ export class AssetLibrary {
       this.#state = state;
       await rm(this.#contentPath(asset.id, asset.name), { force: true });
     });
+  }
+
+  /** Reuse identical content instead of listing the same file twice under two sources. */
+  async #identicalAsset(
+    fileName: string,
+    size: number,
+    mediaType: LibraryAsset["mediaType"],
+    digest: () => Promise<string | undefined>,
+  ): Promise<LibraryAsset | undefined> {
+    const name = path.basename(fileName);
+    const candidates = this.#state.assets.filter((asset) =>
+      asset.size === size &&
+      asset.mediaType === mediaType &&
+      asset.name === name);
+    if (!candidates.length) return undefined;
+    const target = await digest();
+    if (!target) return undefined;
+    for (const candidate of candidates) {
+      if (await this.#digest(candidate) === target) return candidate;
+    }
+    return undefined;
+  }
+
+  async #reuse(asset: LibraryAsset, options: AddAssetOptions): Promise<LibraryAsset> {
+    const origin = options.origin ?? originFromSource(options.sourceKey);
+    const promoted = origin && origin !== "local" && asset.origin === "local"
+      ? { ...asset, origin, saved: true }
+      : asset;
+    const sources = options.sourceKey ? { ...this.#state.sources, [options.sourceKey]: asset.id } : this.#state.sources;
+    if (promoted === asset && options.sourceKey === undefined) return asset;
+    const state = {
+      ...this.#state,
+      assets: promoted === asset ? this.#state.assets : this.#state.assets.map((candidate) => candidate.id === asset.id ? promoted : candidate),
+      sources,
+    };
+    await this.#write(state);
+    this.#state = state;
+    return promoted;
   }
 
   #existing(sourceKey?: string): LibraryAsset | undefined {

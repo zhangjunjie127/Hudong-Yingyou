@@ -2,21 +2,21 @@ import { describe, expect, it } from "vitest";
 import { conversationHash, DEFAULT_SETTINGS_SECTION, parseAppRoute, playtestHash, pluginHash, pluginBuilderHash, projectHash, projectsHash, settingsHash, sidebarHash } from "../src/renderer/routes.js";
 
 describe("renderer routes", () => {
-  it("uses Home as the default route", () => {
-    expect(parseAppRoute("")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/unknown")).toEqual({ page: "home" });
+  it("uses Interactive Story as the default route", () => {
+    expect(parseAppRoute("")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/home")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/unknown")).toEqual({ page: "interactive-story" });
     for (const page of ["projects", "library", "interactive-story"] as const) {
       expect(parseAppRoute(`#/${page}`)).toEqual({ page });
       expect(sidebarHash(page)).toBe(`#/${page}`);
     }
-    expect(sidebarHash("home")).toBe("#/");
-    expect(parseAppRoute("#/community/games")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/general")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/web-game")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/godot")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/asset-canvas")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/tools")).toEqual({ page: "home" });
+    expect(parseAppRoute("#/community/games")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/general")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/web-game")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/godot")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/asset-canvas")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/tools")).toEqual({ page: "interactive-story" });
   });
 
   it("opens a Studio's project list with its type selected", () => {
@@ -43,15 +43,15 @@ describe("renderer routes", () => {
     expect(parseAppRoute("#/plugins")).toEqual({ page: "settings", section: "plugins" });
     expect(parseAppRoute("#/plugins/%")).toEqual({ page: "settings", section: "plugins" });
     expect(parseAppRoute("#/settings/plugins/%")).toEqual({ page: "settings", section: "plugins" });
-    expect(parseAppRoute("#/plugins/id/extra")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/settings/plugins/id/extra")).toEqual({ page: "home" });
+    expect(parseAppRoute("#/plugins/id/extra")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/settings/plugins/id/extra")).toEqual({ page: "interactive-story" });
   });
 
   it("restores a builder workspace without treating it as a plugin or game project", () => {
     const sessionId = "1bf8dbe0-438a-488a-b8ec-299829c79561";
     expect(parseAppRoute(pluginBuilderHash(sessionId))).toEqual({ page: "plugin-builder", sessionId });
-    expect(parseAppRoute("#/plugins/builder/%")).toEqual({ page: "home" });
-    expect(parseAppRoute(`${pluginBuilderHash(sessionId)}/extra`)).toEqual({ page: "home" });
+    expect(parseAppRoute("#/plugins/builder/%")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute(`${pluginBuilderHash(sessionId)}/extra`)).toEqual({ page: "interactive-story" });
   });
 
   it("parses and formats project routes", () => {
@@ -78,9 +78,9 @@ describe("renderer routes", () => {
       expect(settingsHash(section)).toBe(`#/settings/${section}`);
     }
     expect(parseAppRoute("#/settings/connections")).toEqual({ page: "settings", section: "plugins" });
-    expect(parseAppRoute("#/settings/usage")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/settings/plans")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/settings/unknown")).toEqual({ page: "home" });
+    expect(parseAppRoute("#/settings/usage")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/settings/plans")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/settings/unknown")).toEqual({ page: "interactive-story" });
   });
 
   it("parses and formats playtest routes", () => {
@@ -88,7 +88,7 @@ describe("renderer routes", () => {
     expect(playtestHash("project 1")).toBe("#/playtest/project%201");
     const hash = playtestHash("project 1", "chat/一");
     expect(parseAppRoute(hash)).toEqual({ page: "playtest", projectId: "project 1", conversationId: "chat/一" });
-    expect(parseAppRoute("#/playtest/project/conversations/%")).toEqual({ page: "home" });
+    expect(parseAppRoute("#/playtest/project/conversations/%")).toEqual({ page: "interactive-story" });
   });
 
   it("parses the Node thumbnail route", () => {
@@ -97,20 +97,20 @@ describe("renderer routes", () => {
       projectId: "project 1",
       nodeId: "night.carriage",
     });
-    expect(parseAppRoute("#/thumbnail/project/")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/thumbnail/%/node")).toEqual({ page: "home" });
+    expect(parseAppRoute("#/thumbnail/project/")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/thumbnail/%/node")).toEqual({ page: "interactive-story" });
   });
 
   it("rejects malformed project routes", () => {
-    expect(parseAppRoute("#/projects/")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/projects/one/more")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/projects/one/conversations/")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/projects/%")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/games/")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/games/%")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/games")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/assets")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/playtest/project/extra")).toEqual({ page: "home" });
-    expect(parseAppRoute("#/playtest/%")).toEqual({ page: "home" });
+    expect(parseAppRoute("#/projects/")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/projects/one/more")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/projects/one/conversations/")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/projects/%")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/games/")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/games/%")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/games")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/assets")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/playtest/project/extra")).toEqual({ page: "interactive-story" });
+    expect(parseAppRoute("#/playtest/%")).toEqual({ page: "interactive-story" });
   });
 });

@@ -40,6 +40,15 @@ export async function saveAgentScreenplay(workspacePath: string, screenplay: str
     if (latest.tree) {
       const result = appendPlayableStoryTree(latest.tree, tree);
       if (!result.ok) throw new Error(`The screenplay could not be appended (${result.error}). Existing scenes were not changed. Resolve the conflict before retrying.`);
+      const previousSections = new Map(
+        playableStoryTreeSections(latest.tree).map((section) => [section.id, section]),
+      );
+      const previousLinks = new Set(latest.tree.links.map((link) => link.id));
+      result.tree.links = result.tree.links.filter((link) => {
+        if (previousLinks.has(link.id)) return true;
+        const from = previousSections.get(link.fromSectionId);
+        return !from || (from.kind !== "branch" && !from.beats.some((beat) => beat.kind === "choice"));
+      });
       tree = result.tree;
     }
     const saved = await save(tree);

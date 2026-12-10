@@ -14,7 +14,7 @@ function pageview(hash: string, properties: Record<string, unknown> = {}): Analy
 
 describe("analytics paths", () => {
   it("replaces ids in routes with placeholders", () => {
-    expect(analyticsPath(parseAppRoute("#/"))).toBe("/");
+    expect(analyticsPath(parseAppRoute("#/"))).toBe("/interactive-story");
     expect(analyticsPath(parseAppRoute("#/library"))).toBe("/library");
     expect(analyticsPath(parseAppRoute("#/projects?type=godot-game"))).toBe("/projects");
     expect(analyticsPath(parseAppRoute("#/projects/p1/conversations/c1/design"))).toBe("/projects/:id/conversations/:id/design");
@@ -35,7 +35,7 @@ describe("AnalyticsUrlScrubber", () => {
     scrubber.scrub(pageview("#/"), `${PAGE}#/`);
     const second = pageview("#/settings/about");
     scrubber.scrub(second, `${PAGE}#/settings/about`);
-    expect(second.properties.$prev_pageview_pathname).toBe("/");
+    expect(second.properties.$prev_pageview_pathname).toBe("/interactive-story");
   });
 
   it("matches a percent-encoded install path", () => {
@@ -64,6 +64,6 @@ describe("AnalyticsUrlScrubber", () => {
     new AnalyticsUrlScrubber(PATHNAME).scrub(event, `${PAGE}#/`);
     expect(event.properties.$elements_chain).toBe(`a:href="app://ohmygame/projects/:id"nth-child="1"`);
     expect(event.properties.$elements).toEqual([{ attr__href: "app://ohmygame/projects/:id" }]);
-    expect(event.$set_once).toEqual({ $initial_person_info: { u: "app://ohmygame/", r: "$direct" } });
+    expect(event.$set_once).toEqual({ $initial_person_info: { u: "app://ohmygame/interactive-story", r: "$direct" } });
   });
 });

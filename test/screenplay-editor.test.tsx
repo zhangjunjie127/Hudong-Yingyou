@@ -11,7 +11,7 @@ afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 
 it("highlights explicit choices and operations without changing the editable source", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const text = "第1集\n1-1 木屋\n选项1：开门\n操作：点击钥匙";
+  const text = "第1集\n1-1 木屋\n选项1：开门\n【互动节点 点击钥匙】\n【闪回】\n他敲击桌面。";
   const tree = parseScreenplayText(text.split("\n"), "story.txt").tree;
   tree.source = { fileName: "story.txt", fingerprint: "source", screenplayText: text };
   const host = document.createElement("div");
@@ -21,7 +21,8 @@ it("highlights explicit choices and operations without changing the editable sou
     await act(async () => root.render(<ScreenplayEditor projectId="highlight" tree={tree} revision="one"
       busy={false} treeDirty={false} onPendingChange={() => {}} onCommit={async () => undefined} />));
     expect(host.querySelector(".screenplay-line-choice")?.textContent).toContain("选项1");
-    expect(host.querySelector(".screenplay-line-operation")?.textContent).toContain("操作");
+    expect([...host.querySelectorAll(".screenplay-line-operation")].map((el) => el.textContent?.trim()))
+      .toEqual(["【互动节点 点击钥匙】"]);
     expect(host.querySelector("textarea")?.value).toBe(text);
   } finally {
     await act(async () => root.unmount());

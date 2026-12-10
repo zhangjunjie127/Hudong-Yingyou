@@ -8,7 +8,7 @@ import { createApp } from "../src/daemon/app.js";
 import type { CodingSession } from "../src/daemon/agent.js";
 import { CHECKPOINT_ENTRY, TURN_END_ENTRY } from "../src/daemon/checkpoint-extension.js";
 import { ConversationManager } from "../src/daemon/conversations.js";
-import { writePlayableFixtureWorkspace } from "./playable-fixture.js";
+import { createNodeGraphFixture, writePlayableFixtureWorkspace } from "./playable-fixture.js";
 
 const apps: ReturnType<typeof createApp>[] = [];
 const TEST_VIDEO_MODEL = { provider: "openrouter", id: "example/video-model" } as const;
@@ -2566,15 +2566,63 @@ describe("Playable Nodes projects", () => {
     await addStartScene(app, project.id);
 
     const valid = await app.inject({ method: "GET", url: `/projects/${project.id}/playable/validation` });
+    const canvasUrl = `/projects/${project.id}/playable/validation?view=canvas`;
+    const canvas = await app.inject({ method: "GET", url: canvasUrl });
+    const startHtml = valid.json().definition.compiled.nodes.start.html;
+    expect(typeof startHtml).toBe("string");
+    expect(canvas.json()).toEqual({
+      ok: true, issues: [], nodes: { start: { html: startHtml } },
+    });
     const graph = JSON.parse(await readFile(path.join(project.workspacePath, "graph.json"), "utf8"));
     graph.entryNodeId = "missing";
     await writeFile(path.join(project.workspacePath, "graph.json"), `${JSON.stringify(graph)}\n`);
     const invalid = await app.inject({ method: "GET", url: `/projects/${project.id}/playable/validation?mode=export` });
+    const invalidCanvas = await app.inject({ method: "GET", url: canvasUrl });
+    expect(invalidCanvas.json()).toMatchObject({ ok: false, nodes: {}, issues: expect.any(Array) });
 
     expect(valid.statusCode).toBe(200);
     expect(valid.json()).toMatchObject({ ok: true, issues: [] });
     expect(invalid.statusCode).toBe(200);
     expect(invalid.json()).toMatchObject({ ok: false, issues: expect.arrayContaining([expect.objectContaining({ phase: "graph", code: "missing-node", path: "/entryNodeId" })]) });
+  });
+
+  it("previews one Scene and its shared imports even when another Scene cannot compile", async () => {
+    const app = await createPlayableApp("ohmygame-scene-preview-");
+    const project = (await app.inject({
+      method: "POST", url: "/projects", payload: { type: "interactive-story" },
+    })).json();
+    const graph = createNodeGraphFixture();
+    await writePlayableFixtureWorkspace(project.workspacePath, graph);
+    await writeFile(path.join(project.workspacePath, "nodes/archive/node.js"), "export const unfinished = true;");
+
+    const url = `/projects/${project.id}/playable`;
+    const selected = await app.inject({ method: "GET", url: `${url}/nodes/lobby/preview` });
+    expect(selected.statusCode, selected.body).toBe(200);
+    const { available, definition } = selected.json();
+    expect(available).toBe(true);
+    expect(definition.graph).toEqual(graph);
+    expect(Object.keys(definition.compiled.nodes)).toEqual(["lobby"]);
+    expect(definition.compiled.nodes.lobby.inputs).toContain("shared/components/top-bar.js");
+
+    const broken = await app.inject({ method: "GET", url: `${url}/nodes/archive/preview` });
+    const playtest = await app.inject({ method: "GET", url });
+    expect(broken.statusCode).toBe(400);
+    expect(playtest.statusCode).toBe(400);
+  });
+
+  it("distinguishes an unknown preview Scene from a missing graph", async () => {
+    const app = await createPlayableApp("ohmygame-missing-scene-preview-");
+    const project = (await app.inject({
+      method: "POST", url: "/projects", payload: { type: "interactive-story" },
+    })).json();
+    const url = `/projects/${project.id}/playable/nodes/missing/preview`;
+    const missingNode = await app.inject({ method: "GET", url });
+    expect(missingNode.statusCode).toBe(404);
+
+    await rm(path.join(project.workspacePath, "graph.json"));
+    const missingGraph = await app.inject({ method: "GET", url });
+    expect(missingGraph.statusCode).toBe(200);
+    expect(missingGraph.json()).toEqual({ available: false });
   });
 
   it("opens an Interactive Story workspace again after its project was deleted", async () => {

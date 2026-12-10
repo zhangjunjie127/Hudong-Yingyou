@@ -14,6 +14,7 @@ import type {
 } from "../shared/playable-compiled.js";
 import type {
   NodeGraph,
+  PlayableNode,
   NodeSource,
 } from "../shared/playable-nodes.js";
 import { annotatePlayableSourceLocations } from "../shared/playable-source-locations.js";
@@ -103,6 +104,15 @@ export async function compileNodeGraph(
     ],
   );
   return { version: 1, nodes: Object.fromEntries(entries) };
+}
+
+/** A report-only Scene preview never mounts a destination after taking an Exit. */
+export async function compilePreviewSurface(
+  workspacePath: string,
+  node: PlayableNode,
+): Promise<CompiledPlayableSurface> {
+  const root = await resolveWorkspaceRoot(workspacePath);
+  return compileSurface(root, node.id, node.source, { sourcemap: true, sourceLocations: true }, new Map());
 }
 
 async function compileSurface(

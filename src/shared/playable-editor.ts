@@ -24,6 +24,13 @@ export interface PlayableProjectValidationResult {
   definition?: NodePlayerDefinition;
 }
 
+/** The canvas uses Scene markup for card covers and buttons, but never runs its JS or CSS. */
+export interface PlayableCanvasValidation {
+  ok: boolean;
+  issues: PlayableProjectValidationIssue[];
+  nodes: Record<string, { html: string }>;
+}
+
 /** A Preset as offered to the editor's add-node menu. */
 export interface PlayablePresetSummary {
   id: string;

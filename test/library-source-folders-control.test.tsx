@@ -20,7 +20,7 @@ afterEach(async () => {
   container.remove();
 });
 
-it("shows one folder setting for every specific Library category", async () => {
+it("shows the four supported source folders even when a legacy model folder is configured", async () => {
   await act(async () => {
     root.render(
       <LibrarySourceFoldersControl
@@ -39,7 +39,7 @@ it("shows one folder setting for every specific Library category", async () => {
     [...container.querySelectorAll<HTMLElement>(".library-folder-row")].map(
       (row) => row.dataset.folderCategory,
     ),
-  ).toEqual(["video", "audio", "image", "ui", "model"]);
+  ).toEqual(["video", "audio", "image", "ui"]);
 
   await act(async () => {
     container

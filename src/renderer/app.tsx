@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Home } from "./home.js";
 import { LibraryPage } from "./library.js";
 import { ProjectsPage } from "./projects.js";
 import { ProjectShell } from "./project-shell.js";
@@ -20,23 +19,20 @@ import { runtimeConnection } from "./runtime-connection.js";
 
 export function App() {
   const { route, navigate, projectReturnTo, projectBackLabel } = useAppNavigation();
-  const onboarding = useOnboarding(route.page === "home");
+  const onboarding = useOnboarding(route.page === "interactive-story");
   const [initialPrompt, setInitialPrompt] = useState<{ generation: number; conversationId: string; prompt: string; mentions: PluginMention[]; images: PromptImage[]; mode: PromptMode; attachments?: PromptAttachment[] }>();
   const [initialDraft, setInitialDraft] = useState<{ conversationId: string; draft: ComposerDraft }>();
   const [initialCanvasNode, setInitialCanvasNode] = useState<{ projectId: string; nodeId: string }>();
 
-  if ((route.page === "home" || onboarding.replaying) && onboarding.state?.status === "pending") {
+  if ((route.page === "interactive-story" || onboarding.replaying) && onboarding.state?.status === "pending") {
     return <Onboarding step={onboarding.state.step}
       onStepChange={(step) => onboarding.save({ status: "pending", step })}
       onFinish={async (status) => { await onboarding.save({ status, step: onboarding.state?.step ?? "welcome" }); navigate("#/"); }} />;
   }
-  if (route.page === "home" && !onboarding.state) return <OnboardingLoading error={onboarding.error} onRetry={onboarding.retry} />;
+  if (route.page === "interactive-story" && !onboarding.state) return <OnboardingLoading error={onboarding.error} onRetry={onboarding.retry} />;
   if (route.page === "plugin-builder") return <PluginBuilder key={route.sessionId} sessionId={route.sessionId} />;
   if (route.page === "settings") {
     return <SettingsPage section={route.section} pluginId={route.pluginId} onBack={leaveSettings} onSectionChange={navigateToSettingsSection} onPluginChange={navigateToPlugin} onTryPlugin={tryPlugin} />;
-  }
-  if (route.page === "home") {
-    return <Home onNavigate={navigateToSidebarPage} onCreate={openCreatedProject} onOpen={openProject} />;
   }
   if (route.page === "projects") return <ProjectsPage projectType={route.projectType} query={route.query} sort={route.sort} onFiltersChange={(filters, replace) => navigate(projectsHash(filters), { replace })} onNavigate={navigateToSidebarPage} onOpenProject={openProject} />;
   if (route.page === "interactive-story") return <GameStudioHome key={route.page} projectType="interactive-story" onNavigate={navigateToSidebarPage} onCreate={openCreatedProject} onOpenProject={openProject} />;
@@ -112,7 +108,13 @@ export function App() {
       return;
     }
     const hash = sidebarHash(page);
-    if (window.location.hash === hash) return;
+    if (
+      window.location.hash === hash ||
+      (page === "interactive-story" &&
+        (window.location.hash === "" || window.location.hash === "#/"))
+    ) {
+      return;
+    }
     navigate(hash);
   }
 

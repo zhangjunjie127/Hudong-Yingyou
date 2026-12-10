@@ -85,10 +85,6 @@ import {
   screenplayOverviewFingerprint,
   screenplayOverviewMatchesCurrentSource,
 } from "./screenplay-overview.js";
-import {
-  buildScreenplayContinuationContext,
-  type ScreenplayContinuationMemory,
-} from "./screenplay-continuation-context.js";
 import { t } from "./i18n.js";
 import type { PlayableStoryCreationResult } from "../shared/playable-story-generation.js";
 
@@ -102,6 +98,8 @@ interface PlayableStoryTreePanelProps {
   canvasEndingNodeIds?: readonly string[];
   canvasEdges?: readonly PlayableStoryTreeCanvasEdge[];
   onBeforeSync?: () => Promise<void>;
+  continuationChatReady?: boolean;
+  onStartScreenplayContinuation?: (episodeCount: number) => void;
   onCanvasSyncComplete?: (mode: "generate" | "update" | "videos") => void;
   onCanvasSyncProgressChange?: (
     mode: "generate" | "update" | "videos" | undefined,
@@ -214,6 +212,8 @@ export function PlayableStoryTreePanel({
   canvasEndingNodeIds,
   canvasEdges,
   onBeforeSync,
+  continuationChatReady = false,
+  onStartScreenplayContinuation,
   onCanvasSyncComplete,
   onCanvasSyncProgressChange,
   onCanvasStatusChange,
@@ -239,16 +239,14 @@ export function PlayableStoryTreePanel({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [screenplayAnalysisBusy, setScreenplayAnalysisBusy] = useState(false);
-  const [continuationOpen, setContinuationOpen] = useState(false);
-  const [continuationRange, setContinuationRange] = useState<"3" | "6" | "complete">("3");
-  const [continuationTotal, setContinuationTotal] = useState("");
-  const [continuationRequirements, setContinuationRequirements] = useState("");
+  const [screenplayPage, setScreenplayPage] = useState<"script" | "analysis">("script");
   const [videoMatchBusy, setVideoMatchBusy] = useState(false);
   const [creationReview, setCreationReview] =
     useState<Pick<PlayableStoryCreationResult, "materials" | "savedFiles">>();
   const [dirty, setDirty] = useState(false);
   const [fullScreenplayEditorOpen, setFullScreenplayEditorOpen] = useState(false);
   const [screenplayDraftPending, setScreenplayDraftPending] = useState(false);
+  const [screenplaySyncSuggested, setScreenplaySyncSuggested] = useState(false);
   const [operation, setOperation] = useState<"chapters" | "tree">("chapters");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -273,8 +271,6 @@ export function PlayableStoryTreePanel({
     () => new Set(canvasEndingNodeIds ?? []),
     [canvasEndingNodeIds],
   );
-
-  const hasAnalysisContent = continuationOpen || Boolean(tree?.overview);
 
   const allSections = useMemo(
     () => (tree ? playableStoryTreeSections(tree) : []),
@@ -342,6 +338,7 @@ export function PlayableStoryTreePanel({
     let disposed = false;
     setLoading(true);
     setPendingImport(undefined);
+    setScreenplaySyncSuggested(false);
     setError("");
     setNotice("");
     void getPlayableStoryTree(projectId)
@@ -390,6 +387,7 @@ export function PlayableStoryTreePanel({
         setRevision(detail.revision);
         setDirty(normalized?.changed ?? false);
         setPendingScreenplayDraft(undefined);
+        setScreenplaySyncSuggested(false);
         setConfirmations([]);
         setVideoMatchReview(undefined);
         setSelectedVideoIds({});
@@ -584,7 +582,8 @@ export function PlayableStoryTreePanel({
       setRevision(saved.revision);
       setDirty(false);
       setDiff(undefined);
-      setNotice(t("storyTree.screenplayEditSaved"));
+      setScreenplaySyncSuggested(true);
+      setNotice("");
       return saved.revision;
     } catch (cause) {
       setError(errorText(cause));
@@ -602,81 +601,6 @@ export function PlayableStoryTreePanel({
     automaticAnalysisAttempt.current = attempt;
     void analyzeScreenplay();
   }, [visible, tree, model, busy, dirty, screenplayDraftPending, revision, projectId, sections.length]);
-
-  async function continueScreenplay(): Promise<void> {
-    if (!tree || !model || revision === undefined || busy || dirty || screenplayDraftPending) return;
-    const episodes = tree.chapters.flatMap((chapter) => chapter.episodes)
-      .filter((episode) => episode.sections.some((section) => !section.sourceRemoved));
-    const numbers = episodes.map((episode) => episode.number);
-    const last = Math.max(0, ...numbers);
-    const end = continuationRange === "complete" ? Number(continuationTotal) : last + Number(continuationRange);
-    if (!last || new Set(numbers).size !== numbers.length || numbers.some((number, index) => number !== index + 1)) {
-      setError(t("storyTree.continueInvalidEpisodes"));
-      return;
-    }
-    if (!Number.isInteger(end) || end <= last || end - last > 20) {
-      setError(t("storyTree.continueInvalidTotal"));
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      let nextTree = tree;
-      let storyMemory: ScreenplayContinuationMemory | undefined;
-      for (let number = last + 1; number <= end; number += 1) {
-        const context = buildScreenplayContinuationContext(
-          nextTree,
-          continuationRequirements,
-          number,
-          end,
-          storyMemory,
-        );
-        if (!context.ok) {
-          throw new Error(t(context.reason === "analysis-required"
-            ? "storyTree.continueAnalysisRequired"
-            : "storyTree.continueContextTooLong"));
-        }
-        storyMemory = context.storyMemory;
-        setNotice(t("storyTree.continueProgress", { number, end }));
-        const result = await generateCanvasText(projectId, context.prompt, model, undefined, undefined, undefined, 8_000);
-        const text = result.text.trim();
-        if (!new RegExp(`^第\\s*${number}\\s*集(?:\\s*[:：|｜].*)?$`, "mu").test(text.split(/\r?\n/u)[0] ?? "")) {
-          throw new Error(t("storyTree.continueInvalidResponse", { number }));
-        }
-        const parsed = parseScreenplayText(text.split(/\r?\n/u), "AI screenplay.txt");
-        const parsedEpisodes = parsed.tree.chapters.flatMap((chapter) => chapter.episodes);
-        if (parsedEpisodes.length !== 1 || parsedEpisodes[0]?.number !== number ||
-          !parsedEpisodes[0].sections.length || parsedEpisodes[0].sections.some((section) => !section.scriptText.trim() || section.episodeNumber !== number)) {
-          throw new Error(t("storyTree.continueInvalidResponse", { number }));
-        }
-        if (parsedEpisodes[0].sections.some((section) => findNewPlayableScreenplayDuplicates("", section.scriptText).length)) {
-          throw new Error(t("storyTree.continueInvalidResponse", { number }));
-        }
-        const appended = appendPlayableStoryTree(nextTree, parsed.tree);
-        if (!appended.ok) throw new Error(`${t("storyTree.continueSaveFailed")} (${appended.error})`);
-        const oldSections = new Map(playableStoryTreeSections(nextTree).map((section) => [section.id, section]));
-        const oldLinks = new Set(nextTree.links.map((link) => link.id));
-        appended.tree.links = appended.tree.links.filter((link) => {
-          if (oldLinks.has(link.id)) return true;
-          const from = oldSections.get(link.fromSectionId);
-          return !from || (from.kind !== "branch" && !from.beats.some((beat) => beat.kind === "choice"));
-        });
-        nextTree = appended.tree;
-      }
-      const saved = await savePlayableStoryTree(projectId, nextTree, revision);
-      setTree(saved.tree);
-      setRevision(saved.revision);
-      setDirty(false);
-      setContinuationOpen(false);
-      setNotice(t("storyTree.continueComplete", { start: last + 1, end }));
-    } catch (cause) {
-      setNotice("");
-      setError(`${t("storyTree.continueSaveFailed")} ${errorText(cause)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function analyzeScreenplay(): Promise<void> {
     if (!tree || revision === undefined || busy || dirty || screenplayDraftPending || !model) return;
@@ -920,6 +844,7 @@ export function PlayableStoryTreePanel({
       }
       setTree(result.tree);
       setRevision(result.revision);
+      setScreenplaySyncSuggested(false);
       onCanvasSyncComplete?.(mode);
       setDirty(false);
       setDiff(undefined);
@@ -1487,12 +1412,29 @@ export function PlayableStoryTreePanel({
       ) : (
         <StoryTreePanes>
           <section
-            className="story-tree-pane story-tree-chapters-pane"
+            className={`story-tree-pane story-tree-chapters-pane${screenplayPage === "analysis" ? " is-analysis-page" : ""}`}
             aria-label={t("storyTree.chapterTab")}
           >
             <header className="story-tree-header">
-              <div className="story-tree-heading">
-                <strong>{t("storyTree.chapterTab")}</strong>
+              <div className="story-tree-page-tabs" role="tablist" aria-label={t("storyTree.chapterTab")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={screenplayPage === "script"}
+                  className={screenplayPage === "script" ? "is-active" : ""}
+                  onClick={() => setScreenplayPage("script")}
+                >
+                  {t("storyTree.chapterTab")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={screenplayPage === "analysis"}
+                  className={screenplayPage === "analysis" ? "is-active" : ""}
+                  onClick={() => setScreenplayPage("analysis")}
+                >
+                  {t("storyTree.screenplayAnalysisTab")}
+                </button>
               </div>
               <div className="story-tree-header-actions">
                 <span className="story-tree-chapter-count">
@@ -1538,6 +1480,7 @@ export function PlayableStoryTreePanel({
             <div
               className="story-tree-chapter-list"
               aria-label={t("storyTree.chapterTab")}
+              hidden={screenplayPage === "analysis"}
             >
               {!tree?.chapters.some(
                 (chapter) =>
@@ -1917,29 +1860,9 @@ export function PlayableStoryTreePanel({
               })}
             </div>
             <section
-              className={`story-tree-screenplay-tools${hasAnalysisContent ? "" : " is-empty"}`}
+              className={`story-tree-screenplay-tools${screenplayPage !== "analysis" && !fullScreenplayEditorOpen ? " is-empty" : ""}`}
               aria-label={t("storyTree.screenplayAnalysis")}
             >
-              {continuationOpen ? <div className="story-tree-screenplay-continuation">
-                <label>{t("storyTree.continueRange")}{" "}
-                  <select value={continuationRange} disabled={busy}
-                    onChange={(event) => setContinuationRange(event.target.value as "3" | "6" | "complete")}>
-                    <option value="3">{t("storyTree.continueThree")}</option>
-                    <option value="6">{t("storyTree.continueSix")}</option>
-                    <option value="complete">{t("storyTree.continueToEnd")}</option>
-                  </select>
-                </label>
-                {continuationRange === "complete" ? <label>{t("storyTree.continueTotal")}{" "}
-                  <input type="number" min={1} value={continuationTotal} disabled={busy}
-                    onChange={(event) => setContinuationTotal(event.target.value)} />
-                </label> : null}
-                <label>{t("storyTree.continueRequirements")}{" "}
-                  <textarea value={continuationRequirements} disabled={busy} maxLength={4000}
-                    onChange={(event) => setContinuationRequirements(event.target.value)} />
-                </label>
-                <button type="button" disabled={busy || !model || dirty || screenplayDraftPending}
-                  onClick={() => void continueScreenplay()}>{t("storyTree.continueStart")}</button>
-              </div> : null}
               {fullScreenplayEditorOpen && tree && revision !== undefined ? (
                 <ScreenplayEditor
                   projectId={projectId}
@@ -2030,46 +1953,24 @@ export function PlayableStoryTreePanel({
                   </section>
                 </section>
               ) : null}
+              {screenplayPage === "analysis" && !tree?.overview ? (
+                <p className="story-tree-screenplay-analysis-empty" role="status">
+                  {t("storyTree.overviewEmpty")}
+                </p>
+              ) : null}
             </section>
-            <div className="story-tree-screenplay-tool-actions">
-              <button
-                type="button"
-                aria-pressed={fullScreenplayEditorOpen}
-                disabled={!tree || revision === undefined || busy}
-                onClick={() => setFullScreenplayEditorOpen((open) => !open)}
-              >
-                <FileText size={14} aria-hidden="true" />
-                {t(fullScreenplayEditorOpen
-                  ? "storyTree.closeScreenplayEditor"
-                  : "storyTree.openScreenplayEditor")}
-              </button>
-              <button type="button" aria-expanded={continuationOpen}
-                disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
-                onClick={() => setContinuationOpen((open) => !open)}>
-                <Plus size={14} aria-hidden="true" />
-                {t("storyTree.continueScreenplay")}
-              </button>
-              <button
-                type="button"
-                disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
-                title={!model
-                  ? t("storyTree.overviewNoModel")
-                  : dirty || screenplayDraftPending
-                    ? t("storyTree.saveBeforeScreenplayAnalysis")
-                    : t("storyTree.analyzeScreenplay")}
-                onClick={() => void analyzeScreenplay()}
-              >
-                {screenplayAnalysisBusy ? (
-                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                ) : (
-                  <Sparkles size={14} aria-hidden="true" />
-                )}
-                {tree?.overview && screenplayOverviewMatchesCurrentSource(tree)
-                  ? t("storyTree.reanalyzeScreenplay")
-                  : t("storyTree.analyzeScreenplay")}
-              </button>
-            </div>
-
+            {operation === "chapters" && screenplaySyncSuggested ? (
+              <div className="story-tree-notice story-tree-sync-notice" role="status">
+                <span>{t("storyTree.screenplayEditSaved")}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void synchronize("update")}
+                >
+                  {t("storyTree.syncScreenplayChanges")}
+                </button>
+              </div>
+            ) : null}
             {operation === "chapters" && notice ? (
               <p className="story-tree-notice" role="status">
                 {notice}
@@ -2080,7 +1981,59 @@ export function PlayableStoryTreePanel({
                 {error}
               </p>
             ) : null}
-            <footer className="story-tree-footer story-tree-chapter-footer">
+            <div className="story-tree-screenplay-control-row">
+              <div className="story-tree-screenplay-tool-actions">
+                <button
+                  type="button"
+                  aria-pressed={fullScreenplayEditorOpen}
+                  disabled={!tree || revision === undefined || busy}
+                  onClick={() => setFullScreenplayEditorOpen((open) => !open)}
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  {t(fullScreenplayEditorOpen
+                    ? "storyTree.closeScreenplayEditor"
+                    : "storyTree.openScreenplayEditor")}
+                </button>
+                <button
+                  type="button"
+                  disabled={!tree || !sections.length || busy || dirty || screenplayDraftPending || !continuationChatReady || !onStartScreenplayContinuation}
+                  title={!continuationChatReady ? t("storyTree.continuationChatUnavailable") : t("storyTree.continueScreenplay")}
+                  onClick={() => {
+                    const episodeCount = tree?.chapters
+                      .flatMap((chapter) => chapter.episodes)
+                      .filter((episode) => episode.sections.some((section) => !section.sourceRemoved))
+                      .length ?? 0;
+                    if (episodeCount) onStartScreenplayContinuation?.(episodeCount);
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  {t("storyTree.continueScreenplay")}
+                </button>
+                <button
+                  type="button"
+                  disabled={!tree || !sections.length || !model || busy || dirty || screenplayDraftPending}
+                  title={!model
+                    ? t("storyTree.overviewNoModel")
+                    : dirty || screenplayDraftPending
+                      ? t("storyTree.saveBeforeScreenplayAnalysis")
+                      : t("storyTree.analyzeScreenplay")}
+                  onClick={() => {
+                    setScreenplayPage("analysis");
+                    void analyzeScreenplay();
+                  }}
+                >
+                  {screenplayAnalysisBusy ? (
+                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                  ) : (
+                    <Sparkles size={14} aria-hidden="true" />
+                  )}
+                  {tree?.overview && screenplayOverviewMatchesCurrentSource(tree)
+                    ? t("storyTree.reanalyzeScreenplay")
+                    : t("storyTree.analyzeScreenplay")}
+                </button>
+              </div>
+
+              <footer className="story-tree-footer story-tree-chapter-footer">
               <div
                 ref={screenplayDownloadMenuRef}
                 className="story-tree-download-menu"
@@ -2151,7 +2104,8 @@ export function PlayableStoryTreePanel({
                   <Check size={14} aria-hidden="true" />
                 )}
               </button>
-            </footer>
+              </footer>
+            </div>
           </section>
 
           <section

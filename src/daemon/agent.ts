@@ -399,6 +399,8 @@ interface AgentManagerOptions {
   };
   errorDiagnostics?: () => NonNullable<ThreadItemError["diagnostics"]>;
   onRunFailed?: (error: ThreadItemError, scope: { projectId: string; conversationId: string; turnId: string }) => void;
+  /** How long an unanswered question waits before it counts as skipped; `QUESTIONNAIRE_TIMEOUT_MS` unless given. */
+  questionnaireTimeoutMs?: number;
 }
 
 interface UndoneChanges {
@@ -478,6 +480,7 @@ interface PendingQuestionnaire {
   resolve: (result: QuestionnaireResult) => void;
   reject: (cause: Error) => void;
   removeAbortListener?: () => void;
+  timeout?: ReturnType<typeof setTimeout>;
 }
 
 export class AgentManager {
@@ -1391,6 +1394,7 @@ export class AgentManager {
         const abort = () => {
           if (this.#questionnaires.get(key) !== pending) return;
           this.#questionnaires.delete(key);
+          clearTimeout(pending.timeout);
           this.#completeItem(projectId, active, { ...item, status: "cancelled" });
           reject(new Error("Questionnaire cancelled"));
         };
@@ -1398,6 +1402,12 @@ export class AgentManager {
         pending.removeAbortListener = () => signal.removeEventListener("abort", abort);
       }
       this.#questionnaires.set(key, pending);
+      pending.timeout = setTimeout(() => {
+        if (this.#questionnaires.get(key) !== pending) return;
+        // The person who asked for the conversation may be gone. Answer as they would by skipping, so the
+        // turn goes on with defaults and ends instead of holding the project busy for ever.
+        this.#settleQuestionnaire(projectId, key, pending, { cancelled: true, answers: [] });
+      }, this.options.questionnaireTimeoutMs ?? QUESTIONNAIRE_TIMEOUT_MS);
       this.#startItem(projectId, active, item);
     });
   }
@@ -1412,16 +1422,25 @@ export class AgentManager {
     const key = conversationKey(projectId, conversationId);
     const pending = this.#questionnaires.get(key);
     if (!pending || pending.item.requestId !== requestId) throw new Error("Questionnaire is no longer active");
-    const result: QuestionnaireResult = {
+    this.#settleQuestionnaire(projectId, key, pending, {
       cancelled,
       answers: cancelled ? [] : questionnaireAnswers(pending.item.questions, answers),
-    };
+    });
+  }
+
+  #settleQuestionnaire(
+    projectId: string,
+    key: string,
+    pending: PendingQuestionnaire,
+    result: QuestionnaireResult,
+  ): void {
     this.#questionnaires.delete(key);
     pending.removeAbortListener?.();
+    clearTimeout(pending.timeout);
     const active = this.#activeTurns.get(key);
     if (active) this.#completeItem(projectId, active, {
       ...pending.item,
-      status: cancelled ? "cancelled" : "completed",
+      status: result.cancelled ? "cancelled" : "completed",
       answers: result.answers,
     });
     pending.resolve(result);
@@ -1553,6 +1572,7 @@ export class AgentManager {
     }
     for (const pending of this.#questionnaires.values()) {
       pending.removeAbortListener?.();
+      clearTimeout(pending.timeout);
       pending.reject(new Error("Agent manager is closing"));
     }
     this.#questionnaires.clear();
@@ -1604,6 +1624,7 @@ export class AgentManager {
       const questionnaire = this.#questionnaires.get(key);
       if (questionnaire) {
         questionnaire.removeAbortListener?.();
+        clearTimeout(questionnaire.timeout);
         this.#completeItem(projectId, active, {
           ...questionnaire.item,
           status: "failed",
@@ -2352,6 +2373,9 @@ const PUTTING_BACK = "Wait until the project's files have been put back";
 // changed since the one before it, some 60 MB a second on a laptop disk, so this is time for a turn that wrote more
 // than a gigabyte. The turn is then closed without an end, and gets one later if the snapshot does come back.
 const CLOSING_MS = 30_000;
+// How long a question waits for its answer. One that is still unanswered then counts as skipped, so a person who
+// left the conversation cannot hold its turn, and with it the project, busy for ever.
+const QUESTIONNAIRE_TIMEOUT_MS = 15 * 60_000;
 /** What `within` gives when the work has not come back in time. */
 const TOO_LONG = Symbol("too long");
 

@@ -796,6 +796,36 @@ describe("AgentManager", () => {
     await manager.close();
   });
 
+  it("counts an unanswered questionnaire as skipped once it times out", async () => {
+    const session = new FakeSession();
+    const prompt = deferred<void>();
+    session.prompt.mockImplementation(() => prompt.promise);
+    const events = new RuntimeEventBus();
+    const manager = new AgentManager(events, { createSession: async () => session, questionnaireTimeoutMs: 20 });
+    const project = createProject();
+    const conversation = createConversation(project);
+
+    const run = manager.prompt(project, conversation, "Discuss this", [], [], "normal").result!;
+    await vi.waitFor(() => expect(manager.agentState(conversation).status).toBe("running"));
+    const pending = manager.askQuestionnaire(project.id, conversation.summary.id, "questionnaire-timeout", {
+      questions: [{
+        id: "scope",
+        prompt: "What should be built first?",
+        options: [{ value: "game", label: "A game", recommended: true }, { value: "tool", label: "A tool" }],
+      }],
+    });
+
+    await expect(pending).resolves.toEqual({ cancelled: true, answers: [] });
+    expect(events.since(project.id).at(-1)).toMatchObject({
+      type: "item.completed",
+      data: { item: { type: "userInputRequest", requestId: "questionnaire-timeout", status: "cancelled" } },
+    });
+    prompt.resolve();
+    await expect(run).resolves.toBe("completed");
+    expect(manager.isProjectBusy(project.id)).toBe(false);
+    await manager.close();
+  });
+
   it("sends images through Pi prompt options", async () => {
     const session = new FakeSession();
     const manager = new AgentManager(new RuntimeEventBus(), { createSession: async () => session });

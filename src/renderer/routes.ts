@@ -2,7 +2,6 @@ import type { ProjectType } from "../shared/contracts.js";
 import { isProjectType } from "../shared/project-runtime.js";
 
 export type SidebarPage =
-  | "home"
   | "projects"
   | "library"
   | "interactive-story";
@@ -20,7 +19,7 @@ type SidebarRoutePage = Exclude<SidebarPage, "projects">;
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = "account";
 
 const SIDEBAR_PAGES = new Set<SidebarRoutePage>([
-  "home", "library", "interactive-story",
+  "library", "interactive-story",
 ]);
 
 export type AppRoute =
@@ -33,7 +32,7 @@ export type AppRoute =
   | { page: "project"; projectId: string; conversationId?: string; view?: "design" };
 
 export function parseAppRoute(hash: string): AppRoute {
-  if (hash === "#/" || hash === "") return { page: "home" };
+  if (hash === "#/" || hash === "") return { page: "interactive-story" };
   const builderMatch = /^#\/plugins\/builder\/([0-9a-f-]{36})$/.exec(hash);
   if (builderMatch?.[1]) return { page: "plugin-builder", sessionId: builderMatch[1] };
   const pluginMatch = /^#\/(?:settings\/)?plugins(?:\/([^/]+))?$/.exec(hash);
@@ -69,7 +68,7 @@ export function parseAppRoute(hash: string): AppRoute {
     try {
       return { page: "playtest", projectId: decodeURIComponent(playtestMatch[1]), ...(playtestMatch[2] ? { conversationId: decodeURIComponent(playtestMatch[2]) } : {}) };
     } catch {
-      return { page: "home" };
+      return { page: "interactive-story" };
     }
   }
   const thumbnailMatch = /^#\/thumbnail\/([^/]+)\/([^/]+)$/.exec(hash);
@@ -81,14 +80,14 @@ export function parseAppRoute(hash: string): AppRoute {
         nodeId: decodeURIComponent(thumbnailMatch[2]),
       };
     } catch {
-      return { page: "home" };
+      return { page: "interactive-story" };
     }
   }
   const designMatch = /^#\/projects\/([^/]+)(?:\/conversations\/([^/]+))?\/design$/.exec(hash);
   const conversationMatch = /^#\/projects\/([^/]+)\/conversations\/([^/]+)$/.exec(hash);
   const projectMatch = /^#\/projects\/([^/]+)$/.exec(hash);
   const match = designMatch ?? conversationMatch ?? projectMatch;
-  if (!match?.[1]) return { page: "home" };
+  if (!match?.[1]) return { page: "interactive-story" };
   try {
     const encodedConversationId = designMatch?.[2] ?? conversationMatch?.[2];
     return {
@@ -98,12 +97,11 @@ export function parseAppRoute(hash: string): AppRoute {
       ...(designMatch ? { view: "design" as const } : {}),
     };
   } catch {
-    return { page: "home" };
+    return { page: "interactive-story" };
   }
 }
 
 export function sidebarHash(page: SidebarPage): string {
-  if (page === "home") return "#/";
   return `#/${page}`;
 }
 

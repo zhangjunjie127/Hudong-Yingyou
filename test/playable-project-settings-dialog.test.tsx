@@ -110,6 +110,16 @@ describe("Playable project settings dialog", () => {
     expect(
       container.querySelector(".is-playable-project-settings > footer"),
     ).not.toBeNull();
+    expect(
+      container.querySelector(".project-settings-export-folder-button"),
+    ).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll("button")).some((item) =>
+        /选择文件夹|更换文件夹|Choose folder|Change folder/i.test(
+          `${item.textContent ?? ""} ${item.getAttribute("aria-label") ?? ""} ${item.getAttribute("title") ?? ""}`,
+        ),
+      ),
+    ).toBe(false);
   });
 
   it.each(["video-assets", "ui-assets", "all-assets", "tomato-handoff"] as const)(
@@ -206,7 +216,7 @@ describe("Playable project settings dialog", () => {
     await act(async()=>root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
     await act(async()=>container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
     await act(async()=>button("导出一键导入 EXE").click());
-    expect(onExport).toHaveBeenCalledWith("douyin-mini-app",{},undefined,"windows-exe");
+    expect(onExport).toHaveBeenCalledWith("douyin-mini-app",{},"windows-exe");
     expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
   });
 
@@ -233,7 +243,7 @@ describe("Playable project settings dialog", () => {
     await act(async () => renderWithStage(false));
     await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
     await act(async () => button("导出本机试玩 EXE").click());
-    expect(onExport).toHaveBeenCalledWith("douyin-mini-app", {}, undefined, "windows-preview-exe");
+    expect(onExport).toHaveBeenCalledWith("douyin-mini-app", {}, "windows-preview-exe");
 
     await act(async () => renderWithStage(true, { kind: "saving" }));
     expect(button("正在保存工程…").disabled).toBe(true);
@@ -279,7 +289,7 @@ describe("Playable project settings dialog", () => {
     await act(async () => renderDialog());
     await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
     await act(async () => button("导出一键导入 EXE").click());
-    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, undefined, "windows-exe");
+    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, "windows-exe");
     const blocker = container.querySelector(".playable-settings-export-blocker")!;
     expect(blocker.textContent).toContain("Main menu / 继续剧情");
     expect(button("导出一键导入 EXE").disabled).toBe(true);
@@ -287,7 +297,7 @@ describe("Playable project settings dialog", () => {
     expect(button("导出小程序 ZIP").disabled).toBe(true);
 
     await act(async () => button("导出一键导入 EXE 预览工程（保留未连接出口）").click());
-    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", { previewUnconnected: true }, undefined, "windows-exe");
+    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", { previewUnconnected: true }, "windows-exe");
     expect(container.querySelector(".playable-settings-export-blocker")).not.toBeNull();
 
     let finishZipPreview!: () => void;
@@ -338,9 +348,9 @@ describe("Playable project settings dialog", () => {
     await act(async () => root.render(<PlayableProjectSettingsDialog project={{id:"sample",name:"Sample"} as never} graph={createNodeGraphFixture()} canExport exporting={false} beforeWebPreview={async()=>{}} onSave={async()=>{}} onClose={()=>{}} onExport={onExport} />));
     await act(async () => container.querySelector<HTMLInputElement>('input[value="douyin-mini-app"]')!.click());
     await act(async () => button("导出本机试玩 EXE").click());
-    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, undefined, "windows-preview-exe");
+    expect(onExport).toHaveBeenNthCalledWith(1, "douyin-mini-app", {}, "windows-preview-exe");
     await act(async () => button("导出本机试玩 EXE 预览工程（保留未连接出口）").click());
-    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", {previewUnconnected:true}, undefined, "windows-preview-exe");
+    expect(onExport).toHaveBeenNthCalledWith(2, "douyin-mini-app", {previewUnconnected:true}, "windows-preview-exe");
     expect(container.textContent).toContain("双击 EXE 即可在手机画面中试玩");
   });
 

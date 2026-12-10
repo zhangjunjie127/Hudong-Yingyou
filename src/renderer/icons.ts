@@ -223,6 +223,7 @@ export {
   HomeIcon as House,
   InfoCircleIcon as InfoCircle,
   LayersIcon as Layers3,
+  Logout2Icon as LogOut,
   DisketteIcon as Diskette,
   LaptopMinimalisticIcon as LaptopMinimalistic,
   LightbulbIcon as Lightbulb,

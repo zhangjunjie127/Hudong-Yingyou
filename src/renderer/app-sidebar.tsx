@@ -1,4 +1,4 @@
-import { InfoCircle, MoreHorizontal, Palette, UserRound } from "./icons.js";
+import { InfoCircle, LogOut, MoreHorizontal, Settings, UserRound } from "./icons.js";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAuth } from "./auth.js";
 import { type AppNavigationTarget, type SidebarPage } from "./routes.js";
@@ -17,7 +17,7 @@ const MAX_SIDEBAR_WIDTH = 272;
 const SIDEBAR_WIDTH_STORAGE_KEY = "ohmygame-sidebar-width";
 const ACCOUNT_MENU_ITEMS = [
   { section: "account", label: "settings.nav.account", icon: UserRound },
-  { section: "appearance", label: "settings.nav.appearance", icon: Palette },
+  { section: "appearance", label: "settings.nav.settings", icon: Settings },
   { section: "about", label: "settings.nav.about", icon: InfoCircle },
 ] as const;
 
@@ -26,6 +26,7 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
   const [resizing, setResizing] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   const account = useRef<HTMLDivElement>(null);
   const accountTrigger = useRef<HTMLButtonElement>(null);
@@ -117,7 +118,6 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
         <span>PuTeng Game</span>
       </div>
       <nav aria-label={t("sidebar.mainNavigation")}>
-        <NavigationItem active={active === "home"} icon="home" label={t("sidebar.home")} onClick={() => onNavigate("home")} />
         <NavigationItem active={active === "projects"} icon="project" label={t("sidebar.projects")} onClick={() => onNavigate("projects")} />
         <NavigationItem active={active === "library"} icon="library" label={t("sidebar.library")} onClick={() => onNavigate("library")} />
         <NavigationItem active={active === "interactive-story"} icon="interactive-story" label={t("projectType.interactive-story")} onClick={() => onNavigate("interactive-story")} />
@@ -126,12 +126,20 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
         if (!event.currentTarget.contains(event.relatedTarget)) setAccountMenuOpen(false);
       }}>
         {auth.state.status === "signed-in" ? (
-          <button className="home-sidebar-account-main" type="button" ref={accountTrigger} aria-label={t("sidebar.openAccountMenu")} aria-haspopup="menu" aria-controls={accountMenuOpen ? accountMenuId : undefined} aria-expanded={accountMenuOpen} onClick={() => {
-            setAccountMenuOpen((open) => !open);
-          }}>
-            <UserAvatar className="home-sidebar-avatar" name={auth.state.user.name} avatarUrl={auth.state.user.avatarUrl} />
-            <span className="home-sidebar-account-name" title={auth.state.user.email}>{auth.state.user.name}</span>
-          </button>
+          <>
+            <button className="home-sidebar-account-main" type="button" ref={accountTrigger} aria-label={t("sidebar.openAccountMenu")} aria-haspopup="menu" aria-controls={accountMenuOpen ? accountMenuId : undefined} aria-expanded={accountMenuOpen} onClick={() => {
+              setAccountMenuOpen((open) => !open);
+            }}>
+              <UserAvatar className="home-sidebar-avatar" name={auth.state.user.name} avatarUrl={auth.state.user.avatarUrl} />
+              <span className="home-sidebar-account-name" title={auth.state.user.email}>{auth.state.user.name}</span>
+            </button>
+            <button className="home-sidebar-sign-out" type="button" aria-label={t("common.signOut")} title={t("common.signOut")} onClick={() => {
+              setSignOutError(false);
+              void auth.signOut().catch(() => setSignOutError(true));
+            }}>
+              <LogOut size={16} aria-hidden="true" />
+            </button>
+          </>
         ) : (
           <>
             <button className="home-sidebar-sign-in-main" type="button" onClick={auth.openSignIn} disabled={auth.state.status === "loading"}>
@@ -155,6 +163,7 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
           </div>
         ) : null}
       </div>
+      {signOutError ? <span className="home-sidebar-sign-out-error" role="alert">{t("sidebar.signOutFailed")}</span> : null}
       <div
         className="home-sidebar-resizer"
         role="separator"
@@ -203,7 +212,7 @@ function NavigationItem({
   onClick,
 }: {
   active: boolean;
-  icon: "home" | "project" | "library" | "interactive-story";
+  icon: "project" | "library" | "interactive-story";
   label: string;
   onClick: () => void;
 }) {

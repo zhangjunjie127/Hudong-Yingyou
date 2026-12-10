@@ -51,7 +51,7 @@ function hasExplicitScreenplayDestination(
 ): boolean {
   return section.beats.some(
     (beat) =>
-      Boolean(explicitScreenplayDestination(beat.text)) ||
+      Boolean(explicitScreenplayDestination(beat.text, beat.kind)) ||
       explicitNumberedSceneReferences(beat.text).length > 0,
   );
 }
@@ -158,8 +158,20 @@ export function playableStoryTreeChoiceLabel(text: string): string {
     .slice(0, 240);
 }
 
-function explicitScreenplayDestination(text: string): string | undefined {
-  return text.match(/(?:[，,：:]\s*(?:前往|进入)|(?:本段|播放|场景|剧情)结束后\s*(?:前往|进入)|跳转至|跳转到|→)\s*([^，,。；;\n]+)/u)?.[1]?.trim();
+function explicitScreenplayDestination(
+  text: string,
+  beatKind?: PlayableStoryTreeBeat["kind"],
+): string | undefined {
+  const keywordMatch = text.match(
+    /(?:[，,：:]\s*(?:前往|进入)|(?:本段|播放|场景|剧情)结束后\s*(?:前往|进入)|跳转至|跳转到)\s*([^，,。；;\n]+)/u,
+  )?.[1]?.trim();
+  if (keywordMatch) return keywordMatch;
+  if (beatKind === "plot" || beatKind === "state") return undefined;
+  const arrowMatch = text.match(/→\s*([^，,。；;\n]+)/u)?.[1]?.trim();
+  if (!arrowMatch || /^(?:接续原剧情|继续原剧情|原剧情|主线)$/u.test(arrowMatch)) {
+    return undefined;
+  }
+  return arrowMatch;
 }
 
 /** Resolve explicit destinations in screenplay text before applying positional suggestions. */
@@ -178,17 +190,17 @@ export function resolveExplicitScreenplayRoutes(tree: PlayableStoryTree): Playab
   let links = [...tree.links];
   for (const section of sections) {
     const choices = uniquePlayableStoryTreeActions(section.beats).filter((beat) => beat.kind === "choice");
-    const relevant = choices.length ? choices : section.beats.filter((beat) => explicitScreenplayDestination(beat.text));
+    const relevant = choices.length ? choices : section.beats.filter((beat) => explicitScreenplayDestination(beat.text, beat.kind));
     if (!relevant.length) continue;
     const resolved = relevant.map((beat) => {
-      const reference = explicitScreenplayDestination(beat.text);
+      const reference = explicitScreenplayDestination(beat.text, beat.kind);
       const targets = reference ? names.get(normalize(reference)) ?? [] : [];
       return targets.length === 1 && targets[0]!.id !== section.id ? { beat, target: targets[0]! } : undefined;
     });
     const existing = links.filter((link) => link.fromSectionId === section.id);
     // Do not turn an unresolved named destination into a positional guess.
     if (resolved.some((item) => !item)) {
-      if (relevant.some((beat) => explicitScreenplayDestination(beat.text))) {
+      if (relevant.some((beat) => explicitScreenplayDestination(beat.text, beat.kind))) {
         links = links.filter((link) => link.fromSectionId !== section.id || !isUnchangedSourceRoute(link));
       }
       continue;
@@ -387,7 +399,7 @@ export function completePlayableStoryTreeRoutes(
         branchEnd < 0 ? candidates.length : branchEnd,
       );
       const existing = outgoing(section);
-      const explicitTarget = section.beats.some((beat) => explicitScreenplayDestination(beat.text));
+      const explicitTarget = section.beats.some((beat) => explicitScreenplayDestination(beat.text, beat.kind));
       const matchedActionIds = explicitOutgoingMatchedActionIds(section, existing, active);
       const rawOperations = actions.filter((beat) => beat.kind === "operation");
       const branchReserveIds =
@@ -650,7 +662,7 @@ function expandSingleContinuationRoutes(
       !operationBranchSectionIds.has(section.id);
     const continuations = sharedOperations ? operations : choices;
     if (continuations.length < 2) continue;
-    if (continuations.some((action) => explicitScreenplayDestination(action.text))) continue;
+    if (continuations.some((action) => explicitScreenplayDestination(action.text, action.kind))) continue;
     const original = outgoing[0]!;
     const index = result.indexOf(original);
     const ids = new Set(result.map((link) => link.id));

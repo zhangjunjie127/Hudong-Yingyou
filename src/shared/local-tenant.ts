@@ -2,6 +2,7 @@ export const LOCAL_TENANT_MODE = "local-tenant";
 export const LOCAL_TENANT_API = "/api/local-auth";
 export const LOCAL_TENANT_WORKSPACE_API = "/api/local-workspace";
 export const LOCAL_TENANT_EMAIL_PATH = "/account/email";
+export const LOCAL_TENANT_ACCOUNT_PATH = "/account";
 export const LOCAL_TENANT_EMAIL_CHALLENGE_ACTION = "send_email_code";
 export const LOCAL_TENANT_TURNSTILE_ORIGIN =
   "https://challenges.cloudflare.com";

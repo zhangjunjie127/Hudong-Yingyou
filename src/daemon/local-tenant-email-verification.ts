@@ -74,10 +74,10 @@ export class LocalTenantEmailVerification {
     input: string,
   ): Promise<LocalTenantEmailCodeSent> {
     if (!this.sender) throw new LocalTenantEmailError("mail_unavailable", 503);
-    if (account.verifiedEmail)
-      throw new LocalTenantEmailError("already_verified", 409);
     const email = normalizeTenantEmail(input);
     if (!email) throw new LocalTenantEmailError("invalid_email", 400);
+    if (account.verifiedEmail?.toLowerCase() === email.toLowerCase())
+      throw new LocalTenantEmailError("already_verified", 409);
     if (this.accounts.hasVerifiedEmail(email))
       throw new LocalTenantEmailError("email_taken", 409);
     const now = Date.now();
@@ -128,7 +128,6 @@ export class LocalTenantEmailVerification {
     account: LocalTenantAccount,
     code: string,
   ): Promise<LocalTenantEmailStatus> {
-    if (account.verifiedEmail) return this.status(account);
     const challenge = this.#challenges.get(account.id);
     if (!challenge || !/^\d{6}$/.test(code))
       throw new LocalTenantEmailError("code_invalid", 400);

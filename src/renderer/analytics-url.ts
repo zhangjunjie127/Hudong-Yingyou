@@ -8,7 +8,6 @@ const FILE_URL = /file:\/\/[^\s"'<>]*/g;
 
 export function analyticsPath(route: AppRoute): string {
   switch (route.page) {
-    case "home": return "/";
     case "projects": return "/projects";
     case "settings": return route.pluginId ? "/settings/plugins/:id" : `/settings/${route.section}`;
     case "playtest": return "/playtest/:id";

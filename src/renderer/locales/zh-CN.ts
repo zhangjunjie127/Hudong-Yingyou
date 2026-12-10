@@ -591,11 +591,6 @@ const zhCN: typeof en = {
       "要从 PuTeng Game 移除“{{name}}”吗？“{{path}}”中的文件会保留在磁盘上。",
     confirmDelete: "要删除“{{name}}”吗？此操作无法撤销。",
   },
-  home: {
-    title: "今天想做点什么？",
-    placeholder: "描述你想做的游戏…",
-    startBlank: "从空白开始",
-  },
   projectType: {
     general: "通用游戏",
     "web-game": "网页游戏",
@@ -1033,7 +1028,6 @@ const zhCN: typeof en = {
     windowsInvalid: "Windows 工作台文件校验失败，请重新下载。",
     windowsZipFailed: "未能下载本次导出的作品 ZIP。",
     windowsSkill: "下载桌面 Codex 联调技能",
-    windowsStudio: "下载 Windows 抖音工作台",
     windowsExport: "导出一键导入 EXE",
     windowsAfterDownload: "Windows 双击打开后会自动拉起并编译抖音开发者工具。没填作品网址时，工作台会最小化在任务栏为模拟器提供本机播放器。",
     windowsExportHint: "在 Windows 上双击下载的 EXE，当前作品会自动以完整模式导入抖音开发者工具并开始编译。首次使用请在官方工具确认授权或信任提示。",
@@ -1048,7 +1042,6 @@ const zhCN: typeof en = {
     applyBeforePreview: "应用新的画面尺寸后，模拟器将自动预览。",
     waitForProject: "项目正在更新，完成后会自动预览。",
     inlineHint: "预览当前作品的画面、声音和分支。",
-    zipViewer: "预览抖音 ZIP",
     title: "抖音小程序成品预览",
     chooseZip: "打开导出 ZIP",
     openPackage: "预览互动影游",

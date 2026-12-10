@@ -26,7 +26,6 @@ vi.doMock(path.resolve("src/renderer/asset-canvas-quick-start.ts"), async origin
   ...(await original<typeof import("../src/renderer/asset-canvas-quick-start.js")>()),
   loadQuickStartModels: async () => undefined,
 }));
-const { Home } = await import("../src/renderer/home.js");
 const { ProjectsPage } = await import("../src/renderer/projects.js");
 const { GameStudioHome } = await import("../src/renderer/game-studio-home.js");
 const { AssetCanvasHome } = await import("../src/renderer/asset-canvas-home.js");
@@ -40,7 +39,6 @@ function Activity({ enabled = true }: { enabled?: boolean }) {
 }
 const noop = () => undefined;
 const pages = [
-  { name: "Home", type: "interactive-story", view: <Home onNavigate={noop} onCreate={noop} onOpen={noop} /> },
   { name: "Projects", type: "interactive-story", view: <ProjectsPage onNavigate={noop} onOpenProject={noop} onFiltersChange={noop} /> },
   { name: "Game Studio", type: "interactive-story", view: <GameStudioHome projectType="interactive-story" onNavigate={noop} onCreate={noop} onOpenProject={noop} /> },
   { name: "Asset Canvas", type: "asset-canvas", view: <AssetCanvasHome onNavigate={noop} onOpenProject={noop} /> },
@@ -67,9 +65,19 @@ afterEach(async () => {
 const tick = () => act(async () => vi.advanceTimersByTimeAsync(2_000));
 
 describe("project activity on project lists", () => {
-  it.each([pages[0], pages[2]])("$name no longer renders the example shelf", async ({ view }) => {
+  it.each([pages[1]])("$name no longer renders the example shelf", async ({ view }) => {
     await act(async () => root.render(view));
     expect(container.querySelector(".home-explore, .studio-examples")).toBeNull();
+  });
+
+  it("does not render Windows workbench download or Douyin ZIP preview links on Game Studio", async () => {
+    await act(async () => root.render(pages[1].view));
+    const headingLinks = Array.from(container.querySelectorAll(".studio-section-heading a"));
+    expect(headingLinks.some((link) => link.getAttribute("href")?.includes("DouyinWorkbench.exe"))).toBe(false);
+    expect(headingLinks.some((link) => link.getAttribute("href")?.includes("douyin-preview.html"))).toBe(false);
+    expect(container.textContent).not.toContain("下载 Windows 抖音工作台");
+    expect(container.textContent).not.toContain("预览抖音 ZIP");
+    expect(headingLinks.map((link) => link.textContent)).toEqual(["查看全部"]);
   });
 
   it.each(pages)("refreshes a generated name on $name without changing the cover", async ({ type, view }) => {
@@ -88,7 +96,7 @@ describe("project activity on project lists", () => {
   it("receives a name after a short turn between polls without extra project requests", async () => {
     const initial = { ...project("active", "web-game"), nameSource: "default" as const };
     listProjects.mockResolvedValue([initial]);
-    await act(async () => root.render(pages[1].view));
+    await act(async () => root.render(pages[0].view));
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     const calls = listProjects.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(60_000));

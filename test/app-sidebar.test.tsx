@@ -51,6 +51,16 @@ async function renderMenu() {
 
 it("opens only the latest three settings directly from the account name and avatar", async () => {
   const { trigger } = await renderMenu();
+  expect(
+    [...container.querySelectorAll("nav .home-nav-item")].map(
+      (item) => item.textContent,
+    ),
+  ).toEqual([
+    t("sidebar.projects"),
+    t("sidebar.library"),
+    t("projectType.interactive-story"),
+  ]);
+  expect(container.querySelector(".home-nav-icon-home")).toBeNull();
   expect(container.querySelector(".home-sidebar-brand span")?.textContent).toBe("PuTeng Game");
   expect(container.querySelector(".home-sidebar-brand img")?.getAttribute("alt")).toBe("PuTeng Game");
   expect(trigger.querySelector(".home-sidebar-avatar")).not.toBeNull();

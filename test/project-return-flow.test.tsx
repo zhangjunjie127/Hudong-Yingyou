@@ -29,6 +29,11 @@ vi.doMock(
 );
 vi.doMock(path.resolve("src/renderer/api.ts"), async (original) => ({
   ...(await original<typeof import("../src/renderer/api.js")>()),
+  getOnboardingState: async () => ({
+    version: 1,
+    status: "completed",
+    step: "connect",
+  }),
   listProjects: async () => [project],
   waitForRuntime: async () => undefined,
 }));
@@ -115,6 +120,18 @@ async function click(text: string) {
 }
 
 describe("project return flow", () => {
+  it.each(["", "#/", "#/interactive-story"])(
+    "opens directly on Interactive Story for %s and returns there",
+    async (initialHash) => {
+      window.history.replaceState(null, "", initialHash || "/");
+      window.location.hash = initialHash;
+      await act(async () => root.render(<App />));
+      await click("Open recent project");
+      await click("Back to Interactive Story");
+      expect(window.location.hash).toBe(initialHash || "#/");
+    },
+  );
+
   it.each(["Open recent project", "Create project"])(
     "returns to the studio after %s and project navigation",
     async (entry) => {

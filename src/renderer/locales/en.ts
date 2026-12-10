@@ -602,11 +602,6 @@ const en = {
       "Remove “{{name}}” from PuTeng Game? Files in “{{path}}” will remain on disk.",
     confirmDelete: "Delete “{{name}}”? This cannot be undone.",
   },
-  home: {
-    title: "What are we making today?",
-    placeholder: "Describe the game you want to create...",
-    startBlank: "Start blank",
-  },
   projectType: {
     general: "General Game",
     "web-game": "Web Game",
@@ -1046,7 +1041,6 @@ const en = {
     windowsInvalid: "The Windows download could not be verified. Please download it again.",
     windowsZipFailed: "Could not download the exported story ZIP.",
     windowsSkill: "Download the Codex testing skill",
-    windowsStudio: "Windows Douyin workbench",
     windowsExport: "Export Douyin IDE launcher (.exe)",
     windowsAfterDownload: "Double-click on Windows to open and compile in Douyin Developer Tools. Without a player URL, the workbench stays minimized on the taskbar to serve the local player.",
     windowsExportHint: "Double-click the downloaded EXE on Windows to open this story in Douyin Developer Tools in full mode and compile it. Confirm any first-time access or trust prompt inside the official IDE.",
@@ -1061,7 +1055,6 @@ const en = {
     applyBeforePreview: "Apply the new screen size to preview the story.",
     waitForProject: "The preview will start when the project update finishes.",
     inlineHint: "Preview the current story’s visuals, sound and choices.",
-    zipViewer: "Preview a Douyin ZIP",
     title: "Douyin mini program preview",
     chooseZip: "Open an exported ZIP",
     openPackage: "Preview an interactive story",

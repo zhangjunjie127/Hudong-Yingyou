@@ -2693,10 +2693,6 @@ select.settings-search-input {
   transition: background-color 120ms ease;
 }
 
-.home-nav-icon-home {
-  mask-image: url("./assets/sidebar/home.svg");
-  -webkit-mask-image: url("./assets/sidebar/home.svg");
-}
 .home-nav-icon-project {
   mask-image: url("./assets/sidebar/project.svg");
   -webkit-mask-image: url("./assets/sidebar/project.svg");

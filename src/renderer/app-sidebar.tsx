@@ -118,7 +118,6 @@ export function AppSidebar({ active, onNavigate }: AppSidebarProps) {
         <span>PuTeng Game</span>
       </div>
       <nav aria-label={t("sidebar.mainNavigation")}>
-        <NavigationItem active={active === "home"} icon="home" label={t("sidebar.home")} onClick={() => onNavigate("home")} />
         <NavigationItem active={active === "projects"} icon="project" label={t("sidebar.projects")} onClick={() => onNavigate("projects")} />
         <NavigationItem active={active === "library"} icon="library" label={t("sidebar.library")} onClick={() => onNavigate("library")} />
         <NavigationItem active={active === "interactive-story"} icon="interactive-story" label={t("projectType.interactive-story")} onClick={() => onNavigate("interactive-story")} />
@@ -213,7 +212,7 @@ function NavigationItem({
   onClick,
 }: {
   active: boolean;
-  icon: "home" | "project" | "library" | "interactive-story";
+  icon: "project" | "library" | "interactive-story";
   label: string;
   onClick: () => void;
 }) {

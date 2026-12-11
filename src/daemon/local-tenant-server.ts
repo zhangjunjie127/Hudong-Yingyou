@@ -1,3 +1,4 @@
+import { configuredOssClient, tenantOssStore } from "./tenant-oss.js";
 import { access, mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -61,6 +62,7 @@ async function serve(root: string): Promise<void> {
     );
     return () => [];
   });
+  const oss = await configuredOssClient(process.env.HUDONG_OSS_CONFIG);
   const workers = new Map<string, Promise<LocalTenantWorker>>();
   let stopping = false;
 
@@ -74,6 +76,7 @@ async function serve(root: string): Promise<void> {
       repository,
       account,
       modelsFor(account.id),
+      oss ? tenantOssStore(oss, account.id) : undefined,
     );
     workers.set(account.id, started);
     void started

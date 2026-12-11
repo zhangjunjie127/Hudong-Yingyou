@@ -1,3 +1,4 @@
+import { MAX_OSS_VIDEO_BYTES, videoFileHeaderMatches } from "./tenant-media.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -7,8 +8,8 @@ import { VIDEO_PART_BYTES, VIDEO_UPLOAD_TYPES, type VideoUploadType } from "../s
 import { AssetLibraryError, type AssetLibrary } from "./asset-library.js";
 import { workspaceMediaInfo } from "./workspace.js";
 
-type Metadata = { name: string; mediaType: VideoUploadType; size: number; duration?: number };
-type Upload = Metadata & { file: string; parts: Map<number, string>; tail: Promise<void>; touched: number; result?: LibraryAsset };
+type Metadata = { name: string; mediaType: VideoUploadType; size: number; duration?: number; direct?: boolean };
+type Upload = Metadata & { file: string; direct?: boolean; parts: Map<number, string>; tail: Promise<void>; touched: number; result?: LibraryAsset };
 const ttl = 60 * 60 * 1000;
 const partSize = VIDEO_PART_BYTES;
 const route = "/library/video-uploads";
@@ -17,13 +18,18 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
   const directory = path.join(dataDirectory, "library", "video-uploads");
   const active = new Map<string, Upload>();
   let initialized: Promise<void> | undefined;
+  async function discard(id: string, u: Upload) {
+    if (u.direct) await library.remote!.release(id, u.result?.id === id);
+    else await rm(u.file, { force: true });
+  }
   async function sweep() {
     const cutoff = Date.now() - ttl;
     for (const [id, upload] of active) {
       if (upload.touched >= cutoff) continue;
       await upload.tail;
-      if (upload.touched >= cutoff || !active.delete(id)) continue;
-      await rm(upload.file, { force: true });
+      if (upload.touched >= cutoff) continue;
+      await discard(id, upload);
+      active.delete(id);
     }
     // A worker may have exited mid-upload. Remove only expired staging files.
     for (const name of await readdir(directory).catch(() => [] as string[])) {
@@ -37,7 +43,7 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
   timer.unref();
   app.addHook("onClose", async () => {
     clearInterval(timer);
-    await Promise.all([...active.values()].map(async u => { await u.tail; await rm(u.file, { force: true }); }));
+    await Promise.all([...active].map(async ([id, u]) => { await u.tail; await discard(id, u); }));
   });
   // Network transfers overlap; serialize short disk writes and the final commit per upload.
   function run<T>(id: string, operation: (u: Upload) => Promise<T>): Promise<T> {
@@ -53,7 +59,7 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
   }
   app.post<{ Body: Metadata }>(route, {
     schema: { body: { type: "object", additionalProperties: false, required: ["name", "mediaType", "size"], properties: {
-      name: { type: "string", minLength: 1, maxLength: 200 }, mediaType: { enum: [...VIDEO_UPLOAD_TYPES] },
+      direct: { type: "boolean" }, name: { type: "string", minLength: 1, maxLength: 200 }, mediaType: { enum: [...VIDEO_UPLOAD_TYPES] },
       size: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, duration: { type: "number", minimum: 0 },
     } } },
   }, async (req, reply) => {
@@ -66,12 +72,20 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
     const id = randomUUID();
     const file = path.join(directory, id + ".part");
     // Reserve the slot before yielding to another create request.
-    active.set(id, { file, name, size, mediaType, duration, touched: Date.now(), parts: new Map(), tail: Promise.resolve() });
-    try { await (await open(file, "wx", 0o600)).close(); } catch (err) { active.delete(id); throw err; }
+    const direct = !!(library.remote && req.body.direct && size <= MAX_OSS_VIDEO_BYTES);
+    active.set(id, { direct, file, name, size, mediaType, duration, touched: Date.now(), parts: new Map(), tail: Promise.resolve() });
+    try {
+      if (direct) {
+        const partUrls = await library.remote!.begin(id, size, mediaType);
+        return reply.code(201).header("cache-control", "no-store").send({ id, partUrls });
+      }
+      await (await open(file, "wx", 0o600)).close();
+    } catch (err) { active.delete(id); throw err; }
     return reply.code(201).send({ id });
   });
   app.put<{ Params: { id: string; part: string }; Body: Buffer }>(route + "/:id/parts/:part", { bodyLimit: partSize }, async (req, reply) => {
     await run(req.params.id, async u => {
+      if (u.direct) throw new AssetLibraryError("Use the direct part URL.", 409);
       const n = Number(req.params.part), offset = n * partSize, body = req.body;
       if (!/^\d+$/.test(req.params.part) || !Number.isSafeInteger(offset) || offset >= u.size ||
           !Buffer.isBuffer(body) || body.length !== Math.min(partSize, u.size - offset))
@@ -81,7 +95,7 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
         if (u.parts.get(n) !== digest) throw new AssetLibraryError("Video part differs from the accepted part.", 409);
         return;
       }
-      if (n === 0 && !(u.mediaType === "video/webm" ? body.subarray(0, 4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3])) : body.subarray(4, 8).toString("ascii") === "ftyp"))
+      if (n === 0 && !videoFileHeaderMatches(u.mediaType, body))
         throw new AssetLibraryError("File data does not match its video type.", 400);
       const handle = await open(u.file, "r+");
       try {
@@ -97,6 +111,11 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
   });
   app.post<{ Params: { id: string } }>(route + "/:id/finish", async req => run(req.params.id, async u => {
     if (u.result) return u.result;
+    if (u.direct) {
+      await library.remote!.finish(req.params.id);
+      u.result = await library.addRemoteVideo(req.params.id, u.name, u.size, u.duration);
+      return u.result;
+    }
     if (u.parts.size !== Math.ceil(u.size / partSize)) throw new AssetLibraryError("Video upload is incomplete.", 409);
     u.result = await library.addFile(u.name, u.file, { origin: "uploaded", duration: u.duration }, true);
     await rm(u.file, { force: true });
@@ -104,7 +123,7 @@ export function registerVideoUploads(app: FastifyInstance, dataDirectory: string
   }));
   app.delete<{ Params: { id: string } }>(route + "/:id", async (req, reply) => {
     if (active.has(req.params.id)) await run(req.params.id, async u => {
-      await rm(u.file, { force: true });
+      await discard(req.params.id, u);
       active.delete(req.params.id);
     });
     return reply.code(204).send();

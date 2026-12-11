@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { type TenantVideoStore, mediaId } from "./tenant-media.js";
+import { createReadStream, createWriteStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LibraryAsset, LibraryAssetCategory, LibraryAssetOrigin, LibraryAssetPurpose, LibrarySourceFolderCategory, LibrarySourceFolders } from "../shared/contracts.js";
@@ -41,7 +43,9 @@ export class AssetLibrary {
   #mutationChain = Promise.resolve();
   readonly #digests = new WeakMap<LibraryAsset, Promise<string | undefined>>();
 
-  constructor(dataDirectory: string) {
+  readonly #downloads = new Map<string, Promise<void>>();
+
+  constructor(dataDirectory: string, readonly remote?: TenantVideoStore) {
     const directory = path.join(dataDirectory, "library");
     this.#filesDirectory = path.join(directory, "files");
     this.#metadataFile = path.join(directory, "assets.json");
@@ -396,6 +400,40 @@ export class AssetLibrary {
     });
   }
 
+  async addRemoteVideo(id: string, name: string, size: number, duration?: number): Promise<LibraryAsset> {
+    return this.#mutate(async () => {
+      const media = workspaceMediaInfo(name);
+      if (!this.remote || !mediaId.test(id) || !media || media.mediaType !== "video") throw new AssetLibraryError("Invalid remote video.", 400);
+      const existing = this.get(id);
+      if (existing) {
+        if (existing.storage !== "oss" || existing.size !== size) throw new AssetLibraryError("Conflicting media ID.", 409);
+        return existing;
+      }
+      const identical = await this.#identicalAsset(name, size, "video", async () => {
+        const hash = createHash("sha256");
+        for await (const bytes of await this.remote!.read(id)) hash.update(bytes);
+        return hash.digest("hex");
+      });
+      if (identical) return this.#reuse(identical, { origin: "uploaded" });
+      const asset: LibraryAsset = { id, name, ...media, size, duration, storage: "oss", createdAt: new Date().toISOString(), saved: true, origin: "uploaded", purpose: "asset" };
+      const state = { ...this.#state, assets: [...this.#state.assets, asset] };
+      await this.#write(state);
+      this.#state = state;
+      return asset;
+    });
+  }
+
+  /** Server-only consumers (exports, imports) need a path. Browser playback never populates this cache. */
+  async #materialize(asset: LibraryAsset, destination: string): Promise<void> {
+    if (!this.remote) throw new AssetLibraryError("Remote media storage is unavailable.", 503);
+    const temporary = destination + "." + randomUUID() + ".tmp";
+    try {
+      await pipeline(await this.remote.read(asset.id), createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
+      if ((await stat(temporary)).size !== asset.size || !this.get(asset.id)) throw new AssetLibraryError("Remote video is incomplete or was deleted.", 409);
+      await rename(temporary, destination);
+    } finally { await rm(temporary, { force: true }); }
+  }
+
   async content(id: string): Promise<{ asset: LibraryAsset; absolutePath: string }> {
     const asset = this.get(id);
     if (!asset) throw new AssetLibraryError("Library asset not found", 404);
@@ -403,8 +441,14 @@ export class AssetLibrary {
     try {
       if (!(await lstat(absolutePath)).isFile()) throw new AssetLibraryError("Library asset content not found", 404);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new AssetLibraryError("Library asset content not found", 404);
-      throw error;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (asset.storage !== "oss") throw new AssetLibraryError("Library asset content not found", 404);
+      let work = this.#downloads.get(id);
+      if (!work) {
+        work = this.#materialize(asset, absolutePath).finally(() => this.#downloads.delete(id));
+        this.#downloads.set(id, work);
+      }
+      await work;
     }
     return { asset, absolutePath };
   }
@@ -441,6 +485,11 @@ export class AssetLibrary {
     await this.#mutate(async () => {
       const asset = this.get(id);
       if (!asset) throw new AssetLibraryError("Library asset not found", 404);
+      if (asset.storage === "oss") {
+        if (!this.remote) throw new AssetLibraryError("Remote media storage is unavailable.", 503);
+        await this.remote.remove(id);
+        await this.#downloads.get(id)?.catch(() => {});
+      }
       const sources = Object.fromEntries(Object.entries(this.#state.sources).filter(([, assetId]) => assetId !== id));
       const state = { ...this.#state, assets: this.#state.assets.filter((candidate) => candidate.id !== id), sources };
       await this.#write(state);
@@ -498,7 +547,7 @@ export class AssetLibrary {
     if (!digest) {
       digest = (async () => {
         const hash = createHash("sha256");
-        for await (const bytes of createReadStream(this.#contentPath(asset.id, asset.name))) hash.update(bytes);
+        for await (const bytes of createReadStream((await this.content(asset.id)).absolutePath)) hash.update(bytes);
         return hash.digest("hex");
       })().catch(() => { this.#digests.delete(asset); return undefined; });
       this.#digests.set(asset, digest);
@@ -541,7 +590,7 @@ export class AssetLibrary {
   }
 
   async #withDimensions(asset: LibraryAsset): Promise<LibraryAsset> {
-    if (asset.width !== undefined || (asset.mediaType !== "image" && asset.mediaType !== "video")) return asset;
+    if (asset.storage === "oss" || asset.width !== undefined || (asset.mediaType !== "image" && asset.mediaType !== "video")) return asset;
     const dimensions = await readMediaDimensions(this.#contentPath(asset.id, asset.name));
     return dimensions ? { ...asset, ...dimensions } : asset;
   }
@@ -625,6 +674,7 @@ function isLibraryAsset(value: unknown): value is LibraryAsset {
   if (!value || typeof value !== "object") return false;
   const asset = value as Partial<LibraryAsset>;
   return typeof asset.id === "string" && Boolean(asset.id) && typeof asset.name === "string" && Boolean(asset.name) &&
+    (asset.storage === undefined || asset.storage === "oss" && asset.mediaType === "video" && mediaId.test(asset.id)) &&
     typeof asset.size === "number" && asset.size >= 0 &&
     (asset.mediaType === "image" || asset.mediaType === "video" || asset.mediaType === "audio" || asset.mediaType === "model") &&
     typeof asset.contentType === "string" && typeof asset.createdAt === "string" && Number.isFinite(Date.parse(asset.createdAt)) &&

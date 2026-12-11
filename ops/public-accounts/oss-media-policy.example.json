@@ -1,0 +1,16 @@
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "oss:PutObject",
+        "oss:GetObject",
+        "oss:DeleteObject",
+        "oss:ListParts",
+        "oss:AbortMultipartUpload"
+      ],
+      "Resource": ["acs:oss:*:*:YOUR-BUCKET/hudong-media/v1/*"]
+    }
+  ]
+}

@@ -19,8 +19,8 @@ export async function uploadVideoParts(
   file: File, mediaType: VideoUploadType, duration: number | undefined, send: Send,
   onProgress?: (uploaded: number, total: number) => void,
 ): Promise<LibraryAsset> {
-  const { id } = await send<{ id: string }>("/library/video-uploads", {
-    method: "POST", body: JSON.stringify({ name: file.name, size: file.size, mediaType, duration }),
+  const { id, partUrls } = await send<{ id: string; partUrls?: string[] }>("/library/video-uploads", {
+    method: "POST", body: JSON.stringify({ direct: true, name: file.name, size: file.size, mediaType, duration }),
   });
   const base = "/library/video-uploads/" + encodeURIComponent(id);
   const controller = new AbortController();
@@ -32,7 +32,15 @@ export async function uploadVideoParts(
       const index = next++;
       const start = index * VIDEO_PART_BYTES;
       const body = file.slice(start, Math.min(file.size, start + VIDEO_PART_BYTES));
-      await retry(() => send(base + "/parts/" + index, {
+      if (partUrls) {
+        const url = partUrls[index];
+        if (!url || new URL(url).protocol !== "https:") throw new Error("Invalid direct video part URL.");
+        await retry(async () => {
+          const response = await fetch(url, { method: "PUT", body, headers: { "content-type": "application/octet-stream" },
+            credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal });
+          if (!response.ok) throw Object.assign(new Error("Direct video part upload failed."), {status:response.status});
+        }, controller.signal);
+      } else await retry(() => send(base + "/parts/" + index, {
         method: "PUT", headers: { "content-type": "application/octet-stream" }, body, signal: controller.signal,
       }), controller.signal);
       uploaded += body.size;

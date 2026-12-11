@@ -176,6 +176,7 @@ import {
 } from "./playable-thumbnails.js";
 
 export interface AppOptions {
+  tenantMedia?: import("./tenant-media.js").TenantVideoStore;
   dataDirectory?: string;
   piAgentDirectory?: string;
   logger?: boolean;
@@ -609,7 +610,7 @@ export function createApp(options: AppOptions = {}) {
   const piAgentDirectory = options.piAgentDirectory ?? process.env.PI_CODING_AGENT_DIR ?? path.join(dataDirectory, "pi-agent");
   const conversationImages = new ConversationImageStore(path.join(dataDirectory, "cache", "conversation-images"));
   const events = new RuntimeEventBus(1_000, (event) => conversationImages.event(event));
-  const library = new AssetLibrary(dataDirectory);
+  const library = new AssetLibrary(dataDirectory, options.tenantMedia);
   const projects = new ProjectManager(dataDirectory, library);
   const attachments = new AgentAttachmentStore();
   const conversations = new ConversationManager(conversationImages);
@@ -2547,6 +2548,10 @@ export function createApp(options: AppOptions = {}) {
 
   app.get<{ Params: { assetId: string } }>("/library/assets/:assetId/content", async (request, reply) => {
     try {
+      if (library.get(request.params.assetId)?.storage === "oss" && library.remote) {
+        const signed = await library.remote.readUrl(request.params.assetId, request.method === "HEAD" ? "HEAD" : "GET");
+        return reply.header("cache-control", "private, no-store").header("referrer-policy", "no-referrer").redirect(signed, 307);
+      }
       const { asset, absolutePath } = await library.content(request.params.assetId);
       reply.type(asset.contentType)
         // Players need byte ranges to stream and seek a video instead of waiting

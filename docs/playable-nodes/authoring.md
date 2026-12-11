@@ -579,7 +579,9 @@ always returns to **Play**.
   variants share one preset and use **Button shape**; click presets share one
   entry with selectable press, idle-hint, bounce, float, glow, hover-lift,
   result, or selected-state feedback. Swipe presets share one entry with
-  separate background and success-disappearance options.
+  separate background and success-disappearance options. A horizontal
+  two-way swipe starts with its handle at the left; a one-way swipe starts at
+  the end opposite its configured direction.
   Expanding hint and each navigation action remain distinct.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's

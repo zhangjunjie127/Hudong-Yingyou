@@ -2,17 +2,22 @@ import type { CSSProperties } from "react";
 import type { PlayableAssetDefinition } from "../shared/playable-nodes.js";
 import {
   PLAYABLE_BUTTON_PRESET_STYLE,
+  type PlayableButtonTheme,
   PLAYABLE_MOTION_ATTRIBUTES,
   playableButtonThemeStyle,
   playableSystemButtonArt,
 } from "../shared/playable-motion.js";
+import { INDUSTRIAL_BUTTON_ART } from "../shared/industrial-button-art.generated.js";
 import { useWorkspaceAssetUrl } from "./use-workspace-asset-url.js";
 
 export interface PlayableNodeButtonPreview {
   id: string;
   label: string;
   asset?: PlayableAssetDefinition;
-  theme?: "ancient";
+  theme?: PlayableButtonTheme;
+  prompt?: boolean;
+  promptIndicator?: string;
+  promptFrame?: string;
   style: CSSProperties;
 }
 
@@ -43,6 +48,9 @@ export function getPlayableNodeButtonPreviews(
     const previewAsset = asset?.type === "image" ? asset : undefined;
     const style = buttonStyle(button);
     const buttonTheme = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme);
+    const buttonVariant = button.getAttribute(
+      PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
+    );
     const hasCustomBackgroundImage = /url\s*\(/i.test(button.style.backgroundImage);
     if (
       buttonTheme === "modern" &&
@@ -51,8 +59,14 @@ export function getPlayableNodeButtonPreviews(
     ) {
       Object.assign(style, playableButtonThemeStyle("modern"));
     }
+    if (
+      buttonTheme === "industrial" &&
+      !assetId &&
+      !hasCustomBackgroundImage
+    )
+      Object.assign(style, playableButtonThemeStyle("industrial"));
 
-    let isAncient = false;
+    let previewTheme: PlayableButtonTheme | undefined;
     if (previewAsset) {
       style.background = "transparent";
       style.border ||= PLAYABLE_BUTTON_PRESET_STYLE.border;
@@ -61,7 +75,7 @@ export function getPlayableNodeButtonPreviews(
     } else {
       const systemArt = playableSystemButtonArt(button);
       if (systemArt) {
-        isAncient = buttonTheme === "ancient";
+        previewTheme = buttonTheme as PlayableButtonTheme;
         delete style.background;
         style.backgroundColor = "transparent";
         style.backgroundImage = `url("${systemArt.default}")`;
@@ -69,7 +83,7 @@ export function getPlayableNodeButtonPreviews(
         style.backgroundPosition = "center";
         style.backgroundRepeat = "no-repeat";
         style.border = "0";
-        style.color = isAncient
+        style.color = buttonTheme === "ancient"
           ? "#4b3828"
           : style.color || PLAYABLE_BUTTON_PRESET_STYLE.color;
       } else if (hasCustomBackgroundImage) {
@@ -87,7 +101,14 @@ export function getPlayableNodeButtonPreviews(
         id: `${signal}-${index}`,
         label,
         ...(previewAsset ? { asset: previewAsset } : {}),
-        ...(isAncient ? { theme: "ancient" as const } : {}),
+        ...(previewTheme ? { theme: previewTheme } : {}),
+        ...(buttonTheme === "industrial" && buttonVariant === "prompt"
+          ? {
+              prompt: true,
+              promptIndicator: INDUSTRIAL_BUTTON_ART.promptIndicator,
+              promptFrame: INDUSTRIAL_BUTTON_ART.promptFrame,
+            }
+          : {}),
         style,
       },
     ];
@@ -131,13 +152,19 @@ function PlayableNodeButtonPreviewItem({
   );
   return (
     <span
-      className={`playable-node-button-preview${preview.theme === "ancient" ? " is-ancient" : ""}`}
+      className={`playable-node-button-preview${preview.theme === "ancient" ? " is-ancient" : ""}${preview.theme === "industrial" ? " is-industrial" : ""}${preview.prompt ? " has-prompt" : ""}`}
       role="listitem"
       aria-label={preview.label}
       title={preview.label}
       style={preview.style}
     >
       {image.url ? <img src={image.url} alt="" draggable={false} /> : null}
+      {preview.prompt ? (
+        <span className="playable-node-button-preview-prompt" aria-hidden="true">
+          <img src={preview.promptIndicator} alt="" draggable={false} />
+          <img src={preview.promptFrame} alt="" draggable={false} />
+        </span>
+      ) : null}
       <span>{preview.label}</span>
     </span>
   );

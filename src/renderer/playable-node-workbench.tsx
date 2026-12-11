@@ -3038,7 +3038,7 @@ function builtInButtonPreset(
       timeoutDuration: 10,
       ...(signal ? { signal } : {}),
       ...(timeoutSignal ? { timeoutSignal } : {}),
-      swipeBehavior: "one-way",
+      swipeBehavior: "two-way",
       feedback: "none",
     };
   return {
@@ -3094,6 +3094,8 @@ function buttonThemeName(
       return t("playableWorkbench.buttonThemeAncient");
     case "modern":
       return t("playableWorkbench.buttonThemeModern");
+    case "industrial":
+      return t("playableWorkbench.buttonThemeIndustrial");
     default:
       return t("playableWorkbench.buttonThemeSystem");
   }
@@ -3244,6 +3246,8 @@ function MotionLibraryPopover({
   const [kind, setKind] = useState<PlayableMotionKind>("progress-bar");
   const [buttonTheme, setButtonTheme] =
     useState<NonNullable<PlayableMotionConfig["buttonTheme"]>>("system");
+  const [buttonVariant, setButtonVariant] =
+    useState<PlayableMotionConfig["buttonVariant"]>();
   const [buttonShape, setButtonShape] = useState<"rectangle" | "circle">("rectangle");
   const [swipeStyle, setSwipeStyle] =
     useState<NonNullable<PlayableMotionConfig["swipeStyle"]>>("base");
@@ -3277,8 +3281,8 @@ function MotionLibraryPopover({
   const [barAssetOffsetY, setBarAssetOffsetY] = useState(0);
   const [barLayer, setBarLayer] = useState<"bottom" | "top">("top");
   const [pressedAssetId, setPressedAssetId] = useState(sourcePressedAssetId);
-  const [swipeBehavior, setSwipeBehavior] =
-    useState<NonNullable<PlayableMotionConfig["swipeBehavior"]>>("one-way");
+  const swipeBehavior: NonNullable<PlayableMotionConfig["swipeBehavior"]> =
+    "two-way";
   const [disappearAfterSwipe, setDisappearAfterSwipe] = useState(false);
   const [buttonExitKind, setButtonExitKind] = useState<
     "individual" | "shared" | "interaction"
@@ -3330,6 +3334,7 @@ function MotionLibraryPopover({
       id && signals.some((item) => item.id === id) ? id : "";
     if (config) {
       setButtonTheme(config.buttonTheme ?? "system");
+      setButtonVariant(config.buttonVariant);
       const shape = buttonShapeForMotion(config);
       setButtonShape(shape);
       setSwipeStyle(
@@ -3337,14 +3342,18 @@ function MotionLibraryPopover({
       );
       setKind(config.kind);
       setEffectPreset(
-        config.kind === "button-feedback" &&
-          config.feedback === "ripple-hint"
-          ? "builtin:button-feedback-ripple"
-          : `builtin:${config.kind}`,
+        config.buttonVariant === "option"
+          ? "builtin:button-option"
+          : config.buttonVariant === "prompt"
+            ? "builtin:button-prompt"
+            : config.kind === "button-feedback" &&
+                config.feedback === "ripple-hint"
+              ? "builtin:button-feedback-ripple"
+              : `builtin:${config.kind}`,
       );
       setMode(config.mode);
       setDuration(String(config.duration));
-      const nextSwipeBehavior = config.swipeBehavior ?? "one-way";
+      const nextSwipeBehavior = "two-way";
       setInteraction(
         nextSwipeBehavior === "two-way" && config.interaction === "swipe-right"
           ? "swipe-left"
@@ -3362,7 +3371,6 @@ function MotionLibraryPopover({
       setBarAssetOffsetX(config.barAssetOffsetX ?? 0);
       setBarAssetOffsetY(config.barAssetOffsetY ?? 0);
       setBarLayer(config.barLayer ?? "top");
-      setSwipeBehavior(config.swipeBehavior ?? "one-way");
       setDisappearAfterSwipe(config.disappearAfterSwipe ?? false);
       setFeedback(
         config.feedback ??
@@ -3392,6 +3400,7 @@ function MotionLibraryPopover({
       );
     } else if (selection) {
       setButtonTheme("system");
+      setButtonVariant(undefined);
       setButtonShape("rectangle");
       setSwipeStyle("base");
       const nextKind =
@@ -3403,7 +3412,6 @@ function MotionLibraryPopover({
       setBarAssetOffsetX(0);
       setBarAssetOffsetY(0);
       setBarLayer("top");
-      setSwipeBehavior("one-way");
       setDisappearAfterSwipe(false);
       setFeedback(selection.tag === "button" ? "hover-press" : "none");
       const successSignal = connected(selection.signal) || signals[0]?.id || "";
@@ -3416,6 +3424,7 @@ function MotionLibraryPopover({
       );
     } else {
       setButtonTheme("system");
+      setButtonVariant(undefined);
       setButtonShape("rectangle");
       setSwipeStyle("base");
       setKind("progress-bar");
@@ -3425,7 +3434,6 @@ function MotionLibraryPopover({
       setBarAssetOffsetX(0);
       setBarAssetOffsetY(0);
       setBarLayer("top");
-      setSwipeBehavior("one-way");
       setDisappearAfterSwipe(false);
       setFeedback("none");
       setSignal(signals[0]?.id ?? "");
@@ -3439,6 +3447,7 @@ function MotionLibraryPopover({
   const config: PlayableMotionConfig = {
     kind,
     buttonTheme,
+    ...(buttonVariant ? { buttonVariant } : {}),
     ...(buttonAction === "back" ? {} : { buttonShape }),
     mode:
       kind === "button-feedback"
@@ -3499,7 +3508,7 @@ function MotionLibraryPopover({
     ...(kind === "swipe-button"
       ? {
           swipeStyle,
-          swipeBehavior,
+          swipeBehavior: "two-way",
           ...(swipeRailAssetId ? { swipeAssetId: swipeRailAssetId } : {}),
           ...(swipeThumbAssetId ? { swipeThumbAssetId } : {}),
           ...(disappearAfterSwipe ? { disappearAfterSwipe: true } : {}),
@@ -3604,6 +3613,7 @@ function MotionLibraryPopover({
 
   const setConfigFields = (presetConfig: PlayableMotionConfig) => {
     setButtonTheme(presetConfig.buttonTheme ?? "system");
+    setButtonVariant(presetConfig.buttonVariant);
     setButtonShape(
       buttonShapeForMotion(presetConfig, buttonShape),
     );
@@ -3620,13 +3630,10 @@ function MotionLibraryPopover({
         : presetConfig.mode,
     );
     setDuration(String(presetConfig.duration));
-    const nextSwipeBehavior = presetConfig.swipeBehavior ?? "one-way";
     setInteraction(
-      nextSwipeBehavior === "two-way" &&
-        presetConfig.interaction === "swipe-right"
+      presetConfig.interaction === "swipe-right"
         ? "swipe-left"
-        : nextSwipeBehavior === "two-way" &&
-            presetConfig.interaction === "swipe-down"
+        : presetConfig.interaction === "swipe-down"
           ? "swipe-up"
           : (presetConfig.interaction ?? "click"),
     );
@@ -3641,7 +3648,6 @@ function MotionLibraryPopover({
     setBarAssetId(presetConfig.barAssetId);
     setBarAssetScale(presetConfig.barAssetScale ?? 100);
     setBarLayer(presetConfig.barLayer ?? "top");
-    setSwipeBehavior(presetConfig.swipeBehavior ?? "one-way");
     setDisappearAfterSwipe(presetConfig.disappearAfterSwipe ?? false);
     const successSignal =
       presetConfig.signal &&
@@ -3693,7 +3699,10 @@ function MotionLibraryPopover({
             ...(!imageAdaptedBackButton ? { buttonShape: shape } : {}),
           };
     const normalizedPreset =
-      value.startsWith("builtin:button-feedback-prompt:") ||
+      value === "builtin:button-option" ||
+      value === "builtin:button-prompt"
+        ? value
+        : value.startsWith("builtin:button-feedback-prompt:") ||
       value.startsWith("builtin:button-feedback-bounce")
         ? "builtin:button-feedback"
         : value.startsWith("builtin:swipe-button")
@@ -3704,6 +3713,22 @@ function MotionLibraryPopover({
   };
   const loadPreset = (value: string) => {
     if (value.startsWith("builtin:")) {
+      if (value === "builtin:button-option") {
+        applyPreset(value, {
+          ...builtInButtonPreset("button-feedback", selection, signals),
+          buttonVariant: "option",
+          feedback: "hover-press",
+        });
+        return;
+      }
+      if (value === "builtin:button-prompt") {
+        applyPreset(value, {
+          ...builtInButtonPreset("button-feedback", selection, signals),
+          buttonVariant: "prompt",
+          feedback: "idle-pulse-hover-press",
+        });
+        return;
+      }
       const actionPreset =
         /^builtin:button-(new-game|continue|story-map)(?::(rectangle|circle))?$/.exec(value);
       if (actionPreset && !selection) {
@@ -4094,6 +4119,7 @@ function MotionLibraryPopover({
             <option value="system">{t("playableWorkbench.buttonThemeSystem")}</option>
             <option value="ancient">{t("playableWorkbench.buttonThemeAncient")}</option>
             <option value="modern">{t("playableWorkbench.buttonThemeModern")}</option>
+            <option value="industrial">{t("playableWorkbench.buttonThemeIndustrial")}</option>
           </select>
         </label>
       ) : null}
@@ -4138,6 +4164,12 @@ function MotionLibraryPopover({
           <optgroup label={t("playableWorkbench.clickPresets")}>
             <option value="builtin:button-feedback">
               {themedPresetLabel(t("playableWorkbench.clickPreset"), buttonTheme)}
+            </option>
+            <option value="builtin:button-option">
+              {themedPresetLabel(t("playableWorkbench.optionPreset"), buttonTheme)}
+            </option>
+            <option value="builtin:button-prompt">
+              {themedPresetLabel(t("playableWorkbench.promptClickPreset"), buttonTheme)}
             </option>
             <option value="builtin:button-feedback-ripple">
               {themedPresetLabel(translateText("Expanding hint button", readLanguage()), buttonTheme)}
@@ -4309,28 +4341,6 @@ function MotionLibraryPopover({
       mode === "interactive" &&
       kind !== "hold-charge" ? (
         <>
-          {kind === "swipe-button" ? (
-            <label>
-              <span>{translateText("Swipe behavior")}</span>
-              <select
-                aria-label={translateText("Swipe behavior")}
-                value={swipeBehavior}
-                onChange={(event) => {
-                  const next = event.target.value as NonNullable<
-                    PlayableMotionConfig["swipeBehavior"]
-                  >;
-                  setSwipeBehavior(next);
-                  if (next === "two-way") {
-                    if (interaction === "swipe-right") setInteraction("swipe-left");
-                    if (interaction === "swipe-down") setInteraction("swipe-up");
-                  }
-                }}
-              >
-                <option value="one-way">{translateText("One-way drag")}</option>
-                <option value="two-way">{translateText("Two-way drag")}</option>
-              </select>
-            </label>
-          ) : null}
           <label>
             <span>
               {translateText(
@@ -4734,10 +4744,22 @@ function MotionLibraryPopover({
       kind !== "button-feedback" &&
       !isBounceClickPreset ? (
         <label className="playable-preview-motion-exit">
-          <span>{translateText(mode === "visual" ? "After playback" : "After success")}</span>
+          <span>
+            {translateText(
+              kind === "swipe-button"
+                ? "Correct exit"
+                : mode === "visual"
+                  ? "After playback"
+                  : "After success",
+            )}
+          </span>
           <select
             value={signal}
-            aria-label={translateText("Success or auto-continue exit")}
+            aria-label={translateText(
+              kind === "swipe-button"
+                ? "Correct exit"
+                : "Success or auto-continue exit",
+            )}
             onChange={(event) => setSignal(event.target.value)}
           >
             <option value="" disabled>
@@ -4759,10 +4781,18 @@ function MotionLibraryPopover({
       ) : null}
       {kind !== "button-feedback" && mode === "interactive" ? (
         <label>
-          <span>{translateText("On timeout, go to")}</span>
+          <span>
+            {translateText(
+              kind === "swipe-button"
+                ? "Incorrect exit (no swipe or incomplete)"
+                : "On timeout, go to",
+            )}
+          </span>
           <select
             value={timeoutSignal}
-            aria-label={translateText("Timeout exit")}
+            aria-label={translateText(
+              kind === "swipe-button" ? "Incorrect exit" : "Timeout exit",
+            )}
             onChange={(event) => setTimeoutSignal(event.target.value)}
           >
             <option value="" disabled>

@@ -19,6 +19,7 @@ import {
   playableElementTransformScale,
   removePlayableSignalAttributes,
   stripRemovedButtonEffectAttributesFromHtml,
+  playableSystemButtonArt,
   setPlayableElementAttributes,
   setPlayableContinueWithoutInput,
   setPlayableNoInputMode,
@@ -26,6 +27,7 @@ import {
 } from "../src/shared/playable-motion.js";
 import { SYSTEM_BUTTON_ART, SYSTEM_BUTTON_PROGRESS } from "../src/shared/system-button-art.generated.js";
 import { ANCIENT_BUTTON_ART } from "../src/shared/ancient-button-art.generated.js";
+import { INDUSTRIAL_BUTTON_ART } from "../src/shared/industrial-button-art.generated.js";
 
 it.each(["scifi", "cartoon", "realistic"])(
   "treats the retired %s theme as system while keeping interaction and custom artwork",
@@ -188,6 +190,58 @@ it("does not show a hover state on system swipe-button presets", () => {
   button.dispatchEvent(new Event("pointerenter"));
   expect(button.style.backgroundImage).toBe(defaultImage);
 
+  cleanup();
+});
+
+it("uses industrial click, option and prompt layers", () => {
+  const button = document.createElement("button");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, "industrial");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "button-feedback");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.mode, "visual");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.duration, "0.1");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback, "hover-press");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonVariant, "option");
+  expect(playableSystemButtonArt(button)).toEqual({
+    default: INDUSTRIAL_BUTTON_ART.optionDefault,
+    focus: INDUSTRIAL_BUTTON_ART.optionDefault,
+    pressed: INDUSTRIAL_BUTTON_ART.optionPressed,
+  });
+
+  button.removeAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonVariant);
+  expect(playableSystemButtonArt(button)?.default).toBe(
+    INDUSTRIAL_BUTTON_ART.clickDefault,
+  );
+  expect(playableSystemButtonArt(button)?.pressed).toBe(
+    INDUSTRIAL_BUTTON_ART.clickPressed,
+  );
+
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonVariant, "prompt");
+  button.setAttribute(
+    PLAYABLE_MOTION_ATTRIBUTES.feedback,
+    "idle-pulse-hover-press",
+  );
+  const cleanup = mountPlayableMotionElement(button, {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: {
+      emit: async () => {},
+      fail: async () => {},
+      back: async () => {},
+      connected: () => true,
+    },
+  });
+  const promptLayer = button.querySelector<HTMLElement>(
+    "[data-putenggame-industrial-prompt]",
+  );
+  expect(promptLayer?.querySelectorAll("img")).toHaveLength(2);
+  button.dispatchEvent(new Event("pointerdown"));
+  expect(
+    button.querySelector("[data-putenggame-industrial-prompt]"),
+  ).toBeNull();
   cleanup();
 });
 
@@ -2488,14 +2542,16 @@ it("routes each swipe-button direction and ignores a mismatched swipe", () => {
   cleanupWrong();
 });
 
-it("only moves and completes when the rectangular swipe goes left", () => {
+it("routes a wrong-axis rectangular swipe to failure", () => {
   const button = document.createElement("button");
   button.setAttribute("data-putenggame-motion", "swipe-button");
   button.setAttribute("data-putenggame-motion-mode", "interactive");
   button.setAttribute("data-putenggame-motion-duration", "1");
   button.setAttribute("data-putenggame-motion-interaction", "swipe-left");
   button.setAttribute("data-putenggame-motion-signal", "success");
+  button.setAttribute("data-putenggame-motion-timeout", "failure");
   const emit = vi.fn(async () => {});
+  const fail = vi.fn(async () => {});
   const cleanup = mountPlayableMotionElement(button, {
     root: document.createElement("div").attachShadow({ mode: "open" }),
     assets: { url: () => "" },
@@ -2505,7 +2561,7 @@ it("only moves and completes when the rectangular swipe goes left", () => {
     lifecycle: { signal: new AbortController().signal },
     navigation: {
       emit,
-      fail: async () => {},
+      fail,
       back: async () => {},
       connected: () => true,
     },
@@ -2536,22 +2592,7 @@ it("only moves and completes when the rectangular swipe goes left", () => {
     }),
   );
   expect(emit).not.toHaveBeenCalled();
-
-  button.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      pointerId: 2,
-      clientX: 100,
-      clientY: 100,
-    }),
-  );
-  button.dispatchEvent(
-    new PointerEvent("pointerup", {
-      pointerId: 2,
-      clientX: -20,
-      clientY: 100,
-    }),
-  );
-  expect(emit).toHaveBeenCalledWith("success");
+  expect(fail).toHaveBeenCalledWith("failure");
   cleanup();
 });
 
@@ -2835,31 +2876,6 @@ it("moves a floating swipe button along its hidden directional track", () => {
 
   button.dispatchEvent(
     new PointerEvent("pointerdown", {
-      pointerId: 1,
-      clientX: 100,
-      clientY: 100,
-    }),
-  );
-  button.dispatchEvent(
-    new PointerEvent("pointermove", {
-      pointerId: 1,
-      clientX: 140,
-      clientY: 100,
-    }),
-  );
-  expect(button.style.left).toBe("50%");
-  expect(button.style.top).toBe("50%");
-  button.dispatchEvent(
-    new PointerEvent("pointerup", {
-      pointerId: 1,
-      clientX: 140,
-      clientY: 100,
-    }),
-  );
-  expect(emit).not.toHaveBeenCalled();
-
-  button.dispatchEvent(
-    new PointerEvent("pointerdown", {
       pointerId: 2,
       clientX: 100,
       clientY: 100,
@@ -2886,6 +2902,95 @@ it("moves a floating swipe button along its hidden directional track", () => {
   cleanup();
   expect(button.style.top).toBe("50%");
   expect(button.style.left).toBe("50%");
+});
+
+it("uses the correct exit only at the swipe endpoint and fails incomplete swipes", () => {
+  const button = document.createElement("button");
+  for (const [name, value] of Object.entries({
+    "data-putenggame-motion": "swipe-button",
+    "data-putenggame-motion-mode": "interactive",
+    "data-putenggame-motion-duration": "1",
+    "data-putenggame-motion-interaction": "swipe-left",
+    "data-putenggame-motion-swipe-behavior": "two-way",
+    "data-putenggame-motion-signal": "correct",
+    "data-putenggame-motion-timeout": "incorrect",
+  }))
+    button.setAttribute(name, value);
+  const emit = vi.fn(async () => {});
+  const fail = vi.fn(async () => {});
+  const cleanup = mountPlayableMotionElement(button, {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit, fail, back: async () => {}, connected: () => true },
+  });
+  button.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+    }),
+  );
+  button.dispatchEvent(
+    new PointerEvent("pointerup", {
+      bubbles: true,
+      pointerId: 1,
+      clientX: 160,
+      clientY: 100,
+    }),
+  );
+  expect(emit).toHaveBeenCalledWith("correct");
+  expect(fail).not.toHaveBeenCalled();
+  cleanup();
+
+  const incomplete = document.createElement("button");
+  for (const [name, value] of Object.entries({
+    "data-putenggame-motion": "swipe-button",
+    "data-putenggame-motion-mode": "interactive",
+    "data-putenggame-motion-duration": "1",
+    "data-putenggame-motion-interaction": "swipe-left",
+    "data-putenggame-motion-swipe-behavior": "two-way",
+    "data-putenggame-motion-signal": "correct",
+    "data-putenggame-motion-timeout": "incorrect",
+  }))
+    incomplete.setAttribute(name, value);
+  const incompleteFail = vi.fn(async () => {});
+  const incompleteCleanup = mountPlayableMotionElement(incomplete, {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: {
+      emit: vi.fn(async () => {}),
+      fail: incompleteFail,
+      back: async () => {},
+      connected: () => true,
+    },
+  });
+  incomplete.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      bubbles: true,
+      pointerId: 2,
+      clientX: 100,
+      clientY: 100,
+    }),
+  );
+  incomplete.dispatchEvent(
+    new PointerEvent("pointerup", {
+      bubbles: true,
+      pointerId: 2,
+      clientX: 110,
+      clientY: 100,
+    }),
+  );
+  expect(incompleteFail).toHaveBeenCalledWith("incorrect");
+  incompleteCleanup();
 });
 
 it("moves a floating two-way swipe button on its selected axis", () => {
@@ -3190,14 +3295,11 @@ it("pulses floating swipe buttons while idle and stops the hint after success", 
     );
   };
 
-  swipe(1, 20);
-  await Promise.resolve();
-  expect(animations[0]!.cancel).toHaveBeenCalledOnce();
-  expect(animate).toHaveBeenCalledTimes(2);
-  swipe(2, 40);
+  swipe(1, 40);
   await Promise.resolve();
   expect(emit).toHaveBeenCalledOnce();
-  expect(animate).toHaveBeenCalledTimes(2);
+  expect(animations[0]!.cancel).toHaveBeenCalledOnce();
+  expect(animate).toHaveBeenCalledOnce();
 
   cleanup();
   button.remove();

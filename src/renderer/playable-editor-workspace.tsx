@@ -1570,11 +1570,18 @@ export function PlayableEditorWorkspace({
       [PLAYABLE_MOTION_ATTRIBUTES.ringRotation]: config?.ringRotation,
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]: config?.buttonShape,
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonVariant]: config?.buttonVariant,
       ...(config?.buttonTheme !== undefined
         ? { [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: config.buttonTheme }
         : {}),
       ...(applyButtonPreset && pick.tag.toLowerCase() === "button"
-        ? { "data-putenggame-system-art": config?.buttonTheme === "system" ? "" : undefined }
+        ? {
+            "data-putenggame-system-art":
+              config?.buttonTheme === "system" ||
+              config?.buttonTheme === "industrial"
+                ? ""
+                : undefined,
+          }
         : {}),
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: assetId ?? pick.buttonAssetId,
     });
@@ -1914,7 +1921,12 @@ export function PlayableEditorWorkspace({
     if (signal && !usedSignals.has(signal))
       nextNode.signals.push({
         id: signal,
-        label: buttonAction === "story-map" ? buttonText?.trim() || label : label,
+        label:
+          config?.kind === "swipe-button"
+            ? t("playableWorkbench.correct")
+            : buttonAction === "story-map"
+              ? buttonText?.trim() || label
+              : label,
         ...(buttonAction === "story-map"
           ? { role: "navigation" as const }
           : signalRole === "interaction" && !buttonAction
@@ -1924,7 +1936,10 @@ export function PlayableEditorWorkspace({
     if (timeoutSignal && !usedSignals.has(timeoutSignal))
       next.nodes.find((candidate) => candidate.id === nodeId)!.signals.push({
         id: timeoutSignal,
-        label: `${label}失败`,
+        label:
+          config?.kind === "swipe-button"
+            ? t("playableWorkbench.incorrect")
+            : `${label}失败`,
         ...(signalRole === "interaction" && !buttonAction
           ? { role: "interaction" as const }
           : {}),

@@ -109,6 +109,7 @@ const uiAttributes = new Set<string>([
   motion.ringAsset,
   motion.barAsset,
   motion.swipeAsset,
+  motion.swipeThumbAsset,
 ]);
 const excluded = new Set(["node_modules", "build", "dist", "out"]);
 function projectFile(name: string): boolean {

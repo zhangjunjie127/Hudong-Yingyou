@@ -94,8 +94,11 @@ describe("t", () => {
     expect(t("playableWorkbench.chooseProgressRingImageWithArticle", { lng: "zh-CN" })).toBe(
       "选择进度环图片",
     );
-    expect(t("playableWorkbench.chooseSwipeDirectionImage", { lng: "zh-CN" })).toBe(
-      "选择滑动方向图片",
+    expect(t("playableWorkbench.chooseSwipeRailImage", { lng: "zh-CN" })).toBe(
+      "选择滑轨图片",
+    );
+    expect(t("playableWorkbench.chooseSwipeThumbImage", { lng: "zh-CN" })).toBe(
+      "选择滑块图片",
     );
     expect(t("assets.thumbnailDisplay", { lng: "zh-CN" })).toBe("缩略图显示");
     expect(translateText("Play without input", "zh-CN")).toBe("无需操作播放");

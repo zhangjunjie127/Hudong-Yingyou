@@ -2907,6 +2907,8 @@ const zhCN: typeof en = {
     historyPasteScene: "粘贴场景",
     adjustments: "调整",
     buttonSettings: "按键设置",
+    uploadingVideo: "正在上传视频 {{percent}}%",
+    savingVideo: "正在保存并应用背景…",
     addVideoImage: "添加视频/图片",
     sharedAnswerExits: "共用答题出口",
     buttonResultExit: "按钮结果出口",

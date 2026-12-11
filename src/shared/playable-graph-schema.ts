@@ -111,6 +111,7 @@ export const PLAYABLE_GRAPH_SCHEMA = {
         required: ["type", "source"],
         properties: {
           type: { enum: ["image", "video", "audio"] },
+          browserPreviewAssetId: identifier,
           source: {
             oneOf: [
               {

@@ -1038,3 +1038,8 @@ parts directly from the browser to private storage. Existing local assets
 keep their URLs. The editor registers a video only after the server verifies
 all parts and the file header; authorized reads redirect to a short-lived URL.
 An export that needs a disk file fetches it on demand.
+
+A video definition may specify an optional `browserPreviewAssetId` for a
+compatible Library rendition (for example H.264 for an HEVC source). The
+editor cover, workbench and browser playtest load that copy; the underlying
+source and editable or packaged exports retain the original media.

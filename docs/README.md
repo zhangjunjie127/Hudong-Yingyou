@@ -14,6 +14,14 @@ Product usage and project development workflows are described in the root-level
 [user manual](../使用者使用手册.md) and
 [developer manual](../开发者使用手册.md).
 
+Interactive Story teaching materials (Chinese):
+
+- [Scriptwriting demonstration handout, updated](互动影游剧本创作演示课件（更新版）.docx).
+- [Full workflow demonstration handout](互动影游工具完整流程演示课件（补充剧本导入与视频匹配）.docx), including script import and video matching.
+
+The [course material scripts](../scripts/course-materials/README.md) retain the
+generation and update workflows.
+
 ## Where to change things
 
 The browser renderer talks to a local Fastify daemon over HTTP and SSE. The

@@ -1,12 +1,12 @@
+import argparse
+import shutil
+import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import xml.etree.ElementTree as ET
 
 
-ROOT = Path(r"D:\影游工具2")
-PATH = ROOT / "docs" / "互动影游剧本创作演示课件.docx"
-OUTPUT = ROOT / "docs" / "互动影游剧本创作演示课件（更新版）.docx"
 
 
 def replace_paragraph_text(paragraph: ET.Element, old: str, new: str) -> bool:
@@ -37,7 +37,8 @@ def replace_paragraph_text(paragraph: ET.Element, old: str, new: str) -> bool:
 
 
 def replace_in_docx(path: Path, replacements: list[tuple[str, str]]) -> None:
-    temp = path.with_suffix(".tmp.docx")
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".docx", delete=False) as handle:
+        temp = Path(handle.name)
     counts = [0] * len(replacements)
     with ZipFile(path, "r") as source, ZipFile(temp, "w", ZIP_DEFLATED) as target:
         for item in source.infolist():
@@ -59,7 +60,7 @@ def replace_in_docx(path: Path, replacements: list[tuple[str, str]]) -> None:
     temp.replace(path)
 
 
-replace_in_docx(OUTPUT, [
+REPLACEMENTS = [
     (
         "【画面】展示剧本栏中的场景正文编辑；再展示导入剧本入口和完整剧本编辑入口。",
         "【画面】展示剧本栏中的导入按钮、Word/TXT 文件选择窗口，以及导入方式选择和篇章、集数、场景列表。",
@@ -72,4 +73,21 @@ replace_in_docx(OUTPUT, [
         "提醒：导入时可追加新集数或更新整部剧本；更新时请特别核对被标记的场景变化。",
         "提醒：更新整部剧本前先确认选择正确文件，并逐项核对标记为缺少的场景，避免误把有用内容当作删除。",
     ),
-])
+]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Apply the course handout text updates to a copy.")
+    parser.add_argument("--input", type=Path, required=True, help="Original DOCX (not modified)")
+    parser.add_argument("--output", type=Path, required=True, help="New output DOCX path")
+    args = parser.parse_args()
+    source, output = args.input.resolve(), args.output.resolve()
+    if output.exists() or output == source:
+        parser.error("output must be a new path different from input")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, output)
+    try:
+        replace_in_docx(output, REPLACEMENTS)
+    except Exception:
+        output.unlink(missing_ok=True)
+        raise

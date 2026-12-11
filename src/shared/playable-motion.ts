@@ -98,7 +98,10 @@ export interface PlayableMotionConfig {
   barAssetOffsetX?: number;
   barAssetOffsetY?: number;
   barLayer?: "bottom" | "top";
+  /** Image used for the draggable rail in a swipe-button preset. */
   swipeAssetId?: string;
+  /** Image used for the draggable thumb in a swipe-button preset. */
+  swipeThumbAssetId?: string;
   swipeStyle?: "base" | "floating";
   swipeBehavior?: PlayableSwipeBehavior;
   disappearAfterSwipe?: boolean;
@@ -124,6 +127,7 @@ export const PLAYABLE_MOTION_ATTRIBUTES = {
   barAssetOffsetY: "data-putenggame-motion-bar-asset-y",
   barLayer: "data-putenggame-motion-bar-layer",
   swipeAsset: "data-putenggame-motion-swipe-asset",
+  swipeThumbAsset: "data-putenggame-motion-swipe-thumb-asset",
   swipeStyle: "data-putenggame-motion-swipe-style",
   swipeBehavior: "data-putenggame-motion-swipe-behavior",
   disappearAfterSwipe: "data-putenggame-motion-disappear-after-swipe",
@@ -386,6 +390,9 @@ export function parsePlayableMotionConfig(
   const swipeAssetId = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.swipeAsset,
   );
+  const swipeThumbAssetId = element.getAttribute(
+    PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset,
+  );
   const swipeStyle = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.swipeStyle,
   );
@@ -441,6 +448,8 @@ export function parsePlayableMotionConfig(
     (barLayer !== null && barLayer !== "bottom" && barLayer !== "top") ||
     (swipeAssetId !== null &&
       !/^[a-z0-9._-]{1,120}$/i.test(swipeAssetId)) ||
+    (swipeThumbAssetId !== null &&
+      !/^[a-z0-9._-]{1,120}$/i.test(swipeThumbAssetId)) ||
     (swipeStyle !== null &&
       swipeStyle !== "base" &&
       swipeStyle !== "floating") ||
@@ -469,6 +478,7 @@ export function parsePlayableMotionConfig(
     ...(barAssetOffsetY === undefined ? {} : { barAssetOffsetY }),
     ...(barLayer ? { barLayer: barLayer as "bottom" | "top" } : {}),
     ...(swipeAssetId ? { swipeAssetId } : {}),
+    ...(swipeThumbAssetId ? { swipeThumbAssetId } : {}),
     ...(swipeStyle
       ? { swipeStyle: swipeStyle as "base" | "floating" }
       : {}),
@@ -891,7 +901,8 @@ export function mountPlayableMotionElement(
   pressedAssetUrl?: string,
   ringAssetUrl?: string,
   barAssetUrl?: string,
-  _swipeAssetUrl?: string,
+  swipeAssetUrl?: string,
+  swipeThumbAssetUrl?: string,
 ): () => void {
   const cleanups: (() => void)[] = [];
   clearRemovedButtonEffectAttributes(element);
@@ -1062,6 +1073,8 @@ export function mountPlayableMotionElement(
           context,
           ringAssetUrl,
           barAssetUrl,
+          swipeAssetUrl,
+          swipeThumbAssetUrl,
         ),
       );
   }
@@ -2219,6 +2232,8 @@ function mountMotion(
   context: PlayableNodeContext,
   ringAssetUrl?: string,
   barAssetUrl?: string,
+  swipeAssetUrl?: string,
+  swipeThumbAssetUrl?: string,
 ): () => void {
   if (config.kind === "button-feedback") return () => {};
   const view = element.ownerDocument.defaultView!;
@@ -2237,6 +2252,22 @@ function mountMotion(
       resolvedBarAssetUrl = context.assets.url(config.barAssetId);
     } catch {
       // A missing optional progress image falls back to the built-in fill.
+    }
+  }
+  let resolvedSwipeAssetUrl = swipeAssetUrl;
+  if (config.swipeAssetId && !resolvedSwipeAssetUrl) {
+    try {
+      resolvedSwipeAssetUrl = context.assets.url(config.swipeAssetId);
+    } catch {
+      // A missing optional swipe rail image leaves the rail transparent.
+    }
+  }
+  let resolvedSwipeThumbAssetUrl = swipeThumbAssetUrl;
+  if (config.swipeThumbAssetId && !resolvedSwipeThumbAssetUrl) {
+    try {
+      resolvedSwipeThumbAssetUrl = context.assets.url(config.swipeThumbAssetId);
+    } catch {
+      // A missing optional swipe thumb image leaves the thumb transparent.
     }
   }
   const previousPosition = element.style.position;
@@ -2482,10 +2513,12 @@ function mountMotion(
       display: "flex",
       alignItems: "center",
       justifyContent: "flex-end",
-      borderRadius: "999px",
-      background: "color-mix(in srgb, currentColor 12%, transparent)",
+      borderRadius: "0",
+      background: resolvedSwipeAssetUrl
+        ? `center / 100% 100% no-repeat url("${resolvedSwipeAssetUrl}")`
+        : "transparent",
       boxSizing: "border-box",
-      overflow: "hidden",
+      overflow: "visible",
       visibility: floatingSwipe ? "hidden" : "visible",
     });
     const thumb = element.ownerDocument.createElement("span");
@@ -2502,10 +2535,12 @@ function mountMotion(
       aspectRatio: "1",
       display: "grid",
       placeItems: "center",
-      borderRadius: "50%",
-      background: "color-mix(in srgb, currentColor 90%, white)",
+      borderRadius: "0",
+      background: resolvedSwipeThumbAssetUrl
+        ? `center / 100% 100% no-repeat url("${resolvedSwipeThumbAssetUrl}")`
+        : "transparent",
       color: "currentColor",
-      boxShadow: "0 0.15em 0.45em rgba(0, 0, 0, .28)",
+      boxShadow: "none",
       transform: "translate(-50%, -50%)",
       transition: "left 140ms ease-out, top 140ms ease-out",
       boxSizing: "border-box",
@@ -3251,6 +3286,11 @@ export function motionAttributes(config: PlayableMotionConfig): string {
     ...(config.swipeAssetId
       ? [
           `${PLAYABLE_MOTION_ATTRIBUTES.swipeAsset}="${escapeAttribute(config.swipeAssetId)}"`,
+        ]
+      : []),
+    ...(config.swipeThumbAssetId
+      ? [
+          `${PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset}="${escapeAttribute(config.swipeThumbAssetId)}"`,
         ]
       : []),
     ...(config.swipeStyle

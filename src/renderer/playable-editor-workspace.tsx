@@ -1561,6 +1561,7 @@ export function PlayableEditorWorkspace({
           : String(config.barAssetOffsetY),
       [PLAYABLE_MOTION_ATTRIBUTES.barLayer]: config?.barLayer,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeAsset]: config?.swipeAssetId,
+      [PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset]: config?.swipeThumbAssetId,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeStyle]: config?.swipeStyle,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeBehavior]: config?.swipeBehavior,
       [PLAYABLE_MOTION_ATTRIBUTES.disappearAfterSwipe]:

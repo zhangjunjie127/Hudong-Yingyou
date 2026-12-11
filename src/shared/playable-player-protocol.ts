@@ -92,6 +92,7 @@ export type PlayableMediaCommand =
       ringAsset?: PlayableAssetTransfer;
       barAsset?: PlayableAssetTransfer;
       swipeAsset?: PlayableAssetTransfer;
+      swipeThumbAsset?: PlayableAssetTransfer;
     }
   | {
       command: "button-asset-scale";
@@ -240,6 +241,7 @@ export interface PlayableMotionCommand {
   ringAsset?: PlayableAssetTransfer;
   barAsset?: PlayableAssetTransfer;
   swipeAsset?: PlayableAssetTransfer;
+  swipeThumbAsset?: PlayableAssetTransfer;
 }
 
 /** An element the author dragged in the preview. */
@@ -783,6 +785,9 @@ export function isPlayableHostMessage(
           (command.config.swipeAssetId !== undefined &&
             (typeof command.config.swipeAssetId !== "string" ||
               !/^[a-z0-9._-]{1,120}$/i.test(command.config.swipeAssetId))) ||
+          (command.config.swipeThumbAssetId !== undefined &&
+            (typeof command.config.swipeThumbAssetId !== "string" ||
+              !/^[a-z0-9._-]{1,120}$/i.test(command.config.swipeThumbAssetId))) ||
           (command.config.swipeStyle !== undefined &&
             command.config.swipeStyle !== "base" &&
             command.config.swipeStyle !== "floating") ||
@@ -850,7 +855,11 @@ export function isPlayableHostMessage(
       (command.swipeAsset !== undefined &&
         (!isRecord(command.swipeAsset) ||
           typeof command.swipeAsset.contentType !== "string" ||
-          !(command.swipeAsset.bytes instanceof ArrayBuffer)))
+          !(command.swipeAsset.bytes instanceof ArrayBuffer))) ||
+      (command.swipeThumbAsset !== undefined &&
+        (!isRecord(command.swipeThumbAsset) ||
+          typeof command.swipeThumbAsset.contentType !== "string" ||
+          !(command.swipeThumbAsset.bytes instanceof ArrayBuffer)))
     )
       return false;
     return true;
@@ -920,7 +929,11 @@ export function isPlayableHostMessage(
           (value.command.swipeAsset === undefined ||
             (isRecord(value.command.swipeAsset) &&
               typeof value.command.swipeAsset.contentType === "string" &&
-              value.command.swipeAsset.bytes instanceof ArrayBuffer))) ||
+              value.command.swipeAsset.bytes instanceof ArrayBuffer)) &&
+          (value.command.swipeThumbAsset === undefined ||
+            (isRecord(value.command.swipeThumbAsset) &&
+              typeof value.command.swipeThumbAsset.contentType === "string" &&
+              value.command.swipeThumbAsset.bytes instanceof ArrayBuffer))) ||
         (value.command.command === "continue-without-input" &&
           typeof value.command.nodeId === "string" &&
           typeof value.command.enabled === "boolean") ||
@@ -1319,6 +1332,9 @@ function isValidPlayableMotionConfig(value: unknown): value is PlayableMotionCon
     (value.swipeAssetId === undefined ||
       (typeof value.swipeAssetId === "string" &&
         /^[a-z0-9._-]{1,120}$/i.test(value.swipeAssetId))) &&
+    (value.swipeThumbAssetId === undefined ||
+      (typeof value.swipeThumbAssetId === "string" &&
+        /^[a-z0-9._-]{1,120}$/i.test(value.swipeThumbAssetId))) &&
     (value.swipeStyle === undefined ||
       value.swipeStyle === "base" ||
       value.swipeStyle === "floating") &&

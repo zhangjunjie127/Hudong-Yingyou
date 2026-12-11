@@ -18777,6 +18777,25 @@ button {
   grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) max-content;
   gap: 4px;
 }
+.playable-preview-motion-swipe-layers {
+  grid-template-columns: minmax(0, 1fr);
+}
+.playable-preview-motion-swipe-layer,
+.playable-preview-motion-swipe-layers .playable-preview-motion-actions {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 100px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.playable-preview-motion-swipe-layer > strong {
+  grid-column: auto;
+  white-space: normal;
+}
+.playable-preview-motion-swipe-layers .playable-preview-motion-asset-status {
+  grid-column: 1;
+}
 .story-workbench-preview.has-side-panels
   .playable-preview-motion-button-state-assets.has-reset {
   grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr) max-content;

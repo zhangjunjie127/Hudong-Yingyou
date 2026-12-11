@@ -424,6 +424,12 @@ export function PlayableNodeWorkbench({
     id: string;
     transfer: { contentType: string; bytes: ArrayBuffer };
   }>();
+  const [motionSwipeThumbAsset, setMotionSwipeThumbAsset] = useState<{
+    id: string;
+    transfer: { contentType: string; bytes: ArrayBuffer };
+  }>();
+  const [swipeRailAssetId, setSwipeRailAssetId] = useState<string>();
+  const [swipeThumbAssetId, setSwipeThumbAssetId] = useState<string>();
   const [motionBaseAsset, setMotionBaseAsset] = useState<{
     id: string;
     transfer: { contentType: string; bytes: ArrayBuffer };
@@ -480,6 +486,9 @@ export function PlayableNodeWorkbench({
     setMotionRingAsset(undefined);
     setMotionBarAsset(undefined);
     setMotionSwipeAsset(undefined);
+    setMotionSwipeThumbAsset(undefined);
+    setSwipeRailAssetId(picks.at(-1)?.motion?.swipeAssetId);
+    setSwipeThumbAssetId(picks.at(-1)?.motion?.swipeThumbAssetId);
     setMotionBaseAsset(undefined);
     setPendingButtonNormalAsset(undefined);
     setPendingButtonPressedAsset(undefined);
@@ -489,6 +498,9 @@ export function PlayableNodeWorkbench({
     setMotionRingAsset(undefined);
     setMotionBarAsset(undefined);
     setMotionSwipeAsset(undefined);
+    setMotionSwipeThumbAsset(undefined);
+    setSwipeRailAssetId(picks.at(-1)?.motion?.swipeAssetId);
+    setSwipeThumbAssetId(picks.at(-1)?.motion?.swipeThumbAssetId);
     setMotionBaseAsset(undefined);
     setPendingButtonNormalAsset(undefined);
     setPendingButtonPressedAsset(undefined);
@@ -987,6 +999,10 @@ export function PlayableNodeWorkbench({
             motionSwipeAsset?.id === config.swipeAssetId
               ? { swipeAsset: motionSwipeAsset.transfer }
               : {}),
+            ...(config.swipeThumbAssetId &&
+            motionSwipeThumbAsset?.id === config.swipeThumbAssetId
+              ? { swipeThumbAsset: motionSwipeThumbAsset.transfer }
+              : {}),
           });
         if (config.feedback === "idle-pulse-hover-press") setTool("play");
       } catch (cause) {
@@ -1000,6 +1016,7 @@ export function PlayableNodeWorkbench({
       motionRingAsset,
       motionBarAsset,
       motionSwipeAsset,
+      motionSwipeThumbAsset,
       pendingButtonNormalAsset,
       pendingButtonPressedAsset,
       onReplaceButtonAsset,
@@ -1305,6 +1322,10 @@ export function PlayableNodeWorkbench({
               ...(config.swipeAssetId &&
               motionSwipeAsset?.id === config.swipeAssetId
                 ? { swipeAsset: motionSwipeAsset.transfer }
+                : {}),
+              ...(config.swipeThumbAssetId &&
+              motionSwipeThumbAsset?.id === config.swipeThumbAssetId
+                ? { swipeThumbAsset: motionSwipeThumbAsset.transfer }
                 : {}),
             }
           : {}),
@@ -1725,6 +1746,23 @@ export function PlayableNodeWorkbench({
               bytes: await blob.arrayBuffer(),
             },
           });
+          setSwipeRailAssetId(id);
+          return;
+        }
+        if (target === "motion-swipe-thumb") {
+          if (asset.type !== "image") return;
+          const id = await onAddAsset(asset);
+          const blob = await getLibraryAsset(
+            asset.source.kind === "library" ? asset.source.assetId : asset.name,
+          );
+          setMotionSwipeThumbAsset({
+            id,
+            transfer: {
+              contentType: blob.type || "application/octet-stream",
+              bytes: await blob.arrayBuffer(),
+            },
+          });
+          setSwipeThumbAssetId(id);
           return;
         }
         if (target === "motion-base") {
@@ -2002,8 +2040,9 @@ export function PlayableNodeWorkbench({
               motionBarAsset?.id ?? picks.at(-1)?.motion?.barAssetId
             }
             motionSwipeAssetId={
-              motionSwipeAsset?.id ?? picks.at(-1)?.motion?.swipeAssetId
+              swipeRailAssetId ?? picks.at(-1)?.motion?.swipeAssetId
             }
+            motionSwipeThumbAssetId={swipeThumbAssetId}
             motionBaseAssetId={
               motionBaseAsset?.id ?? picks.at(-1)?.buttonAssetId
             }
@@ -2034,6 +2073,15 @@ export function PlayableNodeWorkbench({
               chooser.choose("motion-bar");
             }}
             onChooseMotionSwipe={() => chooser.choose("motion-swipe")}
+            onChooseMotionSwipeThumb={() => chooser.choose("motion-swipe-thumb")}
+            onClearMotionSwipe={() => {
+              setSwipeRailAssetId(undefined);
+              setMotionSwipeAsset(undefined);
+            }}
+            onClearMotionSwipeThumb={() => {
+              setSwipeThumbAssetId(undefined);
+              setMotionSwipeThumbAsset(undefined);
+            }}
             onChooseMotionBase={() => chooser.choose("motion-base")}
             onChooseButtonNormal={() => chooser.choose("button")}
             onChooseButtonPressed={() =>
@@ -2306,6 +2354,7 @@ export function PreviewToolbar({
   motionRingAssetId,
   motionBarAssetId,
   motionSwipeAssetId,
+  motionSwipeThumbAssetId,
   motionBaseAssetId,
   motionPressedAssetId,
   pendingButtonNormalAssetName,
@@ -2313,6 +2362,9 @@ export function PreviewToolbar({
   onChooseMotionRing,
   onChooseMotionBar,
   onChooseMotionSwipe,
+  onChooseMotionSwipeThumb,
+  onClearMotionSwipe,
+  onClearMotionSwipeThumb,
   onChooseMotionBase,
   onChooseButtonNormal,
   onChooseButtonPressed,
@@ -2352,6 +2404,7 @@ export function PreviewToolbar({
   motionRingAssetId?: string;
   motionBarAssetId?: string;
   motionSwipeAssetId?: string;
+  motionSwipeThumbAssetId?: string;
   motionBaseAssetId?: string;
   motionPressedAssetId?: string;
   pendingButtonNormalAssetName?: string;
@@ -2365,6 +2418,9 @@ export function PreviewToolbar({
     barLayer: "bottom" | "top",
   ) => void;
   onChooseMotionSwipe?: () => void;
+  onChooseMotionSwipeThumb?: () => void;
+  onClearMotionSwipe?: () => void;
+  onClearMotionSwipeThumb?: () => void;
   onChooseMotionBase?: () => void;
   onChooseButtonNormal?: () => void;
   onChooseButtonPressed?: () => void;
@@ -2867,6 +2923,8 @@ export function PreviewToolbar({
         elementScaleControl={selectedElementScaleControl}
         ringAssetId={motionRingAssetId}
         barAssetId={motionBarAssetId}
+        swipeRailAssetId={motionSwipeAssetId}
+        swipeThumbAssetId={motionSwipeThumbAssetId}
         baseAssetId={motionBaseAssetId}
         pressedAssetId={motionPressedAssetId}
         pendingButtonNormalAssetName={pendingButtonNormalAssetName}
@@ -2875,6 +2933,10 @@ export function PreviewToolbar({
         onChooseBar={(scale, offsetX, offsetY, circular, barLayer) =>
           onChooseMotionBar?.(scale, offsetX, offsetY, circular, barLayer)
         }
+        onChooseSwipeRail={() => onChooseMotionSwipe?.()}
+        onChooseSwipeThumb={() => onChooseMotionSwipeThumb?.()}
+        onClearSwipeRail={onClearMotionSwipe}
+        onClearSwipeThumb={onClearMotionSwipeThumb}
         onChooseBase={() => onChooseMotionBase?.()}
         onChooseButtonNormal={() => onChooseButtonNormal?.()}
         onChooseButtonPressed={() => onChooseButtonPressed?.()}
@@ -3068,12 +3130,18 @@ function MotionLibraryPopover({
   selection,
   ringAssetId: sourceRingAssetId,
   barAssetId: sourceBarAssetId,
+  swipeRailAssetId,
+  swipeThumbAssetId,
   baseAssetId,
   pressedAssetId: sourcePressedAssetId,
   pendingButtonNormalAssetName,
   pendingButtonPressedAssetName,
   onChooseRing,
   onChooseBar,
+  onChooseSwipeRail,
+  onChooseSwipeThumb,
+  onClearSwipeRail,
+  onClearSwipeThumb,
   onChooseBase,
   onChooseButtonNormal,
   onChooseButtonPressed,
@@ -3097,6 +3165,8 @@ function MotionLibraryPopover({
   selection?: PlayablePickResult;
   ringAssetId?: string;
   barAssetId?: string;
+  swipeRailAssetId?: string;
+  swipeThumbAssetId?: string;
   baseAssetId?: string;
   pressedAssetId?: string;
   pendingButtonNormalAssetName?: string;
@@ -3109,6 +3179,10 @@ function MotionLibraryPopover({
     circular: boolean,
     barLayer: "bottom" | "top",
   ) => void;
+  onChooseSwipeRail: () => void;
+  onChooseSwipeThumb: () => void;
+  onClearSwipeRail?: () => void;
+  onClearSwipeThumb?: () => void;
   onChooseBase: () => void;
   onChooseButtonNormal: () => void;
   onChooseButtonPressed: () => void;
@@ -3426,6 +3500,8 @@ function MotionLibraryPopover({
       ? {
           swipeStyle,
           swipeBehavior,
+          ...(swipeRailAssetId ? { swipeAssetId: swipeRailAssetId } : {}),
+          ...(swipeThumbAssetId ? { swipeThumbAssetId } : {}),
           ...(disappearAfterSwipe ? { disappearAfterSwipe: true } : {}),
           feedback: "none" as const,
         }
@@ -4541,7 +4617,62 @@ function MotionLibraryPopover({
           ) : null}
         </>
       ) : null}
-      {selectedButton ? (
+      {kind === "swipe-button" ? (
+        <div className="playable-preview-motion-assets playable-preview-motion-swipe-layers">
+          <strong>{t("playableWorkbench.swipeButtonLayers")}</strong>
+          <div className="playable-preview-motion-swipe-layer">
+            <strong>{t("playableWorkbench.buttonBaseImage")}</strong>
+            <button type="button" onClick={onChooseButtonNormal}>
+              {selectedButton?.buttonAssetId || baseAssetId
+                ? t("playableWorkbench.replaceNormalStateImage")
+                : t("playableWorkbench.chooseNormalStateImage")}
+            </button>
+            <button type="button" onClick={onChooseButtonPressed}>
+              {pressedAssetId || selectedButton?.buttonPressedAssetId
+                ? t("playableWorkbench.replacePressedStateImage")
+                : t("playableWorkbench.choosePressedStateImage")}
+            </button>
+            {selectedButton ? (
+              <button
+                type="button"
+                title={t("playableWorkbench.resetButton")}
+                aria-label={t("playableWorkbench.resetButton")}
+                onClick={onResetButtonImages}
+                disabled={!onResetButtonImages || resetButtonDisabled}
+              >
+                <Trash2 size={14} />
+              </button>
+            ) : null}
+          </div>
+          <div className="playable-preview-motion-actions">
+            <div className="playable-preview-motion-asset-status">
+              <strong>{t("playableWorkbench.swipeRailImage")}</strong>
+            </div>
+            <button type="button" onClick={onChooseSwipeRail}>
+              {translateText(swipeRailAssetId ? "Replace" : "Choose")}
+            </button>
+            {swipeRailAssetId ? (
+              <button type="button" aria-label={t("playableWorkbench.removeSwipeRailImage")} onClick={onClearSwipeRail}>
+                <Trash2 size={14} />
+              </button>
+            ) : null}
+          </div>
+          <div className="playable-preview-motion-actions">
+            <div className="playable-preview-motion-asset-status">
+              <strong>{t("playableWorkbench.swipeThumbImage")}</strong>
+            </div>
+            <button type="button" onClick={onChooseSwipeThumb}>
+              {translateText(swipeThumbAssetId ? "Replace" : "Choose")}
+            </button>
+            {swipeThumbAssetId ? (
+              <button type="button" aria-label={t("playableWorkbench.removeSwipeThumbImage")} onClick={onClearSwipeThumb}>
+                <Trash2 size={14} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {selectedButton && kind !== "swipe-button" ? (
         <div className="playable-preview-motion-assets playable-preview-motion-button-state-assets has-reset">
           <strong>{translateText("Button state images")}</strong>
           <button type="button" onClick={onChooseButtonNormal}>
@@ -4573,7 +4704,7 @@ function MotionLibraryPopover({
           ) : null}
         </div>
       ) : null}
-      {!selection && !isRippleHintPreset ? (
+      {!selection && !isRippleHintPreset && kind !== "swipe-button" ? (
         <div className="playable-preview-motion-assets playable-preview-motion-button-state-assets">
           <strong>{translateText("Button images")}</strong>
           <button
@@ -4821,6 +4952,7 @@ type MediaTarget =
   | "motion-ring"
   | "motion-bar"
   | "motion-swipe"
+  | "motion-swipe-thumb"
   | "motion-base"
   | "motion-pressed";
 
@@ -5127,7 +5259,9 @@ export function useMediaChooser(
                 : target.current === "motion-bar"
                   ? translateText("Choose a progress bar image", readLanguage())
                   : target.current === "motion-swipe"
-                    ? t("playableWorkbench.chooseSwipeDirectionImage")
+                    ? t("playableWorkbench.chooseSwipeRailImage")
+                    : target.current === "motion-swipe-thumb"
+                      ? t("playableWorkbench.chooseSwipeThumbImage")
                     : target.current === "motion-base"
                       ? translateText("Choose a button base image", readLanguage())
                       : target.current === "motion-pressed"
@@ -5218,6 +5352,7 @@ function isImageOnlyTarget(target: MediaTarget): boolean {
     target === "motion-ring" ||
     target === "motion-bar" ||
     target === "motion-swipe" ||
+    target === "motion-swipe-thumb" ||
     target === "motion-base" ||
     target === "motion-pressed";
 }

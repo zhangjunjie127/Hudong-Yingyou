@@ -3210,6 +3210,7 @@ it("hides swipe decorations for floating buttons but keeps the base image", () =
     "data-putenggame-motion-signal": "success",
     "data-putenggame-motion-swipe-style": "floating",
     "data-putenggame-motion-swipe-asset": "direction-image",
+    "data-putenggame-motion-swipe-thumb-asset": "thumb-image",
   }))
     button.setAttribute(name, value);
   const emit = vi.fn(async () => {});
@@ -3241,6 +3242,14 @@ it("hides swipe decorations for floating buttons but keeps the base image", () =
     button.querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")
       ?.style.visibility,
   ).toBe("hidden");
+  expect(
+    button.querySelector<HTMLElement>("[data-putenggame-swipe-rail]")
+      ?.style.background,
+  ).toContain("/assets/direction-image.png");
+  expect(
+    button.querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")
+      ?.style.background,
+  ).toContain("/assets/thumb-image.png");
   button.dispatchEvent(
     new PointerEvent("pointerdown", {
       bubbles: true,

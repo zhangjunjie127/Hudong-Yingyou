@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import path from "node:path";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t, translateText } from "../src/renderer/i18n.js";
 import { interactionTimingEditsAreUnchanged } from "../src/shared/playable-move.js";
+import type { PlayableMotionConfig } from "../src/shared/playable-motion.js";
 import type {
   NodePlayerDefinition,
   PlayableInteractionSelection,
@@ -3088,6 +3089,53 @@ it("configures all parts of the swipe button before adding it", async () => {
     undefined,
     undefined,
   );
+});
+
+it("saves cleared swipe layers and replaces each layer independently when reopened", async () => {
+  const initialMotion = {
+    kind: "swipe-button" as const,
+    mode: "interactive" as const,
+    duration: 5,
+    interaction: "swipe-left" as const,
+    signal: "success",
+    swipeAssetId: "rail-old",
+    swipeThumbAssetId: "thumb-old",
+  };
+  const onApply = vi.fn(async (_motion: PlayableMotionConfig) => {});
+  function Editor({ motion }: { motion: PlayableMotionConfig }) {
+    const [rail, setRail] = useState<string | undefined>(motion.swipeAssetId);
+    const [thumb, setThumb] = useState<string | undefined>(motion.swipeThumbAssetId);
+    return <PreviewToolbar
+      tool="select" disabled={false} picks={1}
+      motionSelection={{ nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button", tag: "button", text: "Continue", signal: "success", motion, box: { x: 0, y: 0, width: 100, height: 40 } }}
+      motionSignals={[{ id: "success", label: "Success" }]}
+      mediaState={{ currentTime: 0, duration: 30, paused: true }}
+      motionSwipeAssetId={rail} motionSwipeThumbAssetId={thumb}
+      onClearMotionSwipe={() => setRail(undefined)}
+      onClearMotionSwipeThumb={() => setThumb(undefined)}
+      onChooseMotionSwipe={() => setRail("rail-new")}
+      onChooseMotionSwipeThumb={() => setThumb("thumb-new")}
+      onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()}
+      onInteractionTiming={vi.fn()} onApplyMotion={onApply} onTool={vi.fn()}
+    />;
+  }
+  await act(async () => root.render(<Editor motion={initialMotion} />));
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="移除滑轨图片"]')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  const saved = onApply.mock.calls.at(-1)![0];
+  expect(saved.swipeAssetId).toBeUndefined();
+  expect(saved.swipeThumbAssetId).toBe("thumb-old");
+
+  await act(async () => root.render(<Editor key="reopen" motion={saved} />));
+  expect(container.querySelector('[aria-label="移除滑轨图片"]')).toBeNull();
+  expect(container.querySelector('[aria-label="移除滑块图片"]')).not.toBeNull();
+  const rows = container.querySelectorAll(".playable-preview-motion-swipe-layers .playable-preview-motion-asset-status");
+  await act(async () => rows[0]!.parentElement!.querySelector<HTMLButtonElement>("button")!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  expect(onApply.mock.calls.at(-1)![0]).toEqual(expect.objectContaining({ swipeAssetId: "rail-new", swipeThumbAssetId: "thumb-old" }));
+  await act(async () => rows[1]!.parentElement!.querySelector<HTMLButtonElement>("button")!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  expect(onApply.mock.calls.at(-1)![0]).toEqual(expect.objectContaining({ swipeAssetId: "rail-new", swipeThumbAssetId: "thumb-new" }));
 });
 
 it("removes button background-image sizing controls and keeps element scaling", async () => {

@@ -487,8 +487,8 @@ export function PlayableNodeWorkbench({
     setMotionBarAsset(undefined);
     setMotionSwipeAsset(undefined);
     setMotionSwipeThumbAsset(undefined);
-    setSwipeRailAssetId(picks.at(-1)?.motion?.swipeAssetId);
-    setSwipeThumbAssetId(picks.at(-1)?.motion?.swipeThumbAssetId);
+    setSwipeRailAssetId(undefined);
+    setSwipeThumbAssetId(undefined);
     setMotionBaseAsset(undefined);
     setPendingButtonNormalAsset(undefined);
     setPendingButtonPressedAsset(undefined);
@@ -1352,6 +1352,7 @@ export function PlayableNodeWorkbench({
       motionPressedAsset,
       motionBarAsset,
       motionSwipeAsset,
+      motionSwipeThumbAsset,
       motionRingAsset,
       node.id,
       onAddButtonPreset,
@@ -2039,9 +2040,7 @@ export function PlayableNodeWorkbench({
             motionBarAssetId={
               motionBarAsset?.id ?? picks.at(-1)?.motion?.barAssetId
             }
-            motionSwipeAssetId={
-              swipeRailAssetId ?? picks.at(-1)?.motion?.swipeAssetId
-            }
+            motionSwipeAssetId={swipeRailAssetId}
             motionSwipeThumbAssetId={swipeThumbAssetId}
             motionBaseAssetId={
               motionBaseAsset?.id ?? picks.at(-1)?.buttonAssetId

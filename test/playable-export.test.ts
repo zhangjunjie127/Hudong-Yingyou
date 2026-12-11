@@ -210,18 +210,20 @@ describe("Interactive Story export", () => {
     graph.assets.icon = { type: "image", source: { kind: "library", assetId: icon.id } };
     graph.assets.movie = { type: "video", source: { kind: "library", assetId: movie.id } };
     graph.assets.alias = structuredClone(graph.assets.movie);
+    graph.assets.thumb = { type: "image", source: { kind: "workspace", path: "assets/thumb.png" } };
     await writePlayableFixtureWorkspace(workspace, graph);
     await mkdir(path.join(workspace, ".putenggame"), { recursive: true });
     await writeFile(path.join(workspace, ".putenggame", "cache.mp4"), "private");
     await writeFile(path.join(workspace, "assets", "opening.mp4"), "workspace video");
     await writeFile(path.join(workspace, "assets", "start.png"), "button texture");
+    await writeFile(path.join(workspace, "assets", "thumb.png"), "thumb texture");
     await writeFile(path.join(workspace, "assets", "theme.mp3"), "music");
-    await writeFile(path.join(workspace, "nodes/menu/index.html"), '<!-- <button data-putenggame-button-asset="background"> --><button title=" data-putenggame-button-asset=background" data-putenggame-button-pressed-asset="button">Play</button>');
+    await writeFile(path.join(workspace, "nodes/menu/index.html"), '<!-- <button data-putenggame-button-asset="background"> --><button title=" data-putenggame-button-asset=background" data-putenggame-button-pressed-asset="button" data-putenggame-motion-swipe-thumb-asset="thumb">Play</button>');
     const build = new ArtifactBuilder(library);
     for (const [format, expected] of [
       ["video-assets", ["workspace video", "library video"]],
-      ["ui-assets", ["button texture", "tagged"]],
-      ["all-assets", ["workspace video", "library video", "button texture", "tagged", "fixture", "music"]],
+      ["ui-assets", ["button texture", "thumb texture", "tagged"]],
+      ["all-assets", ["workspace video", "library video", "button texture", "thumb texture", "tagged", "fixture", "music"]],
     ] as const) {
       const archive = await build.prepareStoryDownload(project(workspace), format);
       try {

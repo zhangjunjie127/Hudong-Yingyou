@@ -982,7 +982,9 @@ export function mountPlayableMotionElement(
     PLAYABLE_MOTION_ATTRIBUTES.pressedAsset,
   );
   if (playableSystemButtonArt(element)) {
-    cleanups.push(mountSystemButtonArt(element));
+    cleanups.push(
+      mountSystemButtonArt(element, config?.kind === "swipe-button"),
+    );
   }
   const holdChargePrompt = config?.kind === "hold-charge";
   const idleClickPrompt =
@@ -1134,7 +1136,10 @@ function updateButtonArtMinWidth(element: HTMLElement, ratio: number, original: 
   }
 }
 
-function mountSystemButtonArt(element: HTMLElement): () => void {
+function mountSystemButtonArt(
+  element: HTMLElement,
+  disableHover = false,
+): () => void {
   const art = playableSystemButtonArt(element)!;
   const ancient = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient";
   const previous = {
@@ -1150,7 +1155,11 @@ function mountSystemButtonArt(element: HTMLElement): () => void {
   let focused = false;
   let multiline = false;
   const update = () => {
-    const state = pressed ? "pressed" : hovered || focused ? "focus" : "default";
+    const state = pressed
+      ? "pressed"
+      : (!disableHover && hovered) || focused
+        ? "focus"
+        : "default";
     const image = `url("${art[state]}")`;
     if (multiline && !ancient) {
       element.style.backgroundImage = "none";
@@ -1202,8 +1211,10 @@ function mountSystemButtonArt(element: HTMLElement): () => void {
   const onKeyUp = (event: KeyboardEvent) => {
     if (event.key === " " || event.key === "Enter") onUp();
   };
-  element.addEventListener("pointerenter", onEnter);
-  element.addEventListener("pointerleave", onLeave);
+  if (!disableHover) {
+    element.addEventListener("pointerenter", onEnter);
+    element.addEventListener("pointerleave", onLeave);
+  }
   element.addEventListener("pointerdown", onDown);
   element.addEventListener("pointerup", onUp);
   element.addEventListener("pointercancel", onUp);
@@ -1214,8 +1225,10 @@ function mountSystemButtonArt(element: HTMLElement): () => void {
   update();
   return () => {
     observer.disconnect();
-    element.removeEventListener("pointerenter", onEnter);
-    element.removeEventListener("pointerleave", onLeave);
+    if (!disableHover) {
+      element.removeEventListener("pointerenter", onEnter);
+      element.removeEventListener("pointerleave", onLeave);
+    }
     element.removeEventListener("pointerdown", onDown);
     element.removeEventListener("pointerup", onUp);
     element.removeEventListener("pointercancel", onUp);

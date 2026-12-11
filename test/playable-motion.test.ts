@@ -161,6 +161,36 @@ it("uses three independent system button states and preserves custom artwork", a
   cleanupCustom();
 });
 
+it("does not show a hover state on system swipe-button presets", () => {
+  const button = document.createElement("button");
+  button.setAttribute("data-putenggame-system-art", "");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, "system");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "swipe-button");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.mode, "interactive");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.duration, "1");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.interaction, "swipe-left");
+  const cleanup = mountPlayableMotionElement(button, {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: {
+      emit: async () => {},
+      fail: async () => {},
+      back: async () => {},
+      connected: () => true,
+    },
+  });
+
+  const defaultImage = button.style.backgroundImage;
+  button.dispatchEvent(new Event("pointerenter"));
+  expect(button.style.backgroundImage).toBe(defaultImage);
+
+  cleanup();
+});
+
 it("keeps system progress artwork independent of the button base", () => {
   expect(SYSTEM_BUTTON_PROGRESS.track).toMatch(/^data:image\/png;base64,/);
   expect(SYSTEM_BUTTON_PROGRESS.fill).toMatch(/^data:image\/png;base64,/);

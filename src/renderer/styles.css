@@ -17527,6 +17527,13 @@ button {
   padding-inline: 18px !important;
 }
 
+.playable-node-button-preview.is-industrial {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+}
+
 .playable-node-button-preview > img {
   position: absolute;
   z-index: -1;
@@ -17549,6 +17556,32 @@ button {
   overflow-wrap: anywhere;
   text-overflow: ellipsis;
   white-space: normal;
+}
+
+.playable-node-button-preview-prompt {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  animation: playable-industrial-prompt-pulse 900ms ease-in-out infinite alternate;
+}
+
+.playable-node-button-preview-prompt img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.playable-node-button-preview > span:not(.playable-node-button-preview-prompt) {
+  position: relative;
+  z-index: 2;
+}
+
+@keyframes playable-industrial-prompt-pulse {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
 }
 
 .playable-node-button-preview.is-ancient > span {

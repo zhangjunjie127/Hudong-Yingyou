@@ -1356,6 +1356,9 @@ function isValidPlayableMotionConfig(value: unknown): value is PlayableMotionCon
       PLAYABLE_BUTTON_THEMES.includes(
         value.buttonTheme as (typeof PLAYABLE_BUTTON_THEMES)[number],
       )) &&
+    (value.buttonVariant === undefined ||
+      value.buttonVariant === "option" ||
+      value.buttonVariant === "prompt") &&
     (value.kind !== "button-feedback" ||
       (value.feedback !== undefined &&
         PLAYABLE_BUTTON_FEEDBACKS.includes(

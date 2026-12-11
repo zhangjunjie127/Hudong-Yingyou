@@ -1816,7 +1816,7 @@ it.each([
     )!;
     expect(
       [...theme.options].map((option) => option.textContent?.trim()),
-    ).toEqual(["系统", "古风", "现代"]);
+    ).toEqual(["系统", "古风", "现代", "工业"]);
     await choose('select[aria-label="按钮风格"]', "ancient");
     await choose('select[aria-label="按键预设"]', presetValue);
     expect(
@@ -2740,6 +2740,8 @@ it("keeps button presets available with no selection and creates a full button",
   ).toHaveLength(1);
   expect(builtInOptions.some((option) => option.value.endsWith(":circle"))).toBe(false);
   expect(builtInOptions.filter((option) => option.value === "builtin:button-feedback")).toHaveLength(1);
+  expect(builtInOptions.filter((option) => option.value === "builtin:button-option")).toHaveLength(1);
+  expect(builtInOptions.filter((option) => option.value === "builtin:button-prompt")).toHaveLength(1);
   expect(builtInOptions.some((option) => option.value.includes("prompt:"))).toBe(false);
   expect(builtInOptions.some((option) => option.value.includes("bounce"))).toBe(false);
   expect(builtInOptions.filter((option) => option.value === "builtin:swipe-button")).toHaveLength(1);
@@ -2862,6 +2864,49 @@ it("keeps button presets available with no selection and creates a full button",
     undefined,
   );
   expect(onApplyMotion).not.toHaveBeenCalled();
+  await choose('[aria-label="按钮风格"]', "industrial");
+  await choose('select[aria-label="按键预设"]', "builtin:button-option");
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.includes("确定添加"))
+      ?.click(),
+  );
+  expect(onAddButtonPreset).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: "button-feedback",
+      buttonTheme: "industrial",
+      buttonVariant: "option",
+      feedback: "hover-press",
+    }),
+    undefined,
+    false,
+    undefined,
+    undefined,
+    "新按钮",
+    undefined,
+    undefined,
+  );
+  await choose('select[aria-label="按键预设"]', "builtin:button-prompt");
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.includes("确定添加"))
+      ?.click(),
+  );
+  expect(onAddButtonPreset).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: "button-feedback",
+      buttonTheme: "industrial",
+      buttonVariant: "prompt",
+      feedback: "idle-pulse-hover-press",
+    }),
+    undefined,
+    false,
+    undefined,
+    undefined,
+    "新按钮",
+    undefined,
+    undefined,
+  );
 });
 
 it("keeps built-in buttons rectangular without changing interaction presets", async () => {
@@ -3055,7 +3100,7 @@ it("configures all parts of the swipe button before adding it", async () => {
   };
   await choose('select[aria-label="按键预设"]', "builtin:swipe-button");
   expect(onAddButtonPreset).not.toHaveBeenCalled();
-  await choose('[aria-label="滑动方向"]', "swipe-down");
+  await choose('[aria-label="滑动方向"]', "swipe-up");
   expect(
     container.querySelector('[aria-label="滑动按键外观"]'),
   ).not.toBeNull();
@@ -3075,8 +3120,8 @@ it("configures all parts of the swipe button before adding it", async () => {
     expect.objectContaining({
       kind: "swipe-button",
       mode: "interactive",
-      interaction: "swipe-down",
-      swipeBehavior: "one-way",
+      interaction: "swipe-up",
+      swipeBehavior: "two-way",
       buttonShape: "rectangle",
       swipeStyle: "floating",
       signal: "success",
@@ -3192,11 +3237,11 @@ it.each([false, true])("keeps swipe settings when a graph write recreates connec
     });
   };
   if (!editing) await choose('select[aria-label="按键预设"]', "builtin:swipe-button");
-  await choose('[aria-label="滑动方向"]', "swipe-down");
+  await choose('[aria-label="滑动方向"]', "swipe-up");
   await act(async () => root.render(render(true)));
   await act(async () => root.render(render(false)));
   expect(container.querySelector<HTMLSelectElement>('select[aria-label="按键预设"]')?.value).toBe("builtin:swipe-button");
-  expect(container.querySelector<HTMLSelectElement>('[aria-label="滑动方向"]')?.value).toBe("swipe-down");
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="滑动方向"]')?.value).toBe("swipe-up");
 });
 
 it("removes button background-image sizing controls and keeps element scaling", async () => {

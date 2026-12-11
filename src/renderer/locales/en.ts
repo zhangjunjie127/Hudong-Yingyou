@@ -2918,6 +2918,7 @@ const en = {
     redoStroke: "Redo brush stroke",
     chooseButtonImage: "Choose button image",
     chooseButtonPressedStateImage: "Choose button pressed-state image",
+    historyRestoreBackdrop: "Restore scene background asset",
     historyCleanupButtonExits: "Remove orphaned button exits",
     historyEdit: "Edit",
     historyMoveScene: "Move Scene",

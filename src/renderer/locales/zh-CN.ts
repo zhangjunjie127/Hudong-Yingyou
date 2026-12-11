@@ -2855,6 +2855,7 @@ const zhCN: typeof en = {
     redoStroke: "重做笔画",
     chooseButtonImage: "选择按钮图片",
     chooseButtonPressedStateImage: "选择按钮按下状态图片",
+    historyRestoreBackdrop: "恢复场景背景素材",
     historyCleanupButtonExits: "清理已删除按钮出口",
     historyEdit: "编辑",
     historyMoveScene: "移动场景",

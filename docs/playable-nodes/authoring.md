@@ -272,6 +272,8 @@ background, and asks the author to choose among ambiguous candidates. Files
 with the same name and identical contents count as one candidate; different
 cuts with the same name still require a choice. Running the match again reports
 scenes already using the selected video separately from newly added videos.
+Opening a Scene also restores a missing background declaration when its single
+background still names a project asset of the same type. Other assets remain scoped to their Scenes.
 Remembered media folders sync per browser: refreshing one browser cannot remove
 another browser's files from the shared Library. Scenes
 without a match remain unchanged. After matching, the author can open each

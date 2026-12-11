@@ -125,6 +125,7 @@ import {
   mergePlayableAffectionSignals,
   playableEdgeId,
   removeOrphanedPlayableButtonSignals,
+  restorePlayableBackdropDeclaration,
   setPlayableSignalLabel,
   togglePlayableButtonSignalRole,
   type PlayableCanvasValidation,
@@ -365,7 +366,7 @@ export function PlayableEditorWorkspace({
   const [playtesting, setPlaytesting] = useState(false);
   const [writing, setWriting] = useState(false);
   const latestCodebase = useRef<NodeCodebase | undefined>(undefined);
-  const repairingButtonSignals = useRef(new Set<string>());
+  const repairingSceneSources = useRef(new Set<string>());
   const canvas = useRef<ReactFlowInstance<PlayableFlowNode, Edge>>(null);
   /** What the editor last read from or wrote to disk, and the revision a save has to start from. */
   const diskCodebase = useRef<
@@ -501,8 +502,9 @@ export function PlayableEditorWorkspace({
             (node) => node.id === openedNode?.id,
           );
           if (html && current && currentNode) {
+            const withBackdrop = restorePlayableBackdropDeclaration(current.graph, currentNode.id, html);
             const repairedGraph = removeOrphanedPlayableButtonSignals(
-              current.graph,
+              withBackdrop,
               currentNode.id,
               html,
             );
@@ -516,17 +518,17 @@ export function PlayableEditorWorkspace({
               const removedSignals = currentNode.signals
                 .filter((signal) => !retainedSignals.has(signal.id))
                 .map((signal) => signal.id);
-              const repairKey = `${currentNode.id}:${removedSignals.join(",")}`;
-              if (!repairingButtonSignals.current.has(repairKey)) {
-                repairingButtonSignals.current.add(repairKey);
+              const repairKey = `${currentNode.id}:${repairedNode?.assets.join(",")}:${removedSignals.join(",")}`;
+              if (!repairingSceneSources.current.has(repairKey)) {
+                repairingSceneSources.current.add(repairKey);
                 void writeSources(
                   repairedGraph,
                   {},
                   {},
-                  t("playableWorkbench.historyCleanupButtonExits"),
+                  withBackdrop === current.graph ? t("playableWorkbench.historyCleanupButtonExits") : t("playableWorkbench.historyRestoreBackdrop"),
                 ).then(
-                  () => repairingButtonSignals.current.delete(repairKey),
-                  () => repairingButtonSignals.current.delete(repairKey),
+                  () => repairingSceneSources.current.delete(repairKey),
+                  () => repairingSceneSources.current.delete(repairKey),
                 );
               }
             }

@@ -2104,6 +2104,15 @@ describe("playable story tree canvas sync", () => {
     })).toEqual({ addedVideos: 0, alreadyMatchedVideos: 1, skippedVideoAssignments: 1 });
     expect(node.assets).toContain(assetId);
     expect(html).toContain(`data-asset="${assetId}" data-type="video"`);
+    // Older projects can retain the background in HTML and the global table
+    // while the individual Scene has lost its declaration.
+    node.assets = [];
+    await writeNodeCodebase(workspace, codebase);
+    await assignPlayableStoryTreeVideos(workspace, tree, {
+      [section.id]: { assetId: "library-opening-video", name: "第1集_开场.mp4" },
+    });
+    expect((await readNodeCodebase(workspace)).graph.nodes.find(n => n.id === node.id)?.assets).toEqual([assetId]);
+    expect(await readFile(path.join(workspace, node.source.html), "utf8")).toBe(html);
   });
 
   it("allows video matching when a linked canvas node is marked as an ending", async () => {

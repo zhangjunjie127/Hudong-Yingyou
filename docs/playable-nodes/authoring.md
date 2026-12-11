@@ -587,6 +587,13 @@ always returns to **Play**.
   built-in appearance. Floating swipe buttons move the button itself and hide the rail
   and handle.
   Expanding hint and each navigation action remain distinct.
+- **Apply appearance to same button type** copies the selected button’s saved
+  appearance across the project. Options with a declared signal match other
+  options; buttons without one match other such buttons. A swipe button’s rail
+  and handle artwork are copied only to other matching swipe buttons. Labels,
+  exits and timing stay local to each target. Apply pending edits to the current
+  selection first. The result appears below the button, and a successful bulk
+  change can be undone in one step.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's
   background video plays and appears when the video ends. Its normal image

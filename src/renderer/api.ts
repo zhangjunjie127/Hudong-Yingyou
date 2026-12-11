@@ -662,6 +662,10 @@ export async function listPlayablePresets(): Promise<{ presets: PlayablePresetSu
   return request("/playable/presets");
 }
 
+export function getButtonAppearanceSources(projectId: string): Promise<{ revision: string; sources: Record<string, string>; hashes: Record<string, string> }> {
+  return request(`/projects/${projectId}/playable/button-appearance-sources`);
+}
+
 export function getPlayableCanvasValidation(projectId: string, signal?: AbortSignal): Promise<PlayableCanvasValidation> {
   return request(`/projects/${projectId}/playable/validation?view=canvas`, { signal });
 }

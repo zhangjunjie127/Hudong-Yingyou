@@ -87,4 +87,19 @@ describe("applyPlayableButtonAppearance", () => {
     expect(result?.sources["two.html"]).toContain('style="color: red"');
     expect(result?.sources["two.html"]).toContain(">Other tap</button>");
   });
+  it("copies rail and thumb artwork between matching swipe buttons only and is idempotent", () => {
+    const g = structuredClone(graph);
+    const source = '<button data-signal="choice-a" data-putenggame-motion="swipe-button" data-putenggame-motion-swipe-asset="normal" data-putenggame-motion-swipe-thumb-asset="pressed">A</button>';
+    const target = '<button data-signal="choice-b" data-putenggame-motion="swipe-button" data-putenggame-motion-interaction="swipe-left">B</button><button data-signal="choice-b">C</button>';
+    const files = { "one.html": source, "two.html": target };
+    const applied = applyPlayableButtonAppearance(g, "one", "one.html", "one.html:1:1", files)!;
+    expect(applied).toMatchObject({ matchedButtons: 2, updatedButtons: 1 });
+    expect(applied.graph.nodes[1]!.assets).toEqual(["normal", "pressed"]);
+    expect(applied.sources["two.html"]).toContain('data-putenggame-motion-interaction="swipe-left"');
+    expect(applied.sources["two.html"]).toContain('data-putenggame-motion-swipe-thumb-asset="pressed"');
+    expect(applied.sources["two.html"]).toContain('<button data-signal="choice-b">C</button>');
+    const again = applyPlayableButtonAppearance(applied.graph, "one", "one.html", "one.html:1:1", { ...files, ...applied.sources });
+    expect(again).toMatchObject({ matchedButtons: 2, updatedButtons: 0, sources: {} });
+  });
+
 });

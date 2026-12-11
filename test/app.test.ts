@@ -2586,6 +2586,29 @@ describe("Playable Nodes projects", () => {
     expect(invalid.json()).toMatchObject({ ok: false, issues: expect.arrayContaining([expect.objectContaining({ phase: "graph", code: "missing-node", path: "/entryNodeId" })]) });
   });
 
+  it("reads declared scene HTML in one snapshot and refuses stale bulk changes", async () => {
+    const app = await createPlayableApp("ohmygame-appearance-");
+    const project = (await app.inject({ method: "POST", url: "/projects", payload: { type: "interactive-story" } })).json();
+    const graph = createNodeGraphFixture();
+    await writePlayableFixtureWorkspace(project.workspacePath, graph);
+    const base = `/projects/${project.id}/playable`;
+    const codebase = (await app.inject({ method: "GET", url: base + "/codebase" })).json();
+    const res = await app.inject({ method: "GET", url: base + "/button-appearance-sources" });
+    expect(res.statusCode, res.body).toBe(200);
+    const { revision, sources, hashes } = res.json();
+    expect(Object.keys(sources).sort()).toEqual(graph.nodes.map((node) => node.source.html).sort());
+    expect(revision).toBe(codebase.revision);
+    const [first, second] = graph.nodes.slice(0, 2).map((node) => node.source.html);
+    await writeFile(path.join(project.workspacePath, second!), "<main>concurrent edit</main>");
+    const write = await app.inject({
+      method: "PUT", url: base + "/codebase",
+      payload: { ...codebase, sources: { [first!]: "<main>bulk A</main>", [second!]: "<main>bulk B</main>" }, expectedSourceHashes: hashes },
+    });
+    expect(write.statusCode).toBe(409);
+    expect(await readFile(path.join(project.workspacePath, first!), "utf8")).toBe(sources[first!]);
+    expect(await readFile(path.join(project.workspacePath, second!), "utf8")).toBe("<main>concurrent edit</main>");
+  });
+
   it("previews one Scene and its shared imports even when another Scene cannot compile", async () => {
     const app = await createPlayableApp("ohmygame-scene-preview-");
     const project = (await app.inject({

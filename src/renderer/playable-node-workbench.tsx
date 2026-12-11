@@ -1,3 +1,4 @@
+import type { ButtonAppearanceSummary } from "../shared/playable-button-appearance.js";
 import {
   useCallback,
   useEffect,
@@ -267,7 +268,7 @@ export function PlayableNodeWorkbench({
     assetId?: string,
     applyButtonPreset?: boolean,
   ) => Promise<boolean>;
-  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<boolean>;
+  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onReplaceButtonAsset: (
     pick: PlayablePickResult,
     asset: PlayableAssetRequest,
@@ -2440,7 +2441,7 @@ export function PreviewToolbar({
     buttonAssetScaleX?: number,
     buttonAssetScaleY?: number,
   ) => Promise<void>;
-  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<boolean>;
+  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onAddButtonPreset?: (
     config: PlayableMotionConfig,
     assetId?: string,
@@ -3230,7 +3231,7 @@ function MotionLibraryPopover({
     pick: PlayablePickResult,
     text: string,
   ) => Promise<boolean>;
-  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<boolean>;
+  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onPreviewBarScale?: (
     scale: number,
     offsetX: number,
@@ -3291,6 +3292,10 @@ function MotionLibraryPopover({
   const reuseExistingSignals = effectiveButtonExitKind === "shared";
   const [buttonSignal, setButtonSignal] = useState("");
   const [sharedExitNotice, setSharedExitNotice] = useState("");
+  const appearanceBusy = useRef(false);
+  const [applyingAppearance, setApplyingAppearance] = useState(false);
+  const [appearanceNotice, setAppearanceNotice] = useState<{ key: string; text: string }>();
+  const appearanceKey = selection ? playablePickKey(selection) : "";
   const hasSharedAnswerSignals = ["answer-correct", "answer-incorrect"].every(
     (id) => buttonSignals.some((item) => item.id === id),
   );
@@ -4851,13 +4856,25 @@ function MotionLibraryPopover({
         {selectedButton && onApplyButtonAppearance ? (
           <button
             type="button"
+            disabled={applyingAppearance}
+            title={t("playableWorkbench.savedAppearanceHint")}
             onClick={async () => {
-              const applied = await onApplyButtonAppearance(selectedButton);
-              setSharedExitNotice(
-                applied
-                  ? "Button appearance applied to matching buttons."
-                  : "No matching buttons were updated.",
-              );
+              if (appearanceBusy.current) return;
+              appearanceBusy.current = true;
+              setApplyingAppearance(true);
+              setAppearanceNotice(undefined);
+              try {
+                const { matchedButtons, updatedButtons } = await onApplyButtonAppearance(selectedButton);
+                const text = updatedButtons
+                  ? t("playableWorkbench.appearanceUpdated", { count: updatedButtons })
+                  : t(matchedButtons ? "playableWorkbench.appearanceUnchanged" : "playableWorkbench.appearanceNoMatches");
+                setAppearanceNotice({ key: appearanceKey, text });
+              } catch (error) {
+                setAppearanceNotice({ key: appearanceKey, text: t("playableWorkbench.appearanceFailed", { detail: errorMessage(error) }) });
+              } finally {
+                appearanceBusy.current = false;
+                setApplyingAppearance(false);
+              }
             }}
           >
             {t("playableWorkbench.applyAppearanceToSameButtonType")}
@@ -4881,6 +4898,13 @@ function MotionLibraryPopover({
           </span>
         ) : null}
       </div>
+      {selectedButton && onApplyButtonAppearance ? (
+        <small role="status" aria-live="polite">
+          {applyingAppearance ? t("playableWorkbench.applyingAppearance")
+            : appearanceNotice?.key === appearanceKey ? appearanceNotice.text
+            : t("playableWorkbench.savedAppearanceHint")}
+        </small>
+      ) : null}
     </details>
   );
 }

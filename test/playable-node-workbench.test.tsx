@@ -73,6 +73,7 @@ vi.doMock(path.resolve("src/renderer/browser-library-folders.ts"), async (origin
 const {
   MediaMenu,
   PreviewToolbar,
+  buttonImageTarget,
   defaultPickerCategory,
   useMediaChooser,
   usePlayablePreviewRuntime,
@@ -3089,6 +3090,40 @@ it("configures all parts of the swipe button before adding it", async () => {
     undefined,
     undefined,
   );
+});
+
+it("routes new and existing button images to the matching picker targets", () => {
+  expect(buttonImageTarget(undefined, "normal")).toBe("motion-base");
+  expect(buttonImageTarget(undefined, "pressed")).toBe("motion-pressed");
+  expect(buttonImageTarget("button", "normal")).toBe("button");
+  expect(buttonImageTarget("button", "pressed")).toBe("button-pressed");
+});
+
+it("retains the normal image after choosing the pressed image for a new swipe button", async () => {
+  const onAdd = vi.fn(async (..._args: unknown[]) => {});
+  function Editor() {
+    const [normal, setNormal] = useState<string>();
+    const [pressed, setPressed] = useState<string>();
+    return <PreviewToolbar tool="select" disabled={false} picks={0}
+      motionSignals={[{ id: "success", label: "Success" }]}
+      mediaState={{ currentTime: 0, duration: 30, paused: true }}
+      motionBaseAssetId={normal} motionPressedAssetId={pressed}
+      onChooseButtonNormal={() => setNormal("normal-image")}
+      onChooseButtonPressed={() => setPressed("pressed-image")}
+      onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()} onInteractionTiming={vi.fn()}
+      onApplyMotion={vi.fn(async () => {})} onAddButtonPreset={onAdd} onTool={vi.fn()} />;
+  }
+  await act(async () => root.render(<Editor />));
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="按键预设"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "builtin:swipe-button");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const row = container.querySelector(".playable-preview-motion-swipe-layer")!;
+  await act(async () => row.querySelectorAll<HTMLButtonElement>("button")[0]!.click());
+  await act(async () => row.querySelectorAll<HTMLButtonElement>("button")[1]!.click());
+  await act(async () => [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("确定添加"))!.click());
+  expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ kind: "swipe-button" }), "normal-image", false, undefined, "pressed-image", expect.any(String), undefined, undefined);
 });
 
 it("saves cleared swipe layers and replaces each layer independently when reopened", async () => {

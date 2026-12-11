@@ -2082,13 +2082,11 @@ export function PlayableNodeWorkbench({
               setMotionSwipeThumbAsset(undefined);
             }}
             onChooseMotionBase={() => chooser.choose("motion-base")}
-            onChooseButtonNormal={() => chooser.choose("button")}
+            onChooseButtonNormal={() =>
+              chooser.choose(buttonImageTarget(picks.at(-1)?.tag, "normal"))
+            }
             onChooseButtonPressed={() =>
-              chooser.choose(
-                picks.at(-1)?.tag === "button"
-                  ? "button-pressed"
-                  : "motion-pressed",
-              )
+              chooser.choose(buttonImageTarget(picks.at(-1)?.tag, "pressed"))
             }
             motionSignals={motionSignals}
             onEditButtonLabel={editButtonLabel}
@@ -4957,6 +4955,11 @@ type MediaTarget =
   | "motion-swipe-thumb"
   | "motion-base"
   | "motion-pressed";
+
+export function buttonImageTarget(tag: string | undefined, state: "normal" | "pressed"): MediaTarget {
+  if (tag === "button") return state === "normal" ? "button" : "button-pressed";
+  return state === "normal" ? "motion-base" : "motion-pressed";
+}
 
 /**
  * Chooses an image or a video from the Library, or uploads a new one.

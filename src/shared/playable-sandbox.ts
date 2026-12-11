@@ -94,7 +94,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   #motionAssetUrlsByElement = new WeakMap<HTMLElement, string>();
   #ringMotionAssetUrlsByElement = new WeakMap<HTMLElement, string>();
   #barMotionAssetUrlsByElement = new WeakMap<HTMLElement, string>();
-  #swipeMotionAssetUrlsByElement = new WeakMap<HTMLElement, string>();
+  #swipeMotionAssetUrlsByElement = new WeakMap<HTMLElement, { id: string; url: string }>();
+  #swipeThumbMotionAssetUrlsByElement = new WeakMap<HTMLElement, { id: string; url: string }>();
   #pressedMotionAssetUrlsByElement = new WeakMap<HTMLElement, string>();
   #motionAssetUrls = new Set<string>();
   #surfaceStartedAt = new WeakMap<HTMLElement, number>();
@@ -420,6 +421,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
             : {}),
           ...(command.motion.swipeAssetId && command.swipeAsset
             ? { swipeAsset: command.swipeAsset }
+            : {}),
+          ...(command.motion.swipeThumbAssetId && command.swipeThumbAsset
+            ? { swipeThumbAsset: command.swipeThumbAsset }
             : {}),
         });
       this.#updateTimedVisibility();
@@ -1779,6 +1783,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
             const swipeAssetUrl = this.#swipeMotionAssetUrlsByElement.get(
               original.element,
             );
+            const swipeThumbAssetUrl = this.#swipeThumbMotionAssetUrlsByElement.get(
+              original.element,
+            );
             if (assetUrl)
               this.#motionAssetUrlsByElement.set(clone, assetUrl);
             if (pressedAssetUrl)
@@ -1792,6 +1799,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
               this.#barMotionAssetUrlsByElement.set(clone, barAssetUrl);
             if (swipeAssetUrl)
               this.#swipeMotionAssetUrlsByElement.set(clone, swipeAssetUrl);
+            if (swipeThumbAssetUrl)
+              this.#swipeThumbMotionAssetUrlsByElement.set(clone, swipeThumbAssetUrl);
             this.#motionCleanups.set(
               clone,
               mountPlayableMotionElement(
@@ -1801,7 +1810,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
                 pressedAssetUrl,
                 ringAssetUrl,
                 barAssetUrl,
-                swipeAssetUrl,
+                swipeAssetUrl?.url,
+                swipeThumbAssetUrl?.url,
               ),
             );
           }
@@ -2375,6 +2385,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       [PLAYABLE_MOTION_ATTRIBUTES.barLayer]: command.config?.barLayer,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeAsset]:
         command.config?.swipeAssetId,
+      [PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset]:
+        command.config?.swipeThumbAssetId,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeStyle]: command.config?.swipeStyle,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeBehavior]:
         command.config?.swipeBehavior,
@@ -2449,9 +2461,24 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         }),
       );
       this.#motionAssetUrls.add(swipeAssetUrl);
-      this.#swipeMotionAssetUrlsByElement.set(element, swipeAssetUrl);
+      this.#swipeMotionAssetUrlsByElement.set(element, { id: command.config.swipeAssetId, url: swipeAssetUrl });
     }
-    swipeAssetUrl ??= this.#swipeMotionAssetUrlsByElement.get(element);
+    const cachedSwipe = this.#swipeMotionAssetUrlsByElement.get(element);
+    if (!command.config?.swipeAssetId) this.#swipeMotionAssetUrlsByElement.delete(element);
+    else if (cachedSwipe?.id === command.config.swipeAssetId) swipeAssetUrl ??= cachedSwipe.url;
+    let swipeThumbAssetUrl: string | undefined;
+    if (command.swipeThumbAsset && command.config?.swipeThumbAssetId) {
+      swipeThumbAssetUrl = URL.createObjectURL(
+        new Blob([command.swipeThumbAsset.bytes], {
+          type: command.swipeThumbAsset.contentType,
+        }),
+      );
+      this.#motionAssetUrls.add(swipeThumbAssetUrl);
+      this.#swipeThumbMotionAssetUrlsByElement.set(element, { id: command.config.swipeThumbAssetId, url: swipeThumbAssetUrl });
+    }
+    const cachedSwipeThumb = this.#swipeThumbMotionAssetUrlsByElement.get(element);
+    if (!command.config?.swipeThumbAssetId) this.#swipeThumbMotionAssetUrlsByElement.delete(element);
+    else if (cachedSwipeThumb?.id === command.config.swipeThumbAssetId) swipeThumbAssetUrl ??= cachedSwipeThumb.url;
     const context =
       this.#motionContexts.get(element) ??
       this.#motionContextsBySurface.get(surfaceId);
@@ -2467,6 +2494,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           ringAssetUrl,
           barAssetUrl,
           swipeAssetUrl,
+          swipeThumbAssetUrl,
         ),
       );
   }

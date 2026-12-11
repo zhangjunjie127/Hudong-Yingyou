@@ -581,7 +581,11 @@ always returns to **Play**.
   result, or selected-state feedback. Swipe presets share one entry with
   separate background and success-disappearance options. A horizontal
   two-way swipe starts with its handle at the left; a one-way swipe starts at
-  the end opposite its configured direction.
+  the end opposite its configured direction. In the swipe preset, set the normal
+  and pressed button images separately from the rail and draggable handle images.
+  Removing a rail or handle image and applying the change restores that layer’s
+  built-in appearance. Floating swipe buttons move the button itself and hide the rail
+  and handle.
   Expanding hint and each navigation action remain distinct.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's

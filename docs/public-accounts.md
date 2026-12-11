@@ -2,6 +2,11 @@
 
 Open <https://hudong.putongputong.cfd> and sign in with the username and password your administrator gave you. Each account has its own projects and settings. This site currently offers no self-registration, CAPTCHA, email verification or email sending. Existing accounts and projects are retained.
 
+The public proxy does not impose a request-size limit on authenticated Library
+file uploads or browser-folder file synchronization. Other API routes retain
+their own limits. Available workspace storage, server memory, and network
+conditions still bound the size of a file that can be uploaded successfully.
+
 ## Issue accounts without restarting the site
 
 On the operator's own machine, create a private CSV in a private directory. The generator chooses a different random password for each username, does not print passwords, and refuses to overwrite the output file. The following example assumes an SSH alias named `hudong-vps` with operator access to the deployment.

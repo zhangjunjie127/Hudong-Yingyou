@@ -2710,7 +2710,7 @@ it("allows both directions on the selected axis for two-way swipe buttons", () =
   const thumb = button.querySelector<HTMLElement>(
     "[data-putenggame-swipe-thumb]",
   )!;
-  expect(thumb.style.left).toBe("50%");
+  expect(thumb.style.left).toBe("12%");
   button.dispatchEvent(
     new PointerEvent("pointerdown", {
       pointerId: 1,
@@ -2725,7 +2725,7 @@ it("allows both directions on the selected axis for two-way swipe buttons", () =
       clientY: 100,
     }),
   );
-  expect(Number.parseFloat(thumb.style.left)).toBeGreaterThan(50);
+  expect(Number.parseFloat(thumb.style.left)).toBeGreaterThan(12);
   button.dispatchEvent(
     new PointerEvent("pointerup", {
       pointerId: 1,
@@ -2733,6 +2733,41 @@ it("allows both directions on the selected axis for two-way swipe buttons", () =
       clientY: 100,
     }),
   );
+  expect(emit).toHaveBeenCalledWith("success");
+  cleanup();
+});
+
+it("starts a generated horizontal swipe at the left and lets the player slide it right", () => {
+  const button = document.createElement("button");
+  for (const [name, value] of Object.entries({
+    "data-putenggame-motion": "swipe-button",
+    "data-putenggame-motion-mode": "interactive",
+    "data-putenggame-motion-duration": "1",
+    "data-putenggame-motion-interaction": "swipe-any",
+    "data-putenggame-motion-signal": "success",
+    "data-putenggame-story-tree-generated": "true",
+  })) button.setAttribute(name, value);
+  const emit = vi.fn(async () => {});
+  const cleanup = mountPlayableMotionElement(button, {
+    root: document.createElement("div").attachShadow({ mode: "open" }),
+    assets: { url: () => "" },
+    state: {} as never,
+    session: {} as never,
+    story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: {
+      emit,
+      fail: async () => {},
+      back: async () => {},
+      connected: () => true,
+    },
+  });
+  const thumb = button.querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")!;
+  expect(thumb.style.left).toBe("12%");
+  button.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 3, clientX: 100, clientY: 100 }));
+  button.dispatchEvent(new PointerEvent("pointermove", { pointerId: 3, clientX: 140, clientY: 100 }));
+  expect(Number.parseFloat(thumb.style.left)).toBeGreaterThan(12);
+  button.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3, clientX: 160, clientY: 100 }));
   expect(emit).toHaveBeenCalledWith("success");
   cleanup();
 });

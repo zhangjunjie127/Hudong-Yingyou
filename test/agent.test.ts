@@ -2243,15 +2243,21 @@ describe("AgentManager", () => {
     expect(session.followUp).toHaveBeenCalledExactlyOnceWith("And a score", undefined);
     expect(manager.pendingPrompts(project.id, conversation.summary.id)).toEqual([expect.objectContaining({ turnId: later.turnId, prompt: "And a score" })]);
     // The end of the first turn is recorded before the next run starts.
-    expect(events.since(project.id).map(({ type, turnId }) => ({ type, turnId }))).toEqual([
+    const observed = events.since(project.id).map(({ type, turnId }) => ({ type, turnId }));
+    expect(observed.slice(0, 5)).toEqual([
       { type: "agent.started", turnId: turn.turnId },
       { type: "checkpoint.created", turnId: turn.turnId },
       { type: "agent.completed", turnId: turn.turnId },
       { type: "checkpoint.completed", turnId: undefined },
       { type: "agent.started", turnId: next.turnId },
+    ]);
+    // The next checkpoint and queued follow-up are independent and may arrive
+    // in either order once the new run starts.
+    expect(observed.slice(5)).toHaveLength(2);
+    expect(observed.slice(5)).toEqual(expect.arrayContaining([
       { type: "checkpoint.created", turnId: next.turnId },
       { type: "prompt.queued", turnId: later.turnId },
-    ]);
+    ]));
 
     second.resolve();
     await vi.waitFor(() => expect(manager.isProjectBusy(project.id)).toBe(false));

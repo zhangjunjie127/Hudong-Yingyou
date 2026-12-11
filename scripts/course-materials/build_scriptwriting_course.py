@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import shutil
@@ -14,11 +15,11 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 
-ROOT = Path(r"D:\影游工具2")
-REFERENCE = Path(r"C:\Users\A\Desktop\Seko一键流剧情片段生成(1).docx")
-TMP = ROOT / "tmp" / "scriptwriting-course"
-OUTPUT = ROOT / "docs" / "互动影游工具完整流程演示课件（补充剧本导入与视频匹配）.docx"
+ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "docs" / "assets" / "user-manual"
+REFERENCE: Path
+TMP: Path
+OUTPUT: Path
 
 NAVY = "19324A"
 TEAL = "168A88"
@@ -182,6 +183,7 @@ def build_artifact_contract() -> None:
 
 
 def create_document() -> None:
+    TMP.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REFERENCE, TMP / "reference-copy-untouched.docx")
     before_hash = hashlib.sha256(REFERENCE.read_bytes()).hexdigest()
     build_artifact_contract()
@@ -408,4 +410,16 @@ def create_document() -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Generate the interactive story course handout.")
+    parser.add_argument("--reference", type=Path, required=True, help="Reference DOCX (not modified)")
+    parser.add_argument("--output", type=Path, required=True, help="New output DOCX path")
+    parser.add_argument("--work-dir", type=Path, required=True, help="Directory for audit artifacts")
+    args = parser.parse_args()
+    REFERENCE, OUTPUT, TMP = args.reference.resolve(), args.output.resolve(), args.work_dir.resolve()
+    if OUTPUT.exists():
+        parser.error("output already exists; choose a new path")
+    if OUTPUT == REFERENCE:
+        parser.error("output must differ from reference")
+    if TMP.exists() and any(TMP.iterdir()):
+        parser.error("work directory must be empty")
     create_document()

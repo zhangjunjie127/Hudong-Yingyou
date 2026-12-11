@@ -2523,10 +2523,10 @@ function mountMotion(
       display: "flex",
       alignItems: "center",
       justifyContent: "flex-end",
-      borderRadius: "0",
+      borderRadius: resolvedSwipeAssetUrl ? "0" : "999px",
       background: resolvedSwipeAssetUrl
         ? `center / 100% 100% no-repeat url("${resolvedSwipeAssetUrl}")`
-        : "transparent",
+        : "color-mix(in srgb, currentColor 12%, transparent)",
       boxSizing: "border-box",
       overflow: "visible",
       visibility: floatingSwipe ? "hidden" : "visible",
@@ -2545,12 +2545,12 @@ function mountMotion(
       aspectRatio: "1",
       display: "grid",
       placeItems: "center",
-      borderRadius: "0",
+      borderRadius: resolvedSwipeThumbAssetUrl ? "0" : "50%",
       background: resolvedSwipeThumbAssetUrl
         ? `center / 100% 100% no-repeat url("${resolvedSwipeThumbAssetUrl}")`
-        : "transparent",
+        : "color-mix(in srgb, currentColor 90%, white)",
       color: "currentColor",
-      boxShadow: "none",
+      boxShadow: resolvedSwipeThumbAssetUrl ? "none" : "0 0.15em 0.45em rgba(0, 0, 0, .28)",
       transform: "translate(-50%, -50%)",
       transition: "left 140ms ease-out, top 140ms ease-out",
       boxSizing: "border-box",

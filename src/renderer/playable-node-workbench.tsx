@@ -487,8 +487,8 @@ export function PlayableNodeWorkbench({
     setMotionBarAsset(undefined);
     setMotionSwipeAsset(undefined);
     setMotionSwipeThumbAsset(undefined);
-    setSwipeRailAssetId(picks.at(-1)?.motion?.swipeAssetId);
-    setSwipeThumbAssetId(picks.at(-1)?.motion?.swipeThumbAssetId);
+    setSwipeRailAssetId(undefined);
+    setSwipeThumbAssetId(undefined);
     setMotionBaseAsset(undefined);
     setPendingButtonNormalAsset(undefined);
     setPendingButtonPressedAsset(undefined);
@@ -1352,6 +1352,7 @@ export function PlayableNodeWorkbench({
       motionPressedAsset,
       motionBarAsset,
       motionSwipeAsset,
+      motionSwipeThumbAsset,
       motionRingAsset,
       node.id,
       onAddButtonPreset,
@@ -2039,9 +2040,7 @@ export function PlayableNodeWorkbench({
             motionBarAssetId={
               motionBarAsset?.id ?? picks.at(-1)?.motion?.barAssetId
             }
-            motionSwipeAssetId={
-              swipeRailAssetId ?? picks.at(-1)?.motion?.swipeAssetId
-            }
+            motionSwipeAssetId={swipeRailAssetId}
             motionSwipeThumbAssetId={swipeThumbAssetId}
             motionBaseAssetId={
               motionBaseAsset?.id ?? picks.at(-1)?.buttonAssetId
@@ -2083,13 +2082,11 @@ export function PlayableNodeWorkbench({
               setMotionSwipeThumbAsset(undefined);
             }}
             onChooseMotionBase={() => chooser.choose("motion-base")}
-            onChooseButtonNormal={() => chooser.choose("button")}
+            onChooseButtonNormal={() =>
+              chooser.choose(buttonImageTarget(picks.at(-1)?.tag, "normal"))
+            }
             onChooseButtonPressed={() =>
-              chooser.choose(
-                picks.at(-1)?.tag === "button"
-                  ? "button-pressed"
-                  : "motion-pressed",
-              )
+              chooser.choose(buttonImageTarget(picks.at(-1)?.tag, "pressed"))
             }
             motionSignals={motionSignals}
             onEditButtonLabel={editButtonLabel}
@@ -3297,6 +3294,9 @@ function MotionLibraryPopover({
   const hasSharedAnswerSignals = ["answer-correct", "answer-incorrect"].every(
     (id) => buttonSignals.some((item) => item.id === id),
   );
+  // Graph writes can recreate this array without changing any connected exits.
+  // Keep the in-progress form when that happens (for example, adding an asset).
+  const signalsKey = JSON.stringify(signals);
 
   useEffect(() => setRingAssetId(sourceRingAssetId), [sourceRingAssetId]);
   useEffect(() => setBarAssetId(sourceBarAssetId), [sourceBarAssetId]);
@@ -3432,7 +3432,7 @@ function MotionLibraryPopover({
       setTimeoutSignal(signals[1]?.id ?? signals[0]?.id ?? "");
       setTimeoutDuration("10");
     }
-  }, [selection?.cssPath, selection?.motion, selection?.signal, signals]);
+  }, [selection?.cssPath, selection?.motion, selection?.signal, signalsKey]);
 
   const isBounceClickPreset =
     kind === "button-feedback" && feedback === "bounce-hover-press";
@@ -4955,6 +4955,11 @@ type MediaTarget =
   | "motion-swipe-thumb"
   | "motion-base"
   | "motion-pressed";
+
+export function buttonImageTarget(tag: string | undefined, state: "normal" | "pressed"): MediaTarget {
+  if (tag === "button") return state === "normal" ? "button" : "button-pressed";
+  return state === "normal" ? "motion-base" : "motion-pressed";
+}
 
 /**
  * Chooses an image or a video from the Library, or uploads a new one.

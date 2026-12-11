@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import path from "node:path";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { t, translateText } from "../src/renderer/i18n.js";
 import { interactionTimingEditsAreUnchanged } from "../src/shared/playable-move.js";
+import type { PlayableMotionConfig } from "../src/shared/playable-motion.js";
 import type {
   NodePlayerDefinition,
   PlayableInteractionSelection,
@@ -72,6 +73,7 @@ vi.doMock(path.resolve("src/renderer/browser-library-folders.ts"), async (origin
 const {
   MediaMenu,
   PreviewToolbar,
+  buttonImageTarget,
   defaultPickerCategory,
   useMediaChooser,
   usePlayablePreviewRuntime,
@@ -3088,6 +3090,113 @@ it("configures all parts of the swipe button before adding it", async () => {
     undefined,
     undefined,
   );
+});
+
+it("routes new and existing button images to the matching picker targets", () => {
+  expect(buttonImageTarget(undefined, "normal")).toBe("motion-base");
+  expect(buttonImageTarget(undefined, "pressed")).toBe("motion-pressed");
+  expect(buttonImageTarget("button", "normal")).toBe("button");
+  expect(buttonImageTarget("button", "pressed")).toBe("button-pressed");
+});
+
+it("retains the normal image after choosing the pressed image for a new swipe button", async () => {
+  const onAdd = vi.fn(async (..._args: unknown[]) => {});
+  function Editor() {
+    const [normal, setNormal] = useState<string>();
+    const [pressed, setPressed] = useState<string>();
+    return <PreviewToolbar tool="select" disabled={false} picks={0}
+      motionSignals={[{ id: "success", label: "Success" }]}
+      mediaState={{ currentTime: 0, duration: 30, paused: true }}
+      motionBaseAssetId={normal} motionPressedAssetId={pressed}
+      onChooseButtonNormal={() => setNormal("normal-image")}
+      onChooseButtonPressed={() => setPressed("pressed-image")}
+      onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()} onInteractionTiming={vi.fn()}
+      onApplyMotion={vi.fn(async () => {})} onAddButtonPreset={onAdd} onTool={vi.fn()} />;
+  }
+  await act(async () => root.render(<Editor />));
+  const select = container.querySelector<HTMLSelectElement>('select[aria-label="按键预设"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "builtin:swipe-button");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const row = container.querySelector(".playable-preview-motion-swipe-layer")!;
+  await act(async () => row.querySelectorAll<HTMLButtonElement>("button")[0]!.click());
+  await act(async () => row.querySelectorAll<HTMLButtonElement>("button")[1]!.click());
+  await act(async () => [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("确定添加"))!.click());
+  expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ kind: "swipe-button" }), "normal-image", false, undefined, "pressed-image", expect.any(String), undefined, undefined);
+});
+
+it("saves cleared swipe layers and replaces each layer independently when reopened", async () => {
+  const initialMotion = {
+    kind: "swipe-button" as const,
+    mode: "interactive" as const,
+    duration: 5,
+    interaction: "swipe-left" as const,
+    signal: "success",
+    swipeAssetId: "rail-old",
+    swipeThumbAssetId: "thumb-old",
+  };
+  const onApply = vi.fn(async (_motion: PlayableMotionConfig) => {});
+  function Editor({ motion }: { motion: PlayableMotionConfig }) {
+    const [rail, setRail] = useState<string | undefined>(motion.swipeAssetId);
+    const [thumb, setThumb] = useState<string | undefined>(motion.swipeThumbAssetId);
+    return <PreviewToolbar
+      tool="select" disabled={false} picks={1}
+      motionSelection={{ nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button", tag: "button", text: "Continue", signal: "success", motion, box: { x: 0, y: 0, width: 100, height: 40 } }}
+      motionSignals={[{ id: "success", label: "Success" }]}
+      mediaState={{ currentTime: 0, duration: 30, paused: true }}
+      motionSwipeAssetId={rail} motionSwipeThumbAssetId={thumb}
+      onClearMotionSwipe={() => setRail(undefined)}
+      onClearMotionSwipeThumb={() => setThumb(undefined)}
+      onChooseMotionSwipe={() => setRail("rail-new")}
+      onChooseMotionSwipeThumb={() => setThumb("thumb-new")}
+      onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()}
+      onInteractionTiming={vi.fn()} onApplyMotion={onApply} onTool={vi.fn()}
+    />;
+  }
+  await act(async () => root.render(<Editor motion={initialMotion} />));
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="移除滑轨图片"]')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  const saved = onApply.mock.calls.at(-1)![0];
+  expect(saved.swipeAssetId).toBeUndefined();
+  expect(saved.swipeThumbAssetId).toBe("thumb-old");
+
+  await act(async () => root.render(<Editor key="reopen" motion={saved} />));
+  expect(container.querySelector('[aria-label="移除滑轨图片"]')).toBeNull();
+  expect(container.querySelector('[aria-label="移除滑块图片"]')).not.toBeNull();
+  const rows = container.querySelectorAll(".playable-preview-motion-swipe-layers .playable-preview-motion-asset-status");
+  await act(async () => rows[0]!.parentElement!.querySelector<HTMLButtonElement>("button")!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  expect(onApply.mock.calls.at(-1)![0]).toEqual(expect.objectContaining({ swipeAssetId: "rail-new", swipeThumbAssetId: "thumb-old" }));
+  await act(async () => rows[1]!.parentElement!.querySelector<HTMLButtonElement>("button")!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  expect(onApply.mock.calls.at(-1)![0]).toEqual(expect.objectContaining({ swipeAssetId: "rail-new", swipeThumbAssetId: "thumb-new" }));
+});
+
+it.each([false, true])("keeps swipe settings when a graph write recreates connected exits (editing: %s)", async (editing) => {
+  const motion = { kind: "swipe-button" as const, mode: "interactive" as const, duration: 5, interaction: "swipe-left" as const, signal: "success" };
+  const selection = editing ? { nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button", tag: "button", text: "Continue", signal: "success", motion, box: { x: 0, y: 0, width: 100, height: 40 } } : undefined;
+  const render = (pickerOpen: boolean) => <PreviewToolbar
+    tool="select" disabled={false} picks={editing ? 1 : 0} motionSelection={selection}
+    motionSignals={[{ id: "success", label: "Success" }]}
+    mediaState={{ currentTime: 0, duration: 30, paused: true }} pickerOpen={pickerOpen}
+    onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()} onInteractionTiming={vi.fn()}
+    onApplyMotion={vi.fn(async () => {})} onAddButtonPreset={vi.fn(async () => {})} onTool={vi.fn()}
+  />;
+  await act(async () => root.render(render(false)));
+  const choose = async (selector: string, value: string) => {
+    const control = container.querySelector<HTMLSelectElement>(selector)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(control, value);
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  if (!editing) await choose('select[aria-label="按键预设"]', "builtin:swipe-button");
+  await choose('[aria-label="滑动方向"]', "swipe-down");
+  await act(async () => root.render(render(true)));
+  await act(async () => root.render(render(false)));
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="按键预设"]')?.value).toBe("builtin:swipe-button");
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="滑动方向"]')?.value).toBe("swipe-down");
 });
 
 it("removes button background-image sizing controls and keeps element scaling", async () => {

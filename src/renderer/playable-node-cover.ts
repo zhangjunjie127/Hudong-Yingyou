@@ -28,6 +28,7 @@ export function playableNodeCoverAsset(
     PLAYABLE_MOTION_ATTRIBUTES.ringAsset,
     PLAYABLE_MOTION_ATTRIBUTES.barAsset,
     PLAYABLE_MOTION_ATTRIBUTES.swipeAsset,
+    PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset,
   ]) {
     for (const element of document.querySelectorAll(`[${attribute}]`)) {
       const id = element.getAttribute(attribute)?.trim();

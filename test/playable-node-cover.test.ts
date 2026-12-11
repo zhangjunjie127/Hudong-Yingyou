@@ -8,13 +8,13 @@ const asset = (type: "image" | "video", assetId: string): PlayableAssetDefinitio
 });
 const assets = {
   normal: asset("image", "normal"), pressed: asset("image", "pressed"),
-  ring: asset("image", "ring"), bar: asset("image", "bar"), swipe: asset("image", "swipe"),
+  ring: asset("image", "ring"), bar: asset("image", "bar"), swipe: asset("image", "swipe"), thumb: asset("image", "thumb"),
   nested: asset("image", "nested"), scene: asset("video", "scene"),
 };
 const buttons = `<main><div data-media="backdrop"></div>
   <button data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed"
     data-putenggame-motion-ring-asset="ring" data-putenggame-motion-bar-asset="bar"
-    data-putenggame-motion-swipe-asset="swipe">
+    data-putenggame-motion-swipe-asset="swipe" data-putenggame-motion-swipe-thumb-asset="thumb">
     <img data-putenggame-asset="nested"></button></main>`;
 
 describe("Scene card cover selection", () => {
@@ -28,6 +28,11 @@ describe("Scene card cover selection", () => {
   it("still finds non-button scene media when no explicit backdrop is set", () => {
     const html = buttons.replace('<div data-media="backdrop"></div>', "");
     expect(playableNodeCoverAsset(html, ["normal", "pressed", "scene"], assets)).toEqual(assets.scene);
+  });
+  it("does not use a swipe thumb as the scene cover", () => {
+    const html = buttons.replace('<div data-media="backdrop"></div>', "");
+    expect(playableNodeCoverAsset(html, ["thumb", "scene"], assets)).toEqual(assets.scene);
+    expect(playableNodeCoverAsset(html, ["thumb"], assets)).toBeUndefined();
   });
   it("does not display retained button assets after their image references are cleared", () => {
     const html = '<main><div data-media="backdrop"></div><button>Choice</button></main>';

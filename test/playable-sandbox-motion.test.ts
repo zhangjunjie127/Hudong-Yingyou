@@ -693,3 +693,43 @@ it("allows clicking an in-scene Choice preset option without locking remaining e
   expect(legacyEmit).toHaveBeenCalledWith("option-b");
   expect(legacyRoot.querySelector(".choices")!.classList.contains("is-made")).toBe(true);
 });
+
+it("keeps swipe layers independent through preview image replacement and removal", async () => {
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+  await host.mountNode({ id: "swipe", html: "<main></main>", css: "", javascript: "", inputs: [] }, {
+    assets: { url: (id: string) => `asset:${id}` },
+    state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: async () => {}, back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">);
+  const target = { kind: "create" as const, id: "swipe-button", nodeId: "swipe", source: "nodes/swipe/index.html:1:1" };
+  const config: PlayableMotionConfig = { kind: "swipe-button", mode: "interactive", duration: 1, interaction: "swipe-right" };
+  const image = { contentType: "image/png", bytes: new Uint8Array([1]).buffer };
+  const update = (extra: Partial<PlayableMotionConfig>, transfers: { swipeAsset?: typeof image; swipeThumbAsset?: typeof image } = {}) =>
+    host!.updateMotion({ sequence: 1, target, config: { ...config, ...extra }, ...transfers });
+  const button = () => document.querySelector<HTMLElement>('[data-playable-surface="swipe"]')!.shadowRoot!.getElementById("swipe-button")!;
+  const rail = () => button().querySelector<HTMLElement>("[data-putenggame-swipe-rail]")!;
+  const thumb = () => button().querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")!;
+  update({});
+  expect(rail().style.borderRadius).toBe("999px");
+  expect(thumb().style.borderRadius).toBe("50%");
+  expect(thumb().style.left).toBe("12%");
+  update({ swipeAssetId: "rail-a" }, { swipeAsset: image });
+  const firstRail = rail().style.background;
+  expect(firstRail).toContain("blob:");
+  expect(thumb().style.borderRadius).toBe("50%");
+  update({ swipeAssetId: "rail-b", swipeThumbAssetId: "thumb-a" }, { swipeAsset: image, swipeThumbAsset: image });
+  expect(rail().style.background).toContain("blob:");
+  expect(rail().style.background).not.toBe(firstRail);
+  const firstThumb = thumb().style.background;
+  expect(firstThumb).toContain("blob:");
+  update({ swipeThumbAssetId: "thumb-a" });
+  expect(rail().style.borderRadius).toBe("999px");
+  expect(thumb().style.background).toBe(firstThumb);
+  update({});
+  expect(thumb().style.borderRadius).toBe("50%");
+  expect(thumb().style.background).not.toContain("blob:");
+  update({ swipeAssetId: "rail-a", swipeThumbAssetId: "thumb-b" });
+  expect(rail().style.background).toContain("asset:rail-a");
+  expect(thumb().style.background).toContain("asset:thumb-b");
+});

@@ -34,6 +34,18 @@ describe("Playable asset loading", () => {
     expect(assetApi.getLibraryAsset).not.toHaveBeenCalled();
   });
 
+  it("loads the declared browser copy without fetching or replacing the original", async () => {
+    const graph = createNodeGraphFixture();
+    graph.assets.movie = { type: "video", source: { kind: "library", assetId: "original-hevc" }, browserPreviewAssetId: "browser-avc" };
+    const cache = new Map([["library:original-hevc", new Blob(["hevc"])]]);
+    assetApi.getLibraryAsset.mockResolvedValueOnce(new Blob(["avc"]));
+    const loaded = await loadPlayableAssets("project", graph, cache, ["movie"]);
+    expect(await loaded.movie?.text()).toBe("avc");
+    expect(assetApi.getLibraryAsset).toHaveBeenLastCalledWith("browser-avc", undefined);
+    expect(await cache.get("library:original-hevc")?.text()).toBe("hevc");
+    expect(graph.assets.movie.source).toEqual({kind:"library",assetId:"original-hevc"});
+  });
+
   it("discards a late asset from a cancelled Scene before filling the preview cache", async () => {
     const graph = createNodeGraphFixture();
     const controller = new AbortController();

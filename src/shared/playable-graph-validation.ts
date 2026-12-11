@@ -137,6 +137,9 @@ export function validateNodeGraph(
   }
 
   for (const [assetId, asset] of Object.entries(graph.assets)) {
+    if (asset.browserPreviewAssetId && asset.type !== "video") {
+      issue(issues, "schema", `/assets/${pointer(assetId)}/browserPreviewAssetId`, "Only a video may have a browser preview copy.");
+    }
     if (
       asset.source.kind === "workspace" &&
       options.availableFiles &&

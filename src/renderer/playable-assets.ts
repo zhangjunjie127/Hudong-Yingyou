@@ -1,4 +1,4 @@
-import type { NodeGraph, PlayableAssetSource } from "../shared/playable-nodes.js";
+import { playableBrowserAssetSource, type NodeGraph, type PlayableAssetSource } from "../shared/playable-nodes.js";
 import { getLibraryAsset, getWorkspaceAsset } from "./api.js";
 
 /**
@@ -17,13 +17,14 @@ export async function loadPlayableAssets(
     : Object.entries(graph.assets);
   const assets = await mapConcurrent(entries, 4, async ([id, asset]) => {
     signal?.throwIfAborted();
-    const key = sourceKey(asset.source);
+    const source = playableBrowserAssetSource(asset);
+    const key = sourceKey(source);
     const cached = cache?.get(key);
     if (cached) return [id, cached] as const;
     try {
-      const blob = asset.source.kind === "library"
-        ? await getLibraryAsset(asset.source.assetId, signal)
-        : await getWorkspaceAsset(projectId, asset.source.path, signal);
+      const blob = source.kind === "library"
+        ? await getLibraryAsset(source.assetId, signal)
+        : await getWorkspaceAsset(projectId, source.path, signal);
       signal?.throwIfAborted();
       cache?.set(key, blob);
       return [id, blob] as const;

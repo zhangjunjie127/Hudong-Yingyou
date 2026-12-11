@@ -1017,3 +1017,8 @@ resize an element horizontally or vertically; corner handles resize both axes.
 The overall scale control retains the element's proportions. Use Ctrl+Z (or
 Command+Z on macOS) to undo Scene edits, and Ctrl+Y or Ctrl+Shift+Z (or
 Command+Shift+Z) to redo them. Text fields retain their normal typing undo.
+
+A video definition may specify an optional `browserPreviewAssetId` for a
+compatible Library rendition (for example H.264 for an HEVC source). The
+editor cover, workbench and browser playtest load that copy; the underlying
+source and editable or packaged exports retain the original media.

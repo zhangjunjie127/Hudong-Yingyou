@@ -157,6 +157,30 @@ describe("Interactive Story export", () => {
     expect(archive.length).toBeGreaterThan(25 * 1024 * 1024);
   });
 
+  it("packages video masters, not browser-only Library renditions", async () => {
+    const workspace = await temporary("putenggame-video-master-");
+    const data = await temporary("putenggame-video-library-");
+    const library = new AssetLibrary(data);
+    await library.load();
+    const original = await library.add("master.mp4", Buffer.from("master video bytes"));
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    for (const node of graph.nodes) node.assets = node.assets.filter(id => id !== "theme");
+    graph.assets.movie = { type: "video", source: { kind: "library", assetId: original.id }, browserPreviewAssetId: "browser-only-copy" };
+    await writePlayableFixtureWorkspace(workspace, graph);
+    const builder = new ArtifactBuilder(library, await playerFixture());
+    const built = await unzip(await builder.buildInteractiveStory(project(workspace)));
+    expect(built.get("playable.json")!.toString()).not.toContain("browser-only-copy");
+    expect([...built.values()].some(bytes => bytes.equals(Buffer.from("master video bytes")))).toBe(true);
+    const snapshot = await builder.prepareStoryDownload(project(workspace), "editable");
+    try {
+      const files = await unzip(await buffer(snapshot.open().stream));
+      const movie = JSON.parse(files.get("graph.json")!.toString()).assets.movie;
+      expect(movie.browserPreviewAssetId).toBeUndefined();
+      expect(files.get(movie.source.path)?.toString()).toBe("master video bytes");
+    } finally { await snapshot.dispose(); }
+  });
+
   it("exports an editable project with Library assets made workspace-local", async () => {
     const workspace = await temporary("putenggame-editable-project-");
     const data = await temporary("putenggame-editable-data-");

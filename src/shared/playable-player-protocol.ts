@@ -64,7 +64,7 @@ export type PlayableMediaCommand =
       asset?: {
         assetId: string;
         type: "image" | "video";
-        transfer: PlayableAssetTransfer;
+        transfer: PlayableAssetTransfer | { contentType: string; blob: Blob; bytes?: never };
       };
     }
   | { command: "continue-without-input"; nodeId: string; enabled: boolean }
@@ -882,7 +882,7 @@ export function isPlayableHostMessage(
                 value.command.asset.type === "video") &&
               isRecord(value.command.asset.transfer) &&
               typeof value.command.asset.transfer.contentType === "string" &&
-              value.command.asset.transfer.bytes instanceof ArrayBuffer &&
+              (value.command.asset.transfer.bytes instanceof ArrayBuffer || value.command.asset.transfer.blob instanceof Blob) &&
               (value.command.asset.loop === undefined ||
                 typeof value.command.asset.loop === "boolean")))) ||
         (value.command.command === "insert-button-preset" &&

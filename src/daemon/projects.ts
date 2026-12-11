@@ -602,6 +602,7 @@ export class ProjectManager {
           const graph = await readNodeGraphForReferences(project.workspacePath);
           for (const asset of Object.values(graph.assets)) {
             if (asset.source.kind === "library") usage.set(asset.source.assetId, true);
+            if (asset.browserPreviewAssetId) usage.set(asset.browserPreviewAssetId, true);
           }
         } catch (cause) { onError(project, cause); }
       }
@@ -630,7 +631,7 @@ export class ProjectManager {
         try {
           const graph = await readNodeGraphForReferences(project.workspacePath);
           referenced ||= Object.values(graph.assets).some((asset) => (
-            asset.source.kind === "library" && asset.source.assetId === assetId
+            (asset.source.kind === "library" && asset.source.assetId === assetId) || asset.browserPreviewAssetId === assetId
           ));
         } catch (cause) {
           throw new ProjectLibraryReferenceError(`Cannot verify Library references in ${project.name}: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -663,7 +664,11 @@ export class ProjectManager {
           const removedIds = new Set(Object.entries(codebase.graph.assets).flatMap(([id, asset]) => (
             asset.source.kind === "library" && asset.source.assetId === assetId ? [id] : []
           )));
-          if (!removedIds.size) return;
+          let removedPreview = false;
+          for (const asset of Object.values(codebase.graph.assets)) {
+            if (asset.browserPreviewAssetId === assetId) { delete asset.browserPreviewAssetId; removedPreview = true; }
+          }
+          if (!removedIds.size && !removedPreview) return;
           const sources = Object.fromEntries(await Promise.all(
             codebase.graph.nodes
               .filter((node) => node.assets.some((id) => removedIds.has(id)))

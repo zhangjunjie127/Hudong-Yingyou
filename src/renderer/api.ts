@@ -1,3 +1,5 @@
+import { CHUNKED_VIDEO_BYTES, type VideoUploadType } from "../shared/video-upload.js";
+import { uploadVideoParts } from "./chunked-video-upload.js";
 import type {
   DouyinMiniAppOptions,
   StoryDownloadFormat,
@@ -662,6 +664,10 @@ export async function listPlayablePresets(): Promise<{ presets: PlayablePresetSu
   return request("/playable/presets");
 }
 
+export function getButtonAppearanceSources(projectId: string): Promise<{ revision: string; sources: Record<string, string>; hashes: Record<string, string> }> {
+  return request(`/projects/${projectId}/playable/button-appearance-sources`);
+}
+
 export function getPlayableCanvasValidation(projectId: string, signal?: AbortSignal): Promise<PlayableCanvasValidation> {
   return request(`/projects/${projectId}/playable/validation?view=canvas`, { signal });
 }
@@ -818,7 +824,11 @@ export async function uploadLibraryAsset(
     sourceKey: string;
     modifiedAt: string;
   },
+  onProgress?: (uploaded: number, total: number) => void,
 ): Promise<LibraryAsset> {
+  if (!source && (!purpose || purpose === "asset") && file.size >= CHUNKED_VIDEO_BYTES && mediaType.startsWith("video/"))
+    return uploadVideoParts(file, mediaType as VideoUploadType, duration, request, onProgress);
+
   const query = new URLSearchParams({ name: file.name, mediaType });
   if (duration !== undefined) query.set("duration", String(duration));
   if (purpose !== undefined) query.set("purpose", purpose);

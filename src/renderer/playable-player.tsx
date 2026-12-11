@@ -775,7 +775,7 @@ export function NodePlayer({
     if (mediaCommand) {
       const bytes =
         mediaCommand.command === "set-backdrop" && mediaCommand.asset
-          ? mediaCommand.asset.transfer.bytes.slice(0)
+          ? mediaCommand.asset.transfer.bytes?.slice(0)
           : undefined;
       iframe.current?.contentWindow?.postMessage(
         {

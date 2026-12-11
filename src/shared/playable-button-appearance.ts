@@ -47,11 +47,15 @@ const BUTTON_APPEARANCE_ATTRIBUTES = [
   PLAYABLE_MOTION_ATTRIBUTES.assetScaleY,
 ] as const;
 
-export interface AppliedButtonAppearance {
+export interface ButtonAppearanceSummary {
+  matchedButtons: number;
+  updatedButtons: number;
+}
+
+export interface AppliedButtonAppearance extends ButtonAppearanceSummary {
   graph: NodeGraph;
   sources: Record<string, string>;
   before: Record<string, string>;
-  updatedButtons: number;
 }
 
 /**
@@ -101,20 +105,13 @@ export function applyPlayableButtonAppearance(
       sourceNode.signals.some((signal) => signal.id === selectedSignal),
   );
   const selectedStyle = readStyle(selectedAttributes.style ?? "");
-  const attributeValues = Object.fromEntries(
-    BUTTON_APPEARANCE_ATTRIBUTES.map((attribute) => [
-      attribute,
-      selectedAttributes[attribute],
-    ]),
-  );
-  const assetIds = [
-    selectedAttributes[PLAYABLE_MOTION_ATTRIBUTES.asset],
-    selectedAttributes[PLAYABLE_MOTION_ATTRIBUTES.pressedAsset],
-  ].filter((id): id is string => Boolean(id && graph.assets[id]));
-
+  const baseAttributes: readonly string[] = [...BUTTON_APPEARANCE_ATTRIBUTES, "data-putenggame-system-art"];
+  const swipeAttributes = [PLAYABLE_MOTION_ATTRIBUTES.swipeAsset, PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset];
+  const baseArt = [PLAYABLE_MOTION_ATTRIBUTES.asset, PLAYABLE_MOTION_ATTRIBUTES.pressedAsset];
   const sources: Record<string, string> = {};
   const before: Record<string, string> = {};
   let nextGraph = graph;
+  let matchedButtons = 0;
   let updatedButtons = 0;
 
   for (const node of graph.nodes) {
@@ -130,7 +127,8 @@ export function applyPlayableButtonAppearance(
         );
         return isOption === optionType;
       })
-      .map(({ open }) => ({
+      .map(({ open, tag }) => ({
+        attributes: readAttributes(tag),
         line: original.slice(0, open).split("\n").length,
         column: open - original.lastIndexOf("\n", open - 1),
       }))
@@ -139,8 +137,30 @@ export function applyPlayableButtonAppearance(
       );
     if (!targets.length) continue;
 
+    matchedButtons += targets.length;
     let html = original;
+    const missingAssetIds = new Set<string>();
     for (const location of targets) {
+      const layeredSwipe =
+        selectedAttributes[PLAYABLE_MOTION_ATTRIBUTES.kind] === "swipe-button" &&
+        location.attributes[PLAYABLE_MOTION_ATTRIBUTES.kind] === "swipe-button";
+      const keys = layeredSwipe ? [...baseAttributes, ...swipeAttributes] : baseAttributes;
+      const attributeValues = Object.fromEntries(keys.map((k) => [k, selectedAttributes[k]]));
+      const assets = layeredSwipe ? [...baseArt, ...swipeAttributes] : baseArt;
+      let missing = false;
+      for (const key of assets) {
+        const id = selectedAttributes[key];
+        if (id && graph.assets[id] && !node.assets.includes(id)) {
+          missingAssetIds.add(id);
+          missing = true;
+        }
+      }
+      const otherStyle = readStyle(location.attributes.style ?? "");
+      if (keys.every((k) => selectedAttributes[k] === location.attributes[k]) &&
+          BUTTON_STYLE_PROPERTIES.every((k) => selectedStyle[k] === otherStyle[k])) {
+        if (missing) updatedButtons++;
+        continue;
+      }
       let updated = setPlayableElementAttributes(
         html,
         location,
@@ -163,10 +183,7 @@ export function applyPlayableButtonAppearance(
       sources[node.source.html] = html;
       before[node.source.html] = original;
     }
-    const missingAssetIds = assetIds.filter(
-      (assetId) => !node.assets.includes(assetId),
-    );
-    if (missingAssetIds.length) {
+    if (missingAssetIds.size) {
       nextGraph = {
         ...nextGraph,
         nodes: nextGraph.nodes.map((candidate) =>
@@ -185,6 +202,7 @@ export function applyPlayableButtonAppearance(
     graph: nextGraph,
     sources,
     before,
+    matchedButtons,
     updatedButtons,
   };
 }

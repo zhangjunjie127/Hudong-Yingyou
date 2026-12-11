@@ -1,6 +1,10 @@
 import { playableBackdrop, playableBackdropAsset } from "../shared/playable-backdrop.js";
 import { PLAYABLE_MOTION_ATTRIBUTES } from "../shared/playable-motion.js";
-import type { PlayableAssetDefinition } from "../shared/playable-nodes.js";
+import { playableBrowserAssetSource, type PlayableAssetDefinition } from "../shared/playable-nodes.js";
+
+function browserCover(asset?: PlayableAssetDefinition) {
+  return asset?.browserPreviewAssetId ? { ...asset, source: playableBrowserAssetSource(asset) } : asset;
+}
 
 /** Chooses a Scene's backdrop without mistaking button artwork for that backdrop. */
 export function playableNodeCoverAsset(
@@ -13,7 +17,7 @@ export function playableNodeCoverAsset(
   const backdrop = playableBackdropAsset(html);
   if (backdrop) {
     const asset = assets[backdrop.assetId];
-    return asset?.type === backdrop.type ? asset : undefined;
+    return asset?.type === backdrop.type ? browserCover(asset) : undefined;
   }
 
   // An explicitly empty background slot means the scene has no background;
@@ -45,5 +49,5 @@ export function playableNodeCoverAsset(
     const type = assets[candidate]?.type;
     return !controlAssets.has(candidate) && (type === "image" || type === "video");
   });
-  return id ? assets[id] : undefined;
+  return id ? browserCover(assets[id]) : undefined;
 }

@@ -438,6 +438,7 @@ async function writeEditableInteractiveStoryProject(
   const graph = JSON.parse(await readFile(graphPath, "utf8")) as NodeGraph;
   const pinned = new Map<string, string>();
   for (const [assetId, definition] of Object.entries(graph.assets ?? {})) {
+    delete definition.browserPreviewAssetId;
     if (definition.source.kind !== "library") continue;
     const { asset, absolutePath } = await library.content(definition.source.assetId);
     const previous = pinned.get(asset.id);
@@ -700,6 +701,11 @@ async function preparePlayableProject(
   tempRoot = tmpdir(),
   cachedDigest?: MediaDigestLookup,
 ): Promise<string> {
+  if (Object.values(definition.graph.assets).some(asset => asset.browserPreviewAssetId)) {
+    const graph = structuredClone(definition.graph);
+    for (const asset of Object.values(graph.assets)) delete asset.browserPreviewAssetId;
+    definition = { ...definition, graph, graphSignature: nodeGraphSignature(graph) };
+  }
   const output = await mkdtemp(path.join(tempRoot, "ohmygame-playable-build-"));
   try {
     await cp(playerDirectory, output, { recursive: true });

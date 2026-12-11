@@ -1,3 +1,5 @@
+import { startMediaRelay } from "./tenant-media-relay.js";
+import { MEDIA_SOCKET, type TenantVideoStore } from "./tenant-media.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import path from "node:path";
@@ -31,6 +33,7 @@ export async function startLocalTenantWorker(
   repository: string,
   account: LocalTenantAccount,
   providers: readonly TenantProvider[] = [],
+  media?: TenantVideoStore & { close(): Promise<void> },
 ): Promise<LocalTenantWorker> {
   if (process.platform !== "linux")
     throw new Error("Run local tenants on Linux or WSL with Bubblewrap.");
@@ -43,7 +46,9 @@ export async function startLocalTenantWorker(
   const socketDirectory = await mkdtemp("/tmp/hudong-tenant-");
   const socketPath = path.join(socketDirectory, SOCKET_FILE);
   const relays: Awaited<ReturnType<typeof startLocalModelRelay>>[] = [];
+  let stopMedia: (() => Promise<void>) | undefined;
   try {
+    if (media) stopMedia = await startMediaRelay(path.join(socketDirectory, MEDIA_SOCKET), media);
     for (const [index, provider] of providers.entries()) {
       relays.push(
         await startLocalModelRelay(
@@ -54,6 +59,8 @@ export async function startLocalTenantWorker(
     }
   } catch (error) {
     for (const relay of relays) relay.close();
+    await stopMedia?.();
+    await media?.close();
     await rm(socketDirectory, { force: true, recursive: true });
     throw error;
   }
@@ -81,6 +88,7 @@ export async function startLocalTenantWorker(
     ["--setenv", "PATH", "/tools:/usr/bin"],
     ["--setenv", "LANG", "C.UTF-8"],
     ["--setenv", "OHMYGAME_TENANT_SOCKET", `${SOCKET_MOUNT}/${SOCKET_FILE}`],
+    ...(media ? [["--setenv", "HUDONG_MEDIA_RELAY", "1"]] : []),
     ...(providers.length
       ? [
           [
@@ -97,7 +105,7 @@ export async function startLocalTenantWorker(
   const closed = new Promise<void>((resolve) => {
     child.once("close", () => {
       for (const relay of relays) relay.close();
-      void rm(socketDirectory, { force: true, recursive: true })
+      void Promise.allSettled([stopMedia?.(), media?.close()]).then(() => rm(socketDirectory, { force: true, recursive: true }))
         .catch(() => {})
         .finally(resolve);
     });

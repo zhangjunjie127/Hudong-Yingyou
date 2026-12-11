@@ -1,3 +1,5 @@
+import type { ButtonAppearanceSummary } from "../shared/playable-button-appearance.js";
+import { CHUNKED_VIDEO_BYTES } from "../shared/video-upload.js";
 import {
   useCallback,
   useEffect,
@@ -267,7 +269,7 @@ export function PlayableNodeWorkbench({
     assetId?: string,
     applyButtonPreset?: boolean,
   ) => Promise<boolean>;
-  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<boolean>;
+  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onReplaceButtonAsset: (
     pick: PlayablePickResult,
     asset: PlayableAssetRequest,
@@ -362,12 +364,15 @@ export function PlayableNodeWorkbench({
     };
   }, []);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  // Keep the local File available to the preview after a successful Library upload.
+  const sceneAssetCache = useMemo(() => new Map<string, Blob>(), [projectId]);
   const runtime = usePlayablePreviewRuntime(
     projectId,
     node.id,
     revision,
     skipNextRuntimeRefresh,
     historyRefresh,
+    sceneAssetCache,
   );
   const [affectionConfig, setAffectionConfig] =
     useState<PlayableAffectionConfig>();
@@ -1681,7 +1686,7 @@ export function PlayableNodeWorkbench({
    * where it goes.
    */
   const addMedia = useCallback(
-    async (asset: PlayableAssetRequest, target: MediaTarget) => {
+    async (asset: PlayableAssetRequest, target: MediaTarget, localFile?: File) => {
       try {
         if (target === "motion-ring") {
           if (asset.type !== "image") return;
@@ -1811,11 +1816,10 @@ export function PlayableNodeWorkbench({
         }
         if (target === "backdrop" && onSetBackdrop) {
           if (asset.type !== "image" && asset.type !== "video") return;
-          const blob = await getLibraryAsset(
-            asset.source.kind === "library"
-              ? asset.source.assetId
-              : asset.name,
-          );
+          if (asset.source.kind !== "library") return;
+          const key = "library:" + asset.source.assetId;
+          const blob = localFile ?? sceneAssetCache.get(key) ?? await getLibraryAsset(asset.source.assetId);
+          sceneAssetCache.set(key, blob);
           const releaseRefreshSkip = reserveRuntimeRefreshSkip();
           try {
             const assetId = await onSetBackdrop(asset);
@@ -1832,7 +1836,7 @@ export function PlayableNodeWorkbench({
                 type: asset.type,
                 transfer: {
                   contentType: blob.type || "application/octet-stream",
-                  bytes: await blob.arrayBuffer(),
+                  blob,
                 },
               },
             });
@@ -1863,6 +1867,7 @@ export function PlayableNodeWorkbench({
       node.id,
       onAddAsset,
       onReplaceSelectedButton,
+      sceneAssetCache,
       onSetBackdrop,
       onSetSelectedButtonPressedAsset,
       picks,
@@ -1958,7 +1963,7 @@ export function PlayableNodeWorkbench({
   const canSetBackdrop = Boolean(backdrop && onSetBackdrop);
   const canRemoveBackdrop = Boolean(backdrop === "set" && onRemoveBackdrop);
   const chooser = useMediaChooser(
-    (asset, target) => void addMedia(asset, target),
+    addMedia,
     (text) => showToast({ tone: "error", text }),
   );
 
@@ -2125,6 +2130,7 @@ export function PlayableNodeWorkbench({
               <MediaMenu
                 disabled={!ready}
                 uploading={chooser.uploading}
+                uploadPercent={chooser.uploadPercent}
                 canSetBackdrop={canSetBackdrop}
                 canRemoveBackdrop={canRemoveBackdrop}
                 noInputMode={noInputMode}
@@ -2440,7 +2446,7 @@ export function PreviewToolbar({
     buttonAssetScaleX?: number,
     buttonAssetScaleY?: number,
   ) => Promise<void>;
-  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<boolean>;
+  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onAddButtonPreset?: (
     config: PlayableMotionConfig,
     assetId?: string,
@@ -3232,7 +3238,7 @@ function MotionLibraryPopover({
     pick: PlayablePickResult,
     text: string,
   ) => Promise<boolean>;
-  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<boolean>;
+  onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onPreviewBarScale?: (
     scale: number,
     offsetX: number,
@@ -3295,6 +3301,10 @@ function MotionLibraryPopover({
   const reuseExistingSignals = effectiveButtonExitKind === "shared";
   const [buttonSignal, setButtonSignal] = useState("");
   const [sharedExitNotice, setSharedExitNotice] = useState("");
+  const appearanceBusy = useRef(false);
+  const [applyingAppearance, setApplyingAppearance] = useState(false);
+  const [appearanceNotice, setAppearanceNotice] = useState<{ key: string; text: string }>();
+  const appearanceKey = selection ? playablePickKey(selection) : "";
   const hasSharedAnswerSignals = ["answer-correct", "answer-incorrect"].every(
     (id) => buttonSignals.some((item) => item.id === id),
   );
@@ -4881,13 +4891,25 @@ function MotionLibraryPopover({
         {selectedButton && onApplyButtonAppearance ? (
           <button
             type="button"
+            disabled={applyingAppearance}
+            title={t("playableWorkbench.savedAppearanceHint")}
             onClick={async () => {
-              const applied = await onApplyButtonAppearance(selectedButton);
-              setSharedExitNotice(
-                applied
-                  ? "Button appearance applied to matching buttons."
-                  : "No matching buttons were updated.",
-              );
+              if (appearanceBusy.current) return;
+              appearanceBusy.current = true;
+              setApplyingAppearance(true);
+              setAppearanceNotice(undefined);
+              try {
+                const { matchedButtons, updatedButtons } = await onApplyButtonAppearance(selectedButton);
+                const text = updatedButtons
+                  ? t("playableWorkbench.appearanceUpdated", { count: updatedButtons })
+                  : t(matchedButtons ? "playableWorkbench.appearanceUnchanged" : "playableWorkbench.appearanceNoMatches");
+                setAppearanceNotice({ key: appearanceKey, text });
+              } catch (error) {
+                setAppearanceNotice({ key: appearanceKey, text: t("playableWorkbench.appearanceFailed", { detail: errorMessage(error) }) });
+              } finally {
+                appearanceBusy.current = false;
+                setApplyingAppearance(false);
+              }
             }}
           >
             {t("playableWorkbench.applyAppearanceToSameButtonType")}
@@ -4911,6 +4933,13 @@ function MotionLibraryPopover({
           </span>
         ) : null}
       </div>
+      {selectedButton && onApplyButtonAppearance ? (
+        <small role="status" aria-live="polite">
+          {applyingAppearance ? t("playableWorkbench.applyingAppearance")
+            : appearanceNotice?.key === appearanceKey ? appearanceNotice.text
+            : t("playableWorkbench.savedAppearanceHint")}
+        </small>
+      ) : null}
     </details>
   );
 }
@@ -4996,7 +5025,7 @@ export function buttonImageTarget(tag: string | undefined, state: "normal" | "pr
  * `elements` holds the picker and the file input, and must be rendered.
  */
 export function useMediaChooser(
-  onAsset: (asset: PlayableAssetRequest, target: MediaTarget) => void,
+  onAsset: (asset: PlayableAssetRequest, target: MediaTarget, localFile?: File) => void | Promise<void>,
   onError: (text: string) => void,
 ) {
   const [library, setLibrary] = useState<LibraryAsset[]>();
@@ -5006,6 +5035,7 @@ export function useMediaChooser(
     () => new Set(SESSION_IMPORTED_ASSET_IDS),
   );
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState<number>();
   const [category, setCategory] = useState<LibraryPickerCategory>("image");
   const fileInput = useRef<HTMLInputElement>(null);
   const directFileInput = useRef<HTMLInputElement>(null);
@@ -5056,7 +5086,7 @@ export function useMediaChooser(
     };
   }, [pickerOpen]);
 
-  const use = (asset: LibraryAsset, selectedTarget = target.current) => {
+  const use = (asset: LibraryAsset, selectedTarget = target.current, localFile?: File) => {
     const type = playableAssetType(asset.mediaType);
     if (type !== "image" && type !== "video")
       return onError(
@@ -5064,13 +5094,14 @@ export function useMediaChooser(
       );
     if (isImageOnlyTarget(selectedTarget) && type !== "image")
       return onError(`${asset.name} is not an image`);
-    onAsset(
+    return onAsset(
       {
         name: asset.name,
         type,
         source: { kind: "library", assetId: asset.id },
       },
       selectedTarget,
+      ...(localFile ? [localFile] as const : []),
     );
   };
 
@@ -5094,11 +5125,14 @@ export function useMediaChooser(
     setUploading(true);
     try {
       if (files.length === 1) {
-        const asset = await uploadLibraryFile(files[0]!);
+        const file = files[0]!;
+        const showProgress = selectedTarget === "backdrop" && file.size >= CHUNKED_VIDEO_BYTES && /\.(mp4|mov|webm)$/i.test(file.name);
+        if (showProgress) setUploadPercent(0);
+        const asset = await uploadLibraryFile(file, showProgress ? (bytes, total) => setUploadPercent(Math.floor(bytes * 100 / total)) : undefined);
         SESSION_IMPORTED_ASSET_IDS.add(asset.id);
         setSessionImportedAssetIds(new Set(SESSION_IMPORTED_ASSET_IDS));
         setLibrary(undefined);
-        use(asset, selectedTarget);
+        await use(asset, selectedTarget, selectedTarget === "backdrop" ? file : undefined);
         return;
       }
 
@@ -5132,6 +5166,7 @@ export function useMediaChooser(
       );
     } finally {
       setUploading(false);
+      setUploadPercent(undefined);
     }
   };
 
@@ -5365,6 +5400,7 @@ export function useMediaChooser(
 
   return {
     uploading,
+    uploadPercent,
     fileInputs,
     elements,
     navigation,
@@ -5401,6 +5437,7 @@ function isDirectFileTarget(target: MediaTarget): boolean {
 export function MediaMenu({
   disabled,
   uploading,
+  uploadPercent,
   canSetBackdrop,
   canRemoveBackdrop,
   noInputMode,
@@ -5410,6 +5447,7 @@ export function MediaMenu({
 }: {
   disabled: boolean;
   uploading: boolean;
+  uploadPercent?: number;
   canSetBackdrop: boolean;
   canRemoveBackdrop: boolean;
   noInputMode: PlayableNoInputMode | undefined;
@@ -5452,7 +5490,9 @@ export function MediaMenu({
             onClick={choose("backdrop")}
           >
             <Image size={13} />
-            <span>{t("playableWorkbench.addVideoImage")}</span>
+            <span>{uploadPercent !== undefined
+              ? uploadPercent === 100 ? t("playableWorkbench.savingVideo") : t("playableWorkbench.uploadingVideo", { percent: uploadPercent })
+              : t("playableWorkbench.addVideoImage")}</span>
           </button>
           <div className="playable-preview-media-heading">
             {translateText("Interaction mode", language)}
@@ -5702,12 +5742,13 @@ export function usePlayablePreviewRuntime(
   revision: number,
   skipNextRevision?: { current: number },
   forceRefresh = 0,
+  sharedAssetCache?: Map<string, Blob>,
 ): PreviewRuntime {
   const [runtime, setRuntime] = useState<
     PreviewRuntime & { projectId: string; nodeId: string }
   >();
   const runtimeKey = useRef<string | undefined>(undefined);
-  const assetCache = useMemo(() => new Map<string, Blob>(), [projectId]);
+  const assetCache = useMemo(() => sharedAssetCache ?? new Map<string, Blob>(), [projectId, sharedAssetCache]);
   const lastRevision = useRef({ projectId, nodeId, revision });
   const lastForcedRefresh = useRef(forceRefresh);
 

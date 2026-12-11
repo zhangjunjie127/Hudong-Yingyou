@@ -60,7 +60,8 @@ on `hudong-media/v1/*` in this bucket. Never use an account owner's key or
 put keys in browser settings or tenant environments. A per-tenant Unix
 socket fixes the object namespace before issuing any temporary URL.
 
-Keep the bucket private, block public access, and allow the editor's exact
+Build the tenant renderer with `HUDONG_OSS_BROWSER_ORIGIN=https://BUCKET.oss-REGION.aliyuncs.com`
+so its connect-src permits that one endpoint. Keep the bucket private, block public access, and allow the editor's exact
 HTTPS origin to use PUT, GET and HEAD (Content-Type and Range request
 headers). Configure an OSS lifecycle rule to abort unfinished multipart uploads
 under this prefix after one day. Browser upload parts and playback bytes go

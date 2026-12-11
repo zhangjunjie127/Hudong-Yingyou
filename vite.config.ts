@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
       playableSandboxDevPlugin(),
       react(),
       douyinWorkbenchDownloads(),
-      ...(mode === LOCAL_TENANT_MODE ? [localTenantTurnstileCsp()] : []),
+      ...(mode === LOCAL_TENANT_MODE ? [localTenantCsp(process.env.HUDONG_OSS_BROWSER_ORIGIN ?? env.HUDONG_OSS_BROWSER_ORIGIN)] : []),
     ],
     build: {
       outDir: "dist/renderer",
@@ -62,13 +62,19 @@ export default defineConfig(({ mode }) => {
   };
 });
 
-function localTenantTurnstileCsp(): Plugin {
+function localTenantCsp(mediaOrigin?: string): Plugin {
+  // Only the public editor can contact the configured media bucket. The
+  // untrusted playable sandbox and other installations retain their own CSP.
+  if (mediaOrigin && !/^https:\/\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.oss-[a-z0-9-]+\.aliyuncs\.com$/.test(mediaOrigin)) {
+    throw new Error("HUDONG_OSS_BROWSER_ORIGIN must be an exact HTTPS OSS bucket origin.");
+  }
   const index = path.resolve(import.meta.dirname, "index.html");
   return {
-    name: "local-tenant-turnstile-csp",
+    name: "local-tenant-csp",
     transformIndexHtml(html, { filename }) {
       if (filename !== index) return html;
       // The existing frame-src already allows HTTPS frames.
+      if (mediaOrigin) html = html.replace(/\bconnect-src ([^;]+);/, `connect-src $1 ${mediaOrigin};`);
       return html.replace(
         /\bscript-src ([^;]+);/,
         `script-src $1 ${LOCAL_TENANT_TURNSTILE_ORIGIN};`,

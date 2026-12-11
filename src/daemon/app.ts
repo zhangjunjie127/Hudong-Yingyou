@@ -127,6 +127,7 @@ import {
   NodeCodebaseConflictError,
   NodeCodebaseError,
   openNodeCodebaseDetail,
+  readButtonAppearanceSources,
   writeNodeCodebase,
 } from "./playable-codebase.js";
 import type { NodeCodebaseUpdate } from "../shared/playable-codebase.js";
@@ -1472,6 +1473,19 @@ export function createApp(options: AppOptions = {}) {
       };
     },
   );
+
+  app.get<{ Params: { projectId: string } }>("/projects/:projectId/playable/button-appearance-sources", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    if (project.type !== "interactive-story") return reply.code(409).send({ error: "Button appearances require an Interactive Story project" });
+    try {
+      return await readButtonAppearanceSources(project.workspacePath);
+    } catch (cause) {
+      if (cause instanceof NodeCodebaseError || cause instanceof WorkspaceError)
+        return reply.code(400).send({ error: cause.message });
+      throw cause;
+    }
+  });
 
   app.get<{ Params: { projectId: string } }>("/projects/:projectId/playable/codebase", async (request, reply) => {
     const project = projects.get(request.params.projectId);

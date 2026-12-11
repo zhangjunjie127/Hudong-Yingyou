@@ -140,6 +140,7 @@ import {
   prepareStoryDownload,
   getNodeCodebase,
   getPlayableCanvasValidation,
+  getButtonAppearanceSources,
   getWorkspaceFile,
   listPlayablePresets,
   updateNodeCodebase,
@@ -722,6 +723,7 @@ export function PlayableEditorWorkspace({
           return true;
         } catch (cause) {
           if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
+          if (outgoing.expectedSourceHashes) throw cause;
           if (attempt === SAVE_ATTEMPTS)
             throw new Error(
               "The project keeps changing. Try again in a moment.",
@@ -1312,6 +1314,7 @@ export function PlayableEditorWorkspace({
     sources: Record<string, string>,
     before: Record<string, string>,
     label = t("playableWorkbench.historyEditScene"),
+    expectedSourceHashes?: Record<string, string>,
   ): Promise<HistoryEntry | undefined> {
     const current = latestCodebase.current ?? codebase;
     if (!current) return undefined;
@@ -1321,8 +1324,9 @@ export function PlayableEditorWorkspace({
     historyGestureBase.current = base;
     const generation = diskGeneration.current;
     try {
-      applyGraph(graph);
-      await save({ graph, editorLayout: current.editorLayout, sources });
+      if (!expectedSourceHashes) applyGraph(graph);
+      await save({ graph, editorLayout: current.editorLayout, sources, ...(expectedSourceHashes ? { expectedSourceHashes } : {}) });
+      if (expectedSourceHashes && generation === diskGeneration.current) applyGraph(graph);
     } finally {
       if (historyGestureBase.current === base)
         historyGestureBase.current = undefined;
@@ -1644,35 +1648,32 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  async function writeButtonAppearance(
-    pick: PlayablePickResult,
-  ): Promise<boolean> {
-    const current = latestCodebase.current ?? codebase;
-    const graph = current?.graph;
-    const node = graph?.nodes.find((candidate) => candidate.id === pick.nodeId);
-    if (!graph || !node || pick.tag !== "button" || !pick.source) return false;
-    const paths = [...new Set(graph.nodes.map((candidate) => candidate.source.html))];
-    const files = await Promise.all(paths.map((path) => getWorkspaceFile(projectId, path)));
-    if (files.some((file) => file.truncated || file.content === undefined)) return false;
-    const sourceMap = Object.fromEntries(
-      paths.map((path, index) => [path, files[index]!.content!]),
+  async function writeButtonAppearance(pick: PlayablePickResult) {
+    await Promise.all([...pendingSceneWrites.current]);
+    await flushCurrentCanvas();
+    const { revision, sources, hashes } = await getButtonAppearanceSources(projectId);
+    const current = latestCodebase.current;
+    if (!current || diskCodebase.current?.revision !== revision)
+      throw new Error(PROJECT_CHANGED);
+    const graph = current.graph;
+    const node = graph.nodes.find((candidate) => candidate.id === pick.nodeId);
+    if (!node || pick.tag !== "button" || !pick.source)
+      throw new Error(t("playableWorkbench.reselectAppearanceButton"));
+    const html = sources[node.source.html];
+    const location = html !== undefined && sourceLocationForPick(html, pick);
+    const result = location && applyPlayableButtonAppearance(
+      graph, node.id, node.source.html,
+      `${location.file}:${location.line}:${location.column}`, sources,
     );
-    const result = applyPlayableButtonAppearance(
-      graph,
-      node.id,
-      node.source.html,
-      pick.source,
-      sourceMap,
-    );
-    if (!result || !result.updatedButtons) return false;
-    if (!Object.keys(result.sources).length && result.graph === graph) return true;
-    await writeSources(
-      result.graph,
-      result.sources,
-      result.before,
-      t("playableWorkbench.historyApplyButtonAppearance"),
-    );
-    return true;
+    if (!result) throw new Error(t("playableWorkbench.reselectAppearanceButton"));
+    if (result.updatedButtons) {
+      const written = await writeSources(
+        result.graph, result.sources, result.before, t("playableWorkbench.historyApplyButtonAppearance"),
+        Object.fromEntries(Object.keys(result.sources).map((file) => [file, hashes[file]!])),
+      );
+      if (!written) throw new Error(PROJECT_CHANGED);
+    }
+    return { matchedButtons: result.matchedButtons, updatedButtons: result.updatedButtons };
   }
 
   async function writeButtonAssetScale(
@@ -3183,7 +3184,7 @@ export function PlayableEditorWorkspace({
           }
           onWriteInteractionTimings={writeInteractionTimings}
           onWriteMotion={writeMotion}
-          onApplyButtonAppearance={writeButtonAppearance}
+          onApplyButtonAppearance={(pick) => trackSceneWrite(writeButtonAppearance(pick))}
           onReplaceButtonAsset={replaceButtonAsset}
           onSetButtonPressedAsset={setButtonPressedAsset}
           onResetButtonImages={(pick) => trackSceneWrite(resetButtonImages(pick))}

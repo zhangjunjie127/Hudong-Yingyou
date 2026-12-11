@@ -1990,7 +1990,7 @@ it("places one restore button after the two image controls for the selected butt
 
 it("edits a selected button's label without overriding its preset shape", async () => {
   const onApplyMotion = vi.fn(async (..._args: unknown[]) => {});
-  const onApplyButtonAppearance = vi.fn(async () => true);
+  const onApplyButtonAppearance = vi.fn(async () => ({ matchedButtons: 3, updatedButtons: 2 }));
   const onAddFontDirectory = vi.fn(async () => {});
   const onEditButtonLabel = vi.fn(async () => true);
   const onWriteButtonSignal = vi.fn(async () => true);
@@ -2050,6 +2050,11 @@ it("edits a selected button's label without overriding its preset shape", async 
   expect(applyAppearance).toBeDefined();
   await act(async () => applyAppearance?.click());
   expect(onApplyButtonAppearance).toHaveBeenCalledExactlyOnceWith(selection);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("已更新 2 个其他按钮");
+  onApplyButtonAppearance.mockRejectedValueOnce(new Error("HTTP 429"));
+  await act(async () => applyAppearance!.click());
+  expect(container.querySelector('[role="status"]')?.textContent).toContain("同步外观失败：HTTP 429");
+  expect(applyAppearance!.disabled).toBe(false);
   expect(container.textContent).not.toContain("移除动效");
   expect(container.textContent).not.toContain("删除按键");
   expect(

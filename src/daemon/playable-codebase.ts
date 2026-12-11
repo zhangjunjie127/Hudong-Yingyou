@@ -21,7 +21,7 @@ import {
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import { blankSource } from "./playable-presets.js";
 import { PLAYABLE_PROJECT_STYLE_FILES } from "./playable-style.js";
-import { listWorkspaceFiles } from "./workspace.js";
+import { listWorkspaceFiles, readWorkspaceFile } from "./workspace.js";
 
 const GRAPH_FILE = "graph.json";
 const LAYOUT_FILE = "editor/layout.json";
@@ -185,6 +185,26 @@ export async function readNodeCodebaseDetail(
   return withCodebaseLock(workspacePath, () => readCodebase(workspacePath));
 }
 
+/** Read only the declared scene HTML, from one codebase snapshot, for a bulk editor operation. */
+export function readButtonAppearanceSources(workspacePath: string) {
+  return withCodebaseLock(workspacePath, async () => {
+    const { graph, revision } = await readCodebase(workspacePath);
+    const sources: Record<string, string> = Object.create(null);
+    const hashes: Record<string, string> = Object.create(null);
+    let bytes = 0;
+    for (const file of new Set(graph.nodes.map((node) => node.source.html))) {
+      const entry = await readWorkspaceFile(workspacePath, file);
+      if (entry.truncated || entry.content === undefined)
+        throw new NodeCodebaseError(`Cannot read complete Scene HTML: ${file}`);
+      bytes += entry.size;
+      if (bytes > 16 * 1024 * 1024) throw new NodeCodebaseError("Scene HTML exceeds the 16 MiB bulk edit limit.");
+      sources[file] = entry.content;
+      hashes[file] = createHash("sha256").update(entry.content).digest("hex");
+    }
+    return { revision, sources, hashes };
+  });
+}
+
 /** Reads a codebase after applying one-time migrations needed by the editor. */
 export async function openNodeCodebaseDetail(
   workspacePath: string,
@@ -278,6 +298,13 @@ async function writeCodebase(
     PROJECT_STYLE_MIGRATION_FILE,
   ];
   const snapshot = await snapshotFiles(workspacePath, touchedFiles);
+  if (update.expectedSourceHashes !== undefined) {
+    for (const file of Object.keys(sources)) {
+      const bytes = snapshot.get(file);
+      if (!bytes || createHash("sha256").update(bytes).digest("hex") !== update.expectedSourceHashes?.[file])
+        throw new NodeCodebaseConflictError("A Scene changed while applying the appearance. Retry using its latest version.");
+    }
+  }
   try {
     for (const [relative, content] of Object.entries(sources)) {
       await writeTextAtomic(workspacePath, relative, content);

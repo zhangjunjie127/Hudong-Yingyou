@@ -2146,6 +2146,15 @@ function isTwoWaySwipe(config: PlayableMotionConfig, element: HTMLElement): bool
     config.interaction === "swipe-any" && element.hasAttribute("data-putenggame-story-tree-generated"));
 }
 
+function swipeThumbStartPosition(
+  direction: string,
+  vertical: boolean,
+  twoWay: boolean,
+): number {
+  if (twoWay) return vertical ? 50 : 12;
+  return direction === "swipe-left" || direction === "swipe-up" ? 88 : 12;
+}
+
 function wrapButtonLabel(button: HTMLElement): HTMLSpanElement | undefined {
   const textNodes = Array.from(button.childNodes).filter(
     (child): child is Text =>
@@ -2502,9 +2511,10 @@ function mountMotion(
         : "swipe-left";
     const verticalSwipe =
       swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
-    const startsAtHighPosition =
-      swipeDirection === "swipe-left" || swipeDirection === "swipe-up";
     const twoWaySwipe = isTwoWaySwipe(config, element);
+    const startPosition = swipeThumbStartPosition(
+      swipeDirection, verticalSwipe, twoWaySwipe,
+    );
     const rail = element.ownerDocument.createElement("span");
     rail.dataset.putenggameSwipeRail = "";
     Object.assign(rail.style, {
@@ -2527,9 +2537,9 @@ function mountMotion(
       position: "absolute",
       left: verticalSwipe
         ? "50%"
-        : `${twoWaySwipe ? 50 : startsAtHighPosition ? 88 : 12}%`,
+        : `${startPosition}%`,
       top: verticalSwipe
-        ? `${twoWaySwipe ? 50 : startsAtHighPosition ? 88 : 12}%`
+        ? `${startPosition}%`
         : "50%",
       width: "22%",
       aspectRatio: "1",
@@ -2671,12 +2681,9 @@ function mountMotion(
     swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
   const twoWaySwipe = isTwoWaySwipe(config, element);
   const swipePositionProperty = verticalSwipe ? "top" : "left";
-  const swipeStartPosition =
-    twoWaySwipe
-      ? 50
-      : swipeDirection === "swipe-left" || swipeDirection === "swipe-up"
-        ? 88
-        : 12;
+  const swipeStartPosition = swipeThumbStartPosition(
+    swipeDirection, verticalSwipe, twoWaySwipe,
+  );
   let swipeStartPositionValue = swipeStartPosition;
   const floatingBaseLeft = previousLeft || computedStyle.left || "50%";
   const floatingBaseTop = previousTop || computedStyle.top || "50%";

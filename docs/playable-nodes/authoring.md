@@ -468,6 +468,12 @@ a tool bar, short messages, and popovers floating over it. Every Scene gets
 the same Workbench. There is no inspector: the Agent changes the Scene, the author
 points at, edits, or draws on the preview to say what to change.
 
+When you choose a local background video, the editor saves it in the Library
+and uses the selected file to update the preview without downloading it back.
+Videos of 16 MiB or more upload in parts. The background control shows confirmed
+progress; a transient failure retries the affected part while the page stays open.
+After a page reload, choose the file again if its upload did not finish.
+
 Opening the Workbench builds the selected Scene and its imports. An unfinished
 script in another Scene does not block that preview. Moving cards, panning, or
 zooming the canvas saves the layout without rebuilding Scenes. The canvas still

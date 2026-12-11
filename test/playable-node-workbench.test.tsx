@@ -274,6 +274,7 @@ it("opens a remembered video and image picker for the backdrop and applies its s
       source: { kind: "library", assetId: "scene.mp4" },
     }),
     "backdrop",
+    file,
   );
 });
 
@@ -304,7 +305,7 @@ it("accepts an image selected as a scene backdrop", async () => {
 
   expect(onError).not.toHaveBeenCalled();
   expect(uploadLibraryAsset).toHaveBeenCalledWith(file, "image/png", undefined);
-  expect(onAsset).toHaveBeenCalledWith(expect.objectContaining({ name: "still.png", type: "image" }), "backdrop");
+  expect(onAsset).toHaveBeenCalledWith(expect.objectContaining({ name: "still.png", type: "image" }), "backdrop", file);
 });
 
 it("rejects unsupported scene background files before uploading", async () => {

@@ -297,7 +297,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         return;
       }
       const url = URL.createObjectURL(
-        new Blob([nextAsset.transfer.bytes], {
+        new Blob(["blob" in nextAsset.transfer ? nextAsset.transfer.blob : nextAsset.transfer.bytes], {
           type: nextAsset.transfer.contentType,
         }),
       );

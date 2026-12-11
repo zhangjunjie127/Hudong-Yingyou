@@ -272,6 +272,8 @@ background, and asks the author to choose among ambiguous candidates. Files
 with the same name and identical contents count as one candidate; different
 cuts with the same name still require a choice. Running the match again reports
 scenes already using the selected video separately from newly added videos.
+Opening a Scene also restores a missing background declaration when its single
+background still names a project asset of the same type. Other assets remain scoped to their Scenes.
 Remembered media folders sync per browser: refreshing one browser cannot remove
 another browser's files from the shared Library. Scenes
 without a match remain unchanged. After matching, the author can open each
@@ -468,6 +470,12 @@ a tool bar, short messages, and popovers floating over it. Every Scene gets
 the same Workbench. There is no inspector: the Agent changes the Scene, the author
 points at, edits, or draws on the preview to say what to change.
 
+When you choose a local background video, the editor saves it in the Library
+and uses the selected file to update the preview without downloading it back.
+Videos of 16 MiB or more upload in parts. The background control shows confirmed
+progress; a transient failure retries the affected part while the page stays open.
+After a page reload, choose the file again if its upload did not finish.
+
 Opening the Workbench builds the selected Scene and its imports. An unfinished
 script in another Scene does not block that preview. Moving cards, panning, or
 zooming the canvas saves the layout without rebuilding Scenes. The canvas still
@@ -587,6 +595,13 @@ always returns to **Play**.
   built-in appearance. Floating swipe buttons move the button itself and hide the rail
   and handle.
   Expanding hint and each navigation action remain distinct.
+- **Apply appearance to same button type** copies the selected button’s saved
+  appearance across the project. Options with a declared signal match other
+  options; buttons without one match other such buttons. A swipe button’s rail
+  and handle artwork are copied only to other matching swipe buttons. Labels,
+  exits and timing stay local to each target. Apply pending edits to the current
+  selection first. The result appears below the button, and a successful bulk
+  change can be undone in one step.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's
   background video plays and appears when the video ends. Its normal image
@@ -1017,3 +1032,14 @@ resize an element horizontally or vertically; corner handles resize both axes.
 The overall scale control retains the element's proportions. Use Ctrl+Z (or
 Command+Z on macOS) to undo Scene edits, and Ctrl+Y or Ctrl+Shift+Z (or
 Command+Shift+Z) to redo them. Text fields retain their normal typing undo.
+
+On a public installation configured for OSS, large video uploads can send the
+parts directly from the browser to private storage. Existing local assets
+keep their URLs. The editor registers a video only after the server verifies
+all parts and the file header; authorized reads redirect to a short-lived URL.
+An export that needs a disk file fetches it on demand.
+
+A video definition may specify an optional `browserPreviewAssetId` for a
+compatible Library rendition (for example H.264 for an HEVC source). The
+editor cover, workbench and browser playtest load that copy; the underlying
+source and editable or packaged exports retain the original media.

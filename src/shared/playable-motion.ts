@@ -12,6 +12,7 @@ import type { PlayableSourceLocation } from "./playable-text-edit.js";
 import type { PlayableNodeContext } from "./playable-nodes.js";
 import { SYSTEM_BUTTON_ART, SYSTEM_BUTTON_PROGRESS } from "./system-button-art.generated.js";
 import { ANCIENT_BUTTON_ART } from "./ancient-button-art.generated.js";
+import { INDUSTRIAL_BUTTON_ART } from "./industrial-button-art.generated.js";
 
 export type PlayableMotionKind =
   | "countdown"
@@ -33,8 +34,10 @@ export const PLAYABLE_BUTTON_THEMES = [
   "system",
   "ancient",
   "modern",
+  "industrial",
 ] as const;
 export type PlayableButtonTheme = (typeof PLAYABLE_BUTTON_THEMES)[number];
+export type PlayableButtonVariant = "option" | "prompt";
 const LEGACY_BUTTON_THEMES = new Set(["scifi", "cartoon", "realistic"]);
 export type PlayableMotionInteraction =
   | "click"
@@ -85,6 +88,7 @@ export interface PlayableMotionConfig {
   mode: PlayableMotionMode;
   duration: number;
   buttonTheme?: PlayableButtonTheme;
+  buttonVariant?: PlayableButtonVariant;
   buttonShape?: "rectangle" | "circle";
   interaction?: PlayableMotionInteraction;
   requiredCount?: number;
@@ -136,6 +140,7 @@ export const PLAYABLE_MOTION_ATTRIBUTES = {
   feedback: "data-putenggame-motion-feedback",
   buttonShape: "data-putenggame-button-shape",
   buttonTheme: "data-putenggame-button-theme",
+  buttonVariant: "data-putenggame-button-variant",
   continueWithoutInput: "data-putenggame-continue-without-input",
   noInputMode: "data-putenggame-no-input-mode",
   asset: "data-putenggame-button-asset",
@@ -306,6 +311,13 @@ const PLAYABLE_BUTTON_THEME_STYLES: Record<
     color: "#f7faf9",
     fontFamily: "inherit",
   },
+  industrial: {
+    border: "0",
+    borderRadius: "0",
+    background: "transparent",
+    color: "#fff",
+    fontFamily: "inherit",
+  },
 };
 
 export function playableButtonThemeStyle(
@@ -361,6 +373,9 @@ export function parsePlayableMotionConfig(
   );
   const buttonTheme = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.buttonTheme,
+  );
+  const buttonVariant = element.getAttribute(
+    PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
   );
   const ringAssetId = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.ringAsset,
@@ -423,6 +438,9 @@ export function parsePlayableMotionConfig(
     (buttonTheme !== null &&
       !BUTTON_THEMES.has(buttonTheme as PlayableButtonTheme) &&
       !LEGACY_BUTTON_THEMES.has(buttonTheme)) ||
+    (buttonVariant !== null &&
+      buttonVariant !== "option" &&
+      buttonVariant !== "prompt") ||
     (kind === "button-feedback" &&
       !PLAYABLE_BUTTON_FEEDBACKS.includes(
         feedback as PlayableButtonFeedback,
@@ -505,6 +523,9 @@ export function parsePlayableMotionConfig(
       : {}),
     ...(buttonTheme
       ? { buttonTheme: LEGACY_BUTTON_THEMES.has(buttonTheme) ? "system" as const : buttonTheme as PlayableButtonTheme }
+      : {}),
+    ...(buttonVariant
+      ? { buttonVariant: buttonVariant as PlayableButtonVariant }
       : {}),
   };
 }
@@ -795,7 +816,9 @@ export function insertPlayableButtonPreset(
   position?: { x: number; y: number },
 ): { html: string; source: string } | undefined {
   const isRippleHint = config?.feedback === "ripple-hint";
-  const useSystemArt = config?.buttonTheme === "system";
+  const useSystemArt =
+    config?.buttonTheme === "system" ||
+    config?.buttonTheme === "industrial";
   if (
     !/^putenggame-button-[\w-]+$/.test(id) ||
     new RegExp(`\\sid\\s*=\\s*(["'])${escapeRegExp(id)}\\1`, "i").test(html) ||
@@ -982,12 +1005,24 @@ export function mountPlayableMotionElement(
     PLAYABLE_MOTION_ATTRIBUTES.pressedAsset,
   );
   if (playableSystemButtonArt(element)) {
-    cleanups.push(mountSystemButtonArt(element));
+    cleanups.push(
+      mountSystemButtonArt(
+        element,
+        config?.kind === "swipe-button" ||
+          config?.buttonTheme === "industrial",
+      ),
+    );
   }
+  if (
+    config?.buttonTheme === "industrial" &&
+    config.buttonVariant === "prompt"
+  )
+    cleanups.push(mountIndustrialPromptLayer(element));
   const holdChargePrompt = config?.kind === "hold-charge";
   const idleClickPrompt =
     config?.kind === "button-feedback" &&
-    config.feedback === "idle-pulse-hover-press";
+    config.feedback === "idle-pulse-hover-press" &&
+    !(config.buttonTheme === "industrial" && config.buttonVariant === "prompt");
   const floatingSwipePrompt =
     config?.kind === "swipe-button" &&
     (config.swipeStyle === "floating" ||
@@ -1073,8 +1108,14 @@ export function mountPlayableMotionElement(
           context,
           ringAssetUrl,
           barAssetUrl,
-          swipeAssetUrl,
-          swipeThumbAssetUrl,
+          swipeAssetUrl ??
+            (config.buttonTheme === "industrial"
+              ? INDUSTRIAL_BUTTON_ART.swipeRail
+              : undefined),
+          swipeThumbAssetUrl ??
+            (config.buttonTheme === "industrial"
+              ? INDUSTRIAL_BUTTON_ART.swipeThumb
+              : undefined),
         ),
       );
   }
@@ -1083,6 +1124,31 @@ export function mountPlayableMotionElement(
 
 export function playableSystemButtonArt(element: HTMLElement): { default: string; focus: string; pressed: string } | undefined {
   const theme = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme);
+  if (
+    theme === "industrial" &&
+    !element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) &&
+    !element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset)
+  ) {
+    const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
+    const variant = element.getAttribute(
+      PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
+    );
+    const defaultImage =
+      kind === "swipe-button"
+        ? INDUSTRIAL_BUTTON_ART.swipeBase
+        : variant === "option"
+          ? INDUSTRIAL_BUTTON_ART.optionDefault
+          : INDUSTRIAL_BUTTON_ART.clickDefault;
+    const pressedImage =
+      variant === "option"
+        ? INDUSTRIAL_BUTTON_ART.optionPressed
+        : INDUSTRIAL_BUTTON_ART.clickPressed;
+    return {
+      default: defaultImage,
+      focus: defaultImage,
+      pressed: kind === "swipe-button" ? defaultImage : pressedImage,
+    };
+  }
   const legacyTheme = theme !== null && LEGACY_BUTTON_THEMES.has(theme);
   if (
     element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) ||
@@ -1118,6 +1184,56 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
   return SYSTEM_BUTTON_ART[name];
 }
 
+function mountIndustrialPromptLayer(element: HTMLElement): () => void {
+  const layer = element.ownerDocument.createElement("span");
+  layer.dataset.putenggameIndustrialPrompt = "";
+  Object.assign(layer.style, {
+    position: "absolute",
+    left: "50%",
+    top: "50%",
+    width: "min(76%, 14cqw)",
+    aspectRatio: "1",
+    transform: "translate(-50%, -50%)",
+    pointerEvents: "none",
+    zIndex: "1",
+  });
+  for (const source of [
+    INDUSTRIAL_BUTTON_ART.promptIndicator,
+    INDUSTRIAL_BUTTON_ART.promptFrame,
+  ]) {
+    const image = element.ownerDocument.createElement("img");
+    image.src = source;
+    image.alt = "";
+    image.draggable = false;
+    Object.assign(image.style, {
+      position: "absolute",
+      inset: "0",
+      width: "100%",
+      height: "100%",
+      objectFit: "contain",
+    });
+    layer.append(image);
+  }
+  element.append(layer);
+  const animation = layer.animate?.(
+    [{ opacity: 0.25 }, { opacity: 1 }],
+    { duration: 900, iterations: Infinity, direction: "alternate" },
+  );
+  if (animation) void animation.finished.catch(() => {});
+  const stopPrompt = () => {
+    animation?.cancel();
+    layer.remove();
+  };
+  element.addEventListener("pointerdown", stopPrompt, { once: true });
+  element.addEventListener("keydown", stopPrompt, { once: true });
+  return () => {
+    animation?.cancel();
+    layer.remove();
+    element.removeEventListener("pointerdown", stopPrompt);
+    element.removeEventListener("keydown", stopPrompt);
+  };
+}
+
 const BUTTON_ART_MIN_WIDTH = "--putenggame-button-art-min-width";
 
 function updateButtonArtMinWidth(element: HTMLElement, ratio: number, original: string): void {
@@ -1134,7 +1250,10 @@ function updateButtonArtMinWidth(element: HTMLElement, ratio: number, original: 
   }
 }
 
-function mountSystemButtonArt(element: HTMLElement): () => void {
+function mountSystemButtonArt(
+  element: HTMLElement,
+  disableHover = false,
+): () => void {
   const art = playableSystemButtonArt(element)!;
   const ancient = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient";
   const previous = {
@@ -1150,7 +1269,11 @@ function mountSystemButtonArt(element: HTMLElement): () => void {
   let focused = false;
   let multiline = false;
   const update = () => {
-    const state = pressed ? "pressed" : hovered || focused ? "focus" : "default";
+    const state = pressed
+      ? "pressed"
+      : (!disableHover && hovered) || focused
+        ? "focus"
+        : "default";
     const image = `url("${art[state]}")`;
     if (multiline && !ancient) {
       element.style.backgroundImage = "none";
@@ -1202,8 +1325,10 @@ function mountSystemButtonArt(element: HTMLElement): () => void {
   const onKeyUp = (event: KeyboardEvent) => {
     if (event.key === " " || event.key === "Enter") onUp();
   };
-  element.addEventListener("pointerenter", onEnter);
-  element.addEventListener("pointerleave", onLeave);
+  if (!disableHover) {
+    element.addEventListener("pointerenter", onEnter);
+    element.addEventListener("pointerleave", onLeave);
+  }
   element.addEventListener("pointerdown", onDown);
   element.addEventListener("pointerup", onUp);
   element.addEventListener("pointercancel", onUp);
@@ -1214,8 +1339,10 @@ function mountSystemButtonArt(element: HTMLElement): () => void {
   update();
   return () => {
     observer.disconnect();
-    element.removeEventListener("pointerenter", onEnter);
-    element.removeEventListener("pointerleave", onLeave);
+    if (!disableHover) {
+      element.removeEventListener("pointerenter", onEnter);
+      element.removeEventListener("pointerleave", onLeave);
+    }
     element.removeEventListener("pointerdown", onDown);
     element.removeEventListener("pointerup", onUp);
     element.removeEventListener("pointercancel", onUp);
@@ -2813,6 +2940,13 @@ function mountMotion(
     else if (config.signal && context.navigation.inScene?.(config.signal))
       emit(config.signal);
   };
+  const fail = () => {
+    if (finished) return;
+    finished = true;
+    setHolding(false);
+    if (config.timeoutSignal && context.navigation.connected(config.timeoutSignal))
+      void context.navigation.fail(config.timeoutSignal).catch(() => {});
+  };
   const succeed = () => {
     if (finished) return;
     finished = true;
@@ -3089,14 +3223,20 @@ function mountMotion(
         ? Math.abs(dy)
         : Math.abs(dx)
       : Math.hypot(dx, dy);
-    if (
+    const reachedEndpoint =
       canComplete &&
       swipeDistance >=
-        (expected === "swipe-any"
-          ? swipeTravelDistance()
-          : endpoint?.distance ?? 40)
-    ) {
+        (floatingSwipe
+          ? endpoint?.distance ?? 40
+          : twoWaySwipe
+            ? swipeTravelDistance()
+            : expected === "swipe-any"
+              ? swipeTravelDistance()
+              : 40);
+    if (reachedEndpoint) {
       succeed();
+    } else {
+      fail();
     }
     floatingPointerStartCenter = undefined;
   };
@@ -3327,6 +3467,11 @@ export function motionAttributes(config: PlayableMotionConfig): string {
       : []),
     ...(config.buttonTheme
       ? [`${PLAYABLE_MOTION_ATTRIBUTES.buttonTheme}="${config.buttonTheme}"`]
+      : []),
+    ...(config.buttonVariant
+      ? [
+          `${PLAYABLE_MOTION_ATTRIBUTES.buttonVariant}="${config.buttonVariant}"`,
+        ]
       : []),
   ].join(" ");
 }

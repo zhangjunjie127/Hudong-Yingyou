@@ -868,6 +868,8 @@ export type LibrarySourceFolders = Partial<
 >;
 
 export interface LibraryAsset {
+  /** Absent on local/existing assets; the immutable object is scoped by tenant and asset ID. */
+  storage?: "oss";
   model3d?: Model3DMetadata;
   id: string;
   name: string;

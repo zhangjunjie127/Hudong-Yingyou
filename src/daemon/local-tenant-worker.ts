@@ -1,3 +1,5 @@
+import { connectMediaRelay } from "./tenant-media-relay.js";
+import { MEDIA_SOCKET } from "./tenant-media.js";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -36,6 +38,7 @@ const bridges = await Promise.all(
   ),
 );
 const app = createApp({
+  tenantMedia: process.env.HUDONG_MEDIA_RELAY === "1" ? connectMediaRelay(path.join(path.dirname(socket), MEDIA_SOCKET)) : undefined,
   dataDirectory,
   piAgentDirectory,
   preinstalledPluginsDirectory: "/app/.runtime/preinstalled-plugins",

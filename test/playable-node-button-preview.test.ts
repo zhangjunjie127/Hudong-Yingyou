@@ -28,6 +28,8 @@ const { SYSTEM_BUTTON_ART } =
   await import("../src/shared/system-button-art.generated.js");
 const { ANCIENT_BUTTON_ART } =
   await import("../src/shared/ancient-button-art.generated.js");
+const { INDUSTRIAL_BUTTON_ART } =
+  await import("../src/shared/industrial-button-art.generated.js");
 
 it.each(["scifi", "cartoon", "realistic"])(
   "shows system artwork for retired %s choices under nodes",
@@ -61,6 +63,26 @@ it("shows ancient artwork with readable dark text under the node", () => {
   expect(previews[0]?.style.backgroundRepeat).toBe("no-repeat");
   expect(previews[0]?.theme).toBe("ancient");
   expect(previews[0]?.style.color).toBe("#4b3828");
+});
+
+it("shows industrial choice art and the flashing prompt layer under the node", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    `<main>
+      <button data-signal="choice" data-putenggame-button-theme="industrial"
+        data-putenggame-button-variant="option">Choose</button>
+      <button data-signal="prompt" data-putenggame-button-theme="industrial"
+        data-putenggame-button-variant="prompt">Continue</button>
+    </main>`,
+    {},
+  );
+  expect(previews[0]?.style.backgroundImage).toContain(
+    INDUSTRIAL_BUTTON_ART.optionDefault,
+  );
+  expect(previews[1]).toMatchObject({
+    prompt: true,
+    promptIndicator: INDUSTRIAL_BUTTON_ART.promptIndicator,
+    promptFrame: INDUSTRIAL_BUTTON_ART.promptFrame,
+  });
 });
 
 it("shows the new system image beneath a newly inserted choice", () => {

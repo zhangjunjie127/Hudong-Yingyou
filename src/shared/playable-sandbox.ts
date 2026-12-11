@@ -297,7 +297,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         return;
       }
       const url = URL.createObjectURL(
-        new Blob([nextAsset.transfer.bytes], {
+        new Blob(["blob" in nextAsset.transfer ? nextAsset.transfer.blob : nextAsset.transfer.bytes], {
           type: nextAsset.transfer.contentType,
         }),
       );
@@ -343,7 +343,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       element.setAttribute(PLAYABLE_SOURCE_ATTRIBUTE, command.source);
       if (command.signal) element.setAttribute("data-signal", command.signal);
       element.setAttribute("data-putenggame-button-preset", "");
-      if (command.motion?.buttonTheme === "system")
+      if (
+        command.motion?.buttonTheme === "system" ||
+        command.motion?.buttonTheme === "industrial"
+      )
         element.setAttribute("data-putenggame-system-art", "");
       if (command.buttonAction)
         element.setAttribute(
@@ -362,7 +365,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         top: "50cqh",
         transform: "translate(-50%, -50%)",
         ...(command.buttonAction === "back" &&
-        (command.motion?.buttonTheme !== "system" || command.assetId)
+        (command.motion?.buttonTheme !== "system" &&
+          command.motion?.buttonTheme !== "industrial" ||
+          command.assetId)
           ? {
               width: "14cqw",
               height: "auto",
@@ -2337,7 +2342,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     progressPreview?.remove();
     this.#motionCleanups.get(element)?.();
     if (command.applyButtonPreset && element.tagName.toLowerCase() === "button") {
-      if (command.config?.buttonTheme === "system")
+      if (
+        command.config?.buttonTheme === "system" ||
+        command.config?.buttonTheme === "industrial"
+      )
         element.setAttribute("data-putenggame-system-art", "");
       else
         element.removeAttribute("data-putenggame-system-art");
@@ -2397,6 +2405,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         command.config?.buttonShape,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]:
         command.config?.buttonTheme,
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonVariant]:
+        command.config?.buttonVariant,
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: command.assetId,
       [PLAYABLE_MOTION_ATTRIBUTES.pressedAsset]: command.pressedAssetId,
       [PLAYABLE_MOTION_ATTRIBUTES.assetScaleX]:

@@ -1,3 +1,4 @@
+import { playableBackdropAsset } from "./playable-backdrop.js";
 import type { NodeGraphValidationIssue } from "./playable-graph-validation.js";
 import type {
   NodeGraph,
@@ -313,6 +314,16 @@ export function addPlayableGraphAsset(
     existing ?? playableAssetId(asset.name, new Set(Object.keys(next.assets)));
   if (!existing) next.assets[assetId] = { type: asset.type, source: asset.source };
   return { graph: next, assetId };
+}
+
+/** Restore only the authored background when its typed definition still exists in this project. */
+export function restorePlayableBackdropDeclaration(graph: NodeGraph, nodeId: string, html: string): NodeGraph {
+  const backdrop = playableBackdropAsset(html);
+  const node = graph.nodes.find(candidate => candidate.id === nodeId);
+  if (!node || !backdrop || !Object.hasOwn(graph.assets, backdrop.assetId) ||
+      graph.assets[backdrop.assetId]?.type !== backdrop.type || node.assets.includes(backdrop.assetId)) return graph;
+  return { ...graph, nodes: graph.nodes.map(candidate => candidate === node
+    ? { ...node, assets: [...node.assets, backdrop.assetId] } : candidate) };
 }
 
 /** Removes editor-managed HTML references to Assets that no longer exist. */

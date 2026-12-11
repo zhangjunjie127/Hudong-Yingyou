@@ -50,3 +50,29 @@ HUDONG_TURNSTILE_SECRET_KEY=
 ```
 
 浏览器只会收到公开的 Site Key；Secret Key 仅供本地服务向 Cloudflare 验证时使用。Cloudflare 的测试密钥不能用来发送真实邮件。人机验证需要浏览器和本地服务都能访问 `challenges.cloudflare.com`。
+
+### Private OSS video storage (public gateway)
+
+Set `HUDONG_OSS_CONFIG` on the **gateway** to a service-readable credential
+file with `region` (for example `cn-hangzhou`), `bucket`, `accessKeyId` and
+`accessKeySecret`. Use a dedicated RAM identity limited to object operations
+on `hudong-media/v1/*` in this bucket. Never use an account owner's key or
+put keys in browser settings or tenant environments. A per-tenant Unix
+socket fixes the object namespace before issuing any temporary URL.
+
+Build the tenant renderer with `HUDONG_OSS_BROWSER_ORIGIN=https://BUCKET.oss-REGION.aliyuncs.com`
+so its connect-src permits that one endpoint. Keep the bucket private, block public access, and allow the editor's exact
+HTTPS origin to use PUT, GET and HEAD (Content-Type and Range request
+headers). Configure an OSS lifecycle rule to abort unfinished multipart uploads
+under this prefix after one day. Browser upload parts and playback bytes go
+directly to OSS. Server-side exports materialize a private local cache on first
+use. Existing disk assets, old clients and videos above the direct upload size
+limit keep their previous paths. Keep the relay configured while the Library
+contains remote assets, including when rolling the renderer back.
+
+The sample [RAM policy](../ops/public-accounts/oss-media-policy.example.json)
+is for a dedicated service identity; substitute the actual bucket. On systemd
+use a root-only file and a service drop-in with
+`LoadCredential=media.json:/etc/hudong-oss/gateway.json` and
+`Environment=HUDONG_OSS_CONFIG=%d/media.json`. The sandbox mounts neither
+the source file nor the service credentials directory.

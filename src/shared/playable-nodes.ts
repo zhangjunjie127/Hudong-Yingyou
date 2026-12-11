@@ -25,6 +25,14 @@ export type PlayableAssetSource =
 export interface PlayableAssetDefinition {
   type: PlayableAssetType;
   source: PlayableAssetSource;
+  /** Optional browser rendition. Downloads and exports still use source. */
+  browserPreviewAssetId?: string;
+}
+
+export function playableBrowserAssetSource(asset: PlayableAssetDefinition): PlayableAssetSource {
+  return asset.type === "video" && asset.browserPreviewAssetId
+    ? { kind: "library", assetId: asset.browserPreviewAssetId }
+    : asset.source;
 }
 
 export interface PlayableSignal {

@@ -495,7 +495,7 @@ function LibraryPickerItem({
 }
 
 /** Uploads a media file to the Library. */
-export async function uploadLibraryFile(file: File): Promise<LibraryAsset> {
+export async function uploadLibraryFile(file: File, onProgress?: (uploaded: number, total: number) => void): Promise<LibraryAsset> {
   const mediaType = libraryUploadMediaType(file);
   if (!mediaType)
     throw new Error(
@@ -507,12 +507,14 @@ export async function uploadLibraryFile(file: File): Promise<LibraryAsset> {
       ? "audio"
       : undefined;
   const duration = kind ? await readMediaFileDuration(file, kind) : undefined;
-  const uploaded = await uploadLibraryAsset(file, mediaType, duration);
+  const uploaded = onProgress
+    ? await uploadLibraryAsset(file, mediaType, duration, undefined, undefined, onProgress)
+    : await uploadLibraryAsset(file, mediaType, duration);
   return { ...uploaded, assetId: uploaded.id, path: uploaded.name };
 }
 
 export function uploadLibraryFiles(files: readonly File[]) {
-  return Promise.allSettled(files.map(uploadLibraryFile));
+  return Promise.allSettled(files.map(file => uploadLibraryFile(file)));
 }
 
 function libraryUploadMediaType(

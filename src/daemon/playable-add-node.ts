@@ -1560,6 +1560,7 @@ export async function assignPlayableStoryTreeVideos(
     }
   }
 
+  let repairedDeclarations = false;
   let addedVideos = 0;
   let alreadyMatchedVideos = 0;
   let skippedVideoAssignments = 0;
@@ -1608,7 +1609,14 @@ export async function assignPlayableStoryTreeVideos(
       if (playableBackdrop(html) !== "missing") {
         const backdrop = playableBackdropAsset(html);
         const existing = backdrop?.type === "video" ? graph.assets[backdrop.assetId]?.source : undefined;
-        if (existing?.kind === "library" && (existing.assetId === video.assetId || await sameVideo?.(existing.assetId, video.assetId))) alreadyMatchedVideos += 1;
+        if (backdrop && graph.assets[backdrop.assetId]?.type === "video" && existing?.kind === "library" &&
+            (existing.assetId === video.assetId || await sameVideo?.(existing.assetId, video.assetId))) {
+          alreadyMatchedVideos += 1;
+          if (!node.assets.includes(backdrop.assetId)) {
+            node.assets.push(backdrop.assetId);
+            repairedDeclarations = true;
+          }
+        }
         skippedVideoAssignments += 1;
         continue;
       }
@@ -1631,7 +1639,7 @@ export async function assignPlayableStoryTreeVideos(
       addedVideos += 1;
     }
 
-    if (!addedVideos) return undefined;
+    if (!addedVideos && !repairedDeclarations) return undefined;
     return {
       graph,
       editorLayout: codebase.editorLayout,

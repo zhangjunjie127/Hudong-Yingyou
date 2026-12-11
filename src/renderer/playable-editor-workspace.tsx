@@ -125,6 +125,7 @@ import {
   mergePlayableAffectionSignals,
   playableEdgeId,
   removeOrphanedPlayableButtonSignals,
+  restorePlayableBackdropDeclaration,
   setPlayableSignalLabel,
   togglePlayableButtonSignalRole,
   type PlayableCanvasValidation,
@@ -140,6 +141,7 @@ import {
   prepareStoryDownload,
   getNodeCodebase,
   getPlayableCanvasValidation,
+  getButtonAppearanceSources,
   getWorkspaceFile,
   listPlayablePresets,
   updateNodeCodebase,
@@ -365,7 +367,7 @@ export function PlayableEditorWorkspace({
   const [playtesting, setPlaytesting] = useState(false);
   const [writing, setWriting] = useState(false);
   const latestCodebase = useRef<NodeCodebase | undefined>(undefined);
-  const repairingButtonSignals = useRef(new Set<string>());
+  const repairingSceneSources = useRef(new Set<string>());
   const canvas = useRef<ReactFlowInstance<PlayableFlowNode, Edge>>(null);
   /** What the editor last read from or wrote to disk, and the revision a save has to start from. */
   const diskCodebase = useRef<
@@ -501,8 +503,9 @@ export function PlayableEditorWorkspace({
             (node) => node.id === openedNode?.id,
           );
           if (html && current && currentNode) {
+            const withBackdrop = restorePlayableBackdropDeclaration(current.graph, currentNode.id, html);
             const repairedGraph = removeOrphanedPlayableButtonSignals(
-              current.graph,
+              withBackdrop,
               currentNode.id,
               html,
             );
@@ -516,17 +519,17 @@ export function PlayableEditorWorkspace({
               const removedSignals = currentNode.signals
                 .filter((signal) => !retainedSignals.has(signal.id))
                 .map((signal) => signal.id);
-              const repairKey = `${currentNode.id}:${removedSignals.join(",")}`;
-              if (!repairingButtonSignals.current.has(repairKey)) {
-                repairingButtonSignals.current.add(repairKey);
+              const repairKey = `${currentNode.id}:${repairedNode?.assets.join(",")}:${removedSignals.join(",")}`;
+              if (!repairingSceneSources.current.has(repairKey)) {
+                repairingSceneSources.current.add(repairKey);
                 void writeSources(
                   repairedGraph,
                   {},
                   {},
-                  t("playableWorkbench.historyCleanupButtonExits"),
+                  withBackdrop === current.graph ? t("playableWorkbench.historyCleanupButtonExits") : t("playableWorkbench.historyRestoreBackdrop"),
                 ).then(
-                  () => repairingButtonSignals.current.delete(repairKey),
-                  () => repairingButtonSignals.current.delete(repairKey),
+                  () => repairingSceneSources.current.delete(repairKey),
+                  () => repairingSceneSources.current.delete(repairKey),
                 );
               }
             }
@@ -722,6 +725,7 @@ export function PlayableEditorWorkspace({
           return true;
         } catch (cause) {
           if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
+          if (outgoing.expectedSourceHashes) throw cause;
           if (attempt === SAVE_ATTEMPTS)
             throw new Error(
               "The project keeps changing. Try again in a moment.",
@@ -1312,6 +1316,7 @@ export function PlayableEditorWorkspace({
     sources: Record<string, string>,
     before: Record<string, string>,
     label = t("playableWorkbench.historyEditScene"),
+    expectedSourceHashes?: Record<string, string>,
   ): Promise<HistoryEntry | undefined> {
     const current = latestCodebase.current ?? codebase;
     if (!current) return undefined;
@@ -1321,8 +1326,9 @@ export function PlayableEditorWorkspace({
     historyGestureBase.current = base;
     const generation = diskGeneration.current;
     try {
-      applyGraph(graph);
-      await save({ graph, editorLayout: current.editorLayout, sources });
+      if (!expectedSourceHashes) applyGraph(graph);
+      await save({ graph, editorLayout: current.editorLayout, sources, ...(expectedSourceHashes ? { expectedSourceHashes } : {}) });
+      if (expectedSourceHashes && generation === diskGeneration.current) applyGraph(graph);
     } finally {
       if (historyGestureBase.current === base)
         historyGestureBase.current = undefined;
@@ -1570,11 +1576,18 @@ export function PlayableEditorWorkspace({
       [PLAYABLE_MOTION_ATTRIBUTES.ringRotation]: config?.ringRotation,
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]: config?.buttonShape,
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonVariant]: config?.buttonVariant,
       ...(config?.buttonTheme !== undefined
         ? { [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: config.buttonTheme }
         : {}),
       ...(applyButtonPreset && pick.tag.toLowerCase() === "button"
-        ? { "data-putenggame-system-art": config?.buttonTheme === "system" ? "" : undefined }
+        ? {
+            "data-putenggame-system-art":
+              config?.buttonTheme === "system" ||
+              config?.buttonTheme === "industrial"
+                ? ""
+                : undefined,
+          }
         : {}),
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: assetId ?? pick.buttonAssetId,
     });
@@ -1637,35 +1650,32 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  async function writeButtonAppearance(
-    pick: PlayablePickResult,
-  ): Promise<boolean> {
-    const current = latestCodebase.current ?? codebase;
-    const graph = current?.graph;
-    const node = graph?.nodes.find((candidate) => candidate.id === pick.nodeId);
-    if (!graph || !node || pick.tag !== "button" || !pick.source) return false;
-    const paths = [...new Set(graph.nodes.map((candidate) => candidate.source.html))];
-    const files = await Promise.all(paths.map((path) => getWorkspaceFile(projectId, path)));
-    if (files.some((file) => file.truncated || file.content === undefined)) return false;
-    const sourceMap = Object.fromEntries(
-      paths.map((path, index) => [path, files[index]!.content!]),
+  async function writeButtonAppearance(pick: PlayablePickResult) {
+    await Promise.all([...pendingSceneWrites.current]);
+    await flushCurrentCanvas();
+    const { revision, sources, hashes } = await getButtonAppearanceSources(projectId);
+    const current = latestCodebase.current;
+    if (!current || diskCodebase.current?.revision !== revision)
+      throw new Error(PROJECT_CHANGED);
+    const graph = current.graph;
+    const node = graph.nodes.find((candidate) => candidate.id === pick.nodeId);
+    if (!node || pick.tag !== "button" || !pick.source)
+      throw new Error(t("playableWorkbench.reselectAppearanceButton"));
+    const html = sources[node.source.html];
+    const location = html !== undefined && sourceLocationForPick(html, pick);
+    const result = location && applyPlayableButtonAppearance(
+      graph, node.id, node.source.html,
+      `${location.file}:${location.line}:${location.column}`, sources,
     );
-    const result = applyPlayableButtonAppearance(
-      graph,
-      node.id,
-      node.source.html,
-      pick.source,
-      sourceMap,
-    );
-    if (!result || !result.updatedButtons) return false;
-    if (!Object.keys(result.sources).length && result.graph === graph) return true;
-    await writeSources(
-      result.graph,
-      result.sources,
-      result.before,
-      t("playableWorkbench.historyApplyButtonAppearance"),
-    );
-    return true;
+    if (!result) throw new Error(t("playableWorkbench.reselectAppearanceButton"));
+    if (result.updatedButtons) {
+      const written = await writeSources(
+        result.graph, result.sources, result.before, t("playableWorkbench.historyApplyButtonAppearance"),
+        Object.fromEntries(Object.keys(result.sources).map((file) => [file, hashes[file]!])),
+      );
+      if (!written) throw new Error(PROJECT_CHANGED);
+    }
+    return { matchedButtons: result.matchedButtons, updatedButtons: result.updatedButtons };
   }
 
   async function writeButtonAssetScale(
@@ -1914,7 +1924,12 @@ export function PlayableEditorWorkspace({
     if (signal && !usedSignals.has(signal))
       nextNode.signals.push({
         id: signal,
-        label: buttonAction === "story-map" ? buttonText?.trim() || label : label,
+        label:
+          config?.kind === "swipe-button"
+            ? t("playableWorkbench.correct")
+            : buttonAction === "story-map"
+              ? buttonText?.trim() || label
+              : label,
         ...(buttonAction === "story-map"
           ? { role: "navigation" as const }
           : signalRole === "interaction" && !buttonAction
@@ -1924,7 +1939,10 @@ export function PlayableEditorWorkspace({
     if (timeoutSignal && !usedSignals.has(timeoutSignal))
       next.nodes.find((candidate) => candidate.id === nodeId)!.signals.push({
         id: timeoutSignal,
-        label: `${label}失败`,
+        label:
+          config?.kind === "swipe-button"
+            ? t("playableWorkbench.incorrect")
+            : `${label}失败`,
         ...(signalRole === "interaction" && !buttonAction
           ? { role: "interaction" as const }
           : {}),
@@ -3168,7 +3186,7 @@ export function PlayableEditorWorkspace({
           }
           onWriteInteractionTimings={writeInteractionTimings}
           onWriteMotion={writeMotion}
-          onApplyButtonAppearance={writeButtonAppearance}
+          onApplyButtonAppearance={(pick) => trackSceneWrite(writeButtonAppearance(pick))}
           onReplaceButtonAsset={replaceButtonAsset}
           onSetButtonPressedAsset={setButtonPressedAsset}
           onResetButtonImages={(pick) => trackSceneWrite(resetButtonImages(pick))}

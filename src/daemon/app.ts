@@ -1,3 +1,4 @@
+import { registerVideoUploads } from "./video-uploads.js";
 import { inspectPreviewConfiguration } from "./preview-configuration.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { ProjectWrites } from "./project-writes.js";
@@ -127,6 +128,7 @@ import {
   NodeCodebaseConflictError,
   NodeCodebaseError,
   openNodeCodebaseDetail,
+  readButtonAppearanceSources,
   writeNodeCodebase,
 } from "./playable-codebase.js";
 import type { NodeCodebaseUpdate } from "../shared/playable-codebase.js";
@@ -174,6 +176,7 @@ import {
 } from "./playable-thumbnails.js";
 
 export interface AppOptions {
+  tenantMedia?: import("./tenant-media.js").TenantVideoStore;
   dataDirectory?: string;
   piAgentDirectory?: string;
   logger?: boolean;
@@ -607,7 +610,7 @@ export function createApp(options: AppOptions = {}) {
   const piAgentDirectory = options.piAgentDirectory ?? process.env.PI_CODING_AGENT_DIR ?? path.join(dataDirectory, "pi-agent");
   const conversationImages = new ConversationImageStore(path.join(dataDirectory, "cache", "conversation-images"));
   const events = new RuntimeEventBus(1_000, (event) => conversationImages.event(event));
-  const library = new AssetLibrary(dataDirectory);
+  const library = new AssetLibrary(dataDirectory, options.tenantMedia);
   const projects = new ProjectManager(dataDirectory, library);
   const attachments = new AgentAttachmentStore();
   const conversations = new ConversationManager(conversationImages);
@@ -1472,6 +1475,19 @@ export function createApp(options: AppOptions = {}) {
       };
     },
   );
+
+  app.get<{ Params: { projectId: string } }>("/projects/:projectId/playable/button-appearance-sources", async (request, reply) => {
+    const project = projects.get(request.params.projectId);
+    if (!project) return reply.code(404).send({ error: "Project not found" });
+    if (project.type !== "interactive-story") return reply.code(409).send({ error: "Button appearances require an Interactive Story project" });
+    try {
+      return await readButtonAppearanceSources(project.workspacePath);
+    } catch (cause) {
+      if (cause instanceof NodeCodebaseError || cause instanceof WorkspaceError)
+        return reply.code(400).send({ error: cause.message });
+      throw cause;
+    }
+  });
 
   app.get<{ Params: { projectId: string } }>("/projects/:projectId/playable/codebase", async (request, reply) => {
     const project = projects.get(request.params.projectId);
@@ -2382,6 +2398,8 @@ export function createApp(options: AppOptions = {}) {
     }
   });
 
+  registerVideoUploads(app, dataDirectory, library);
+
   app.post<{ Body: CreateLibraryImageRequest }>("/library/assets", {
     bodyLimit: Number.MAX_SAFE_INTEGER,
     schema: {
@@ -2530,6 +2548,10 @@ export function createApp(options: AppOptions = {}) {
 
   app.get<{ Params: { assetId: string } }>("/library/assets/:assetId/content", async (request, reply) => {
     try {
+      if (library.get(request.params.assetId)?.storage === "oss" && library.remote) {
+        const signed = await library.remote.readUrl(request.params.assetId, request.method === "HEAD" ? "HEAD" : "GET");
+        return reply.header("cache-control", "private, no-store").header("referrer-policy", "no-referrer").redirect(signed, 307);
+      }
       const { asset, absolutePath } = await library.content(request.params.assetId);
       reply.type(asset.contentType)
         // Players need byte ranges to stream and seek a video instead of waiting

@@ -7,6 +7,7 @@ import {
   describePlayableValue,
   mergePlayableAffectionSignals,
   removeOrphanedPlayableButtonSignals,
+  restorePlayableBackdropDeclaration,
   playableAssetId,
   playableAssetType,
   playableRuntimeKey,
@@ -199,6 +200,20 @@ describe("Playable editor graph changes", () => {
     expect(reused.assetId).toBe("theme");
     expect(Object.keys(reused.graph.assets)).toEqual(["background", "theme", "door"]);
     expect(graph.nodes.find((node) => node.id === "lobby")?.assets).toEqual(["theme"]);
+  });
+
+  it("restores only the single typed background on its own scene", () => {
+    const graph = createNodeGraphFixture();
+    const id = "2-1-2-3";
+    graph.assets[id] = { type: "video", source: { kind: "library", assetId: "existing-video" } };
+    const tag = `<div data-media="backdrop" data-asset="${id}" data-type="video"></div>`;
+    const repaired = restorePlayableBackdropDeclaration(graph, "lobby", tag);
+    expect(repaired.nodes.find(node => node.id === "lobby")?.assets).toEqual(["theme", id]);
+    expect(repaired.nodes.find(node => node.id === "archive")).toBe(graph.nodes.find(node => node.id === "archive"));
+    expect(restorePlayableBackdropDeclaration(repaired, "lobby", tag)).toBe(repaired);
+    for (const html of [tag + tag, tag.replace("video", "image"), tag.replace(id, "unknown")]) {
+      expect(restorePlayableBackdropDeclaration(graph, "lobby", html)).toBe(graph);
+    }
   });
 
   it("declares a graph-wide Asset without adding it to a Scene", () => {

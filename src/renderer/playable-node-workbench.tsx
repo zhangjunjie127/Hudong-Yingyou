@@ -3296,6 +3296,9 @@ function MotionLibraryPopover({
   const hasSharedAnswerSignals = ["answer-correct", "answer-incorrect"].every(
     (id) => buttonSignals.some((item) => item.id === id),
   );
+  // Graph writes can recreate this array without changing any connected exits.
+  // Keep the in-progress form when that happens (for example, adding an asset).
+  const signalsKey = JSON.stringify(signals);
 
   useEffect(() => setRingAssetId(sourceRingAssetId), [sourceRingAssetId]);
   useEffect(() => setBarAssetId(sourceBarAssetId), [sourceBarAssetId]);
@@ -3431,7 +3434,7 @@ function MotionLibraryPopover({
       setTimeoutSignal(signals[1]?.id ?? signals[0]?.id ?? "");
       setTimeoutDuration("10");
     }
-  }, [selection?.cssPath, selection?.motion, selection?.signal, signals]);
+  }, [selection?.cssPath, selection?.motion, selection?.signal, signalsKey]);
 
   const isBounceClickPreset =
     kind === "button-feedback" && feedback === "bounce-hover-press";

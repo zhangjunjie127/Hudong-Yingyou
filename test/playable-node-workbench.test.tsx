@@ -3138,6 +3138,32 @@ it("saves cleared swipe layers and replaces each layer independently when reopen
   expect(onApply.mock.calls.at(-1)![0]).toEqual(expect.objectContaining({ swipeAssetId: "rail-new", swipeThumbAssetId: "thumb-new" }));
 });
 
+it.each([false, true])("keeps swipe settings when a graph write recreates connected exits (editing: %s)", async (editing) => {
+  const motion = { kind: "swipe-button" as const, mode: "interactive" as const, duration: 5, interaction: "swipe-left" as const, signal: "success" };
+  const selection = editing ? { nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: "button", tag: "button", text: "Continue", signal: "success", motion, box: { x: 0, y: 0, width: 100, height: 40 } } : undefined;
+  const render = (pickerOpen: boolean) => <PreviewToolbar
+    tool="select" disabled={false} picks={editing ? 1 : 0} motionSelection={selection}
+    motionSignals={[{ id: "success", label: "Success" }]}
+    mediaState={{ currentTime: 0, duration: 30, paused: true }} pickerOpen={pickerOpen}
+    onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()} onInteractionTiming={vi.fn()}
+    onApplyMotion={vi.fn(async () => {})} onAddButtonPreset={vi.fn(async () => {})} onTool={vi.fn()}
+  />;
+  await act(async () => root.render(render(false)));
+  const choose = async (selector: string, value: string) => {
+    const control = container.querySelector<HTMLSelectElement>(selector)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(control, value);
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  if (!editing) await choose('select[aria-label="按键预设"]', "builtin:swipe-button");
+  await choose('[aria-label="滑动方向"]', "swipe-down");
+  await act(async () => root.render(render(true)));
+  await act(async () => root.render(render(false)));
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="按键预设"]')?.value).toBe("builtin:swipe-button");
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="滑动方向"]')?.value).toBe("swipe-down");
+});
+
 it("removes button background-image sizing controls and keeps element scaling", async () => {
   const pick = {
     nodeId: "start",

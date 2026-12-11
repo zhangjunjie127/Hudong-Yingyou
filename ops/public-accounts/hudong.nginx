@@ -43,6 +43,14 @@ server {
         client_max_body_size 4k;
         proxy_pass http://127.0.0.1:43130;
     }
+    # Large media uploads use the authenticated tenant gateway. Keep other
+    # API request limits in place and avoid buffering the whole file in Nginx.
+    location ~ ^/api/local-workspace/[^/]+/library/assets/(?:upload|source-sync)$ {
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        limit_req zone=hudong_public_api burst=60 nodelay;
+        proxy_pass http://127.0.0.1:43130;
+    }
     location /api/ {
         limit_req zone=hudong_public_api burst=60 nodelay;
         proxy_pass http://127.0.0.1:43130;

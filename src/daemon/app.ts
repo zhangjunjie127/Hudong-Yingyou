@@ -1,3 +1,4 @@
+import { registerVideoUploads } from "./video-uploads.js";
 import { inspectPreviewConfiguration } from "./preview-configuration.js";
 import { CheckpointStore } from "./checkpoints.js";
 import { ProjectWrites } from "./project-writes.js";
@@ -2395,6 +2396,8 @@ export function createApp(options: AppOptions = {}) {
       throw cause;
     }
   });
+
+  registerVideoUploads(app, dataDirectory, library);
 
   app.post<{ Body: CreateLibraryImageRequest }>("/library/assets", {
     bodyLimit: Number.MAX_SAFE_INTEGER,

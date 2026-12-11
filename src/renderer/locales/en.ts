@@ -2971,6 +2971,8 @@ const en = {
     historyPasteScene: "Paste Scene",
     adjustments: "Adjustments",
     buttonSettings: "Button settings",
+    uploadingVideo: "Uploading video {{percent}}%",
+    savingVideo: "Saving and applying background…",
     addVideoImage: "Add video/image",
     sharedAnswerExits: "Shared answer exits",
     buttonResultExit: "Button result exit",

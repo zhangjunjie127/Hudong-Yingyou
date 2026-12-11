@@ -210,6 +210,7 @@ export class AssetLibrary {
     fileName: string,
     sourcePath: string,
     options: AddAssetOptions = {},
+    consumeStagedUpload = false,
   ): Promise<LibraryAsset> {
     return this.#mutate(async () => {
       const media = workspaceMediaInfo(fileName);
@@ -241,9 +242,16 @@ export class AssetLibrary {
       const id = existing?.id ?? randomUUID();
       const destination = this.#contentPath(id, fileName);
       const temporary = `${destination}.${randomUUID()}.tmp`;
+      let movedUpload = false;
       try {
-        await copyFile(sourcePath, temporary);
-        await rename(temporary, destination);
+        if (consumeStagedUpload) {
+          // Same filesystem: install the assembled file without copying the whole video.
+          await rename(sourcePath, destination);
+          movedUpload = true;
+        } else {
+          await copyFile(sourcePath, temporary);
+          await rename(temporary, destination);
+        }
         if (!existing)
           return await this.#record(id, fileName, source.size, media, {
             ...options,
@@ -268,7 +276,8 @@ export class AssetLibrary {
         this.#state = state;
         return updated;
       } catch (error) {
-        if (!existing) await rm(destination, { force: true });
+        if (movedUpload) await rename(destination, sourcePath);
+        else if (!existing) await rm(destination, { force: true });
         throw error;
       } finally {
         await rm(temporary, { force: true });

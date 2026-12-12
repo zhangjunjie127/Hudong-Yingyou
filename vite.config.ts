@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
       __APP_CHANGELOG__: JSON.stringify(parseChangelog(readFileSync(new URL("./CHANGELOG.md", import.meta.url), "utf8"))),
     },
     plugins: [
-      playableSandboxDevPlugin(),
+      playableSandboxPlugin(),
       react(),
       douyinWorkbenchDownloads(),
       ...(mode === LOCAL_TENANT_MODE ? [localTenantCsp(process.env.HUDONG_OSS_BROWSER_ORIGIN ?? env.HUDONG_OSS_BROWSER_ORIGIN)] : []),
@@ -83,7 +83,7 @@ function localTenantCsp(mediaOrigin?: string): Plugin {
   };
 }
 
-function playableSandboxDevPlugin(): Plugin {
+function playableSandboxPlugin(): Plugin {
   const html = readFileSync(
     new URL("./playable-sandbox.html", import.meta.url),
     "utf8",
@@ -92,39 +92,53 @@ function playableSandboxDevPlugin(): Plugin {
     import.meta.dirname,
     "src/renderer/playable-sandbox-entry.ts",
   );
+  // Keep the full sandbox at its original URL for standalone players and old
+  // tabs. Workbench frames use the same CSP and runtime without a second set
+  // of all the built-in button PNGs.
+  const previewHtml = html.replace("./assets/playable-sandbox.js", "./scene-preview.js");
+  async function script(preview: boolean, dev: boolean) {
+    const result = await buildWithEsbuild({
+      entryPoints: [entry],
+      bundle: true,
+      charset: "utf8",
+      format: "iife",
+      platform: "browser",
+      define: { __PLAYABLE_ART_FROM_HOST__: String(preview) },
+      minify: !dev,
+      sourcemap: dev ? "inline" : false,
+      target: "es2022",
+      write: false,
+    });
+    const javascript = result.outputFiles[0]?.text;
+    if (!javascript) throw new Error("Sandbox build produced no output.");
+    return javascript;
+  }
   return {
-    name: "playable-sandbox-dev",
-    apply: "serve",
+    name: "playable-sandbox",
+    async generateBundle() {
+      this.emitFile({ type: "asset", fileName: "assets/scene-preview.html", source: previewHtml });
+      this.emitFile({ type: "asset", fileName: "assets/scene-preview.js", source: await script(true, false) });
+    },
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const pathname = new URL(
           request.url ?? "/",
           "http://localhost",
         ).pathname;
-        if (pathname === "/playable-sandbox.html") {
+        if (pathname === "/playable-sandbox.html" || pathname === "/assets/scene-preview.html") {
           response.statusCode = 200;
           response.setHeader("Cache-Control", "no-store");
           response.setHeader("Content-Type", "text/html; charset=utf-8");
-          response.end(html);
+          response.end(pathname === "/playable-sandbox.html" ? html : previewHtml);
           return;
         }
-        if (pathname !== "/assets/playable-sandbox.js") {
+        const preview = pathname === "/assets/scene-preview.js";
+        if (!preview && pathname !== "/assets/playable-sandbox.js") {
           next();
           return;
         }
         try {
-          const result = await buildWithEsbuild({
-            entryPoints: [entry],
-            bundle: true,
-            charset: "utf8",
-            format: "iife",
-            platform: "browser",
-            sourcemap: "inline",
-            target: "es2022",
-            write: false,
-          });
-          const javascript = result.outputFiles[0]?.text;
-          if (!javascript) throw new Error("Sandbox build produced no output.");
+          const javascript = await script(preview, true);
           response.statusCode = 200;
           response.setHeader("Cache-Control", "no-store");
           response.setHeader(

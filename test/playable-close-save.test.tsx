@@ -135,6 +135,20 @@ it("does not expose a history browser when opening a scene", async () => {
   expect(workbenchProps).not.toHaveProperty("onRestoreHistory");
 });
 
+it("reads affection options and backdrop state together from the opened Scene", async () => {
+  const config = { characters: [{ id: "a", name: "A", initial: 1 }], choices: [] };
+  htmlSource = `<main><div data-media="backdrop"></div>
+    <script type="application/json" data-affection-config>${JSON.stringify(config)}</script></main>`;
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  expect(workbenchProps?.backdrop).toBe("missing");
+  expect(workbenchProps?.affectionConfig).toEqual(config);
+
+  await act(async () => workbenchProps!.onClose());
+  htmlSource = "<main>Original</main>";
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  expect(workbenchProps?.affectionConfig).toBeUndefined();
+});
+
 it("flushes the pending viewport when the browser page is hidden", async () => {
   viewport = { x: 12, y: 24, zoom: 1.44 };
   await act(async () => move(null, viewport));

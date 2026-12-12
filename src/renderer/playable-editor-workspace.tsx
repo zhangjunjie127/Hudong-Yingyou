@@ -474,12 +474,14 @@ export function PlayableEditorWorkspace({
 
   // Whether the open Scene has a background the editor can set, and whether it shows anything yet.
   const [backdrop, setBackdrop] = useState<"missing" | "set">();
+  const [affectionConfig, setAffectionConfig] = useState<PlayableAffectionConfig>();
   const [noInputMode, setNoInputMode] = useState<
     PlayableNoInputMode | undefined
   >();
   const openedHtml = openedNode?.source.html;
   useEffect(() => {
     setBackdrop(undefined);
+    setAffectionConfig(undefined);
     setNoInputMode(undefined);
   }, [projectId, openedHtml, openedNode?.id, workspaceRevision]);
 
@@ -489,15 +491,12 @@ export function PlayableEditorWorkspace({
     void getWorkspaceFile(projectId, openedHtml).then(
       (file) => {
         if (!disposed) {
-          setBackdrop(
-            file.content !== undefined && !file.truncated
-              ? playableBackdrop(file.content)
-              : undefined,
-          );
           const html =
             file.content !== undefined && !file.truncated
               ? file.content
               : undefined;
+          setBackdrop(html !== undefined ? playableBackdrop(html) : undefined);
+          setAffectionConfig(html ? readPlayableAffectionConfig(html) : undefined);
           const current = latestCodebase.current;
           const currentNode = current?.graph.nodes.find(
             (node) => node.id === openedNode?.id,
@@ -537,7 +536,9 @@ export function PlayableEditorWorkspace({
           setNoInputMode(html ? playableNoInputMode(html) : undefined);
         }
       },
-      () => undefined,
+      () => {
+        if (!disposed) setAffectionConfig(undefined);
+      },
     );
     return () => {
       disposed = true;
@@ -3227,6 +3228,7 @@ export function PlayableEditorWorkspace({
           onWriteMove={(move) => trackSceneWrite(writeMove(move))}
           onWriteTransform={(edit) => trackSceneWrite(writeTransform(edit))}
           onWriteDelete={(edit) => trackSceneWrite(writeDelete(edit))}
+          affectionConfig={affectionConfig}
           onWriteAffection={(config) =>
             writeAffectionConfig(openedNode.id, config)
           }

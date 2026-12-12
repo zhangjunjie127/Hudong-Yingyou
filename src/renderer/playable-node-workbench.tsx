@@ -60,6 +60,7 @@ import type {
   PlayableNoInputMode,
 } from "../shared/playable-motion.js";
 import type { PlayablePickResult } from "../shared/playable-picker.js";
+import { playableButtonArt } from "../shared/playable-button-art.js";
 import type { NodeRuntimeSnapshot } from "../shared/playable-runtime.js";
 import type {
   LibrarySourceFolderCategory,
@@ -79,9 +80,7 @@ import {
 import {
   getLibraryAsset,
   getPlayableNodePreview,
-  getWorkspaceFile,
   listLibrarySourceFolders,
-  playableSandboxUrl,
   setLibrarySourceFolder,
 } from "./api.js";
 import { loadLibraryAssets, type LibraryAsset } from "./library-assets.js";
@@ -104,10 +103,7 @@ import {
 } from "./playable-chat.js";
 import { isTextEntry, undoShortcut } from "./editor-canvas.js";
 import { PlayableAffectionDialog } from "./playable-affection-dialog.js";
-import {
-  readPlayableAffectionConfig,
-  type PlayableAffectionConfig,
-} from "../shared/playable-affection.js";
+import type { PlayableAffectionConfig } from "../shared/playable-affection.js";
 import {
   type PlayableMotionConfig,
   type PlayableMotionKind,
@@ -225,6 +221,7 @@ export function PlayableNodeWorkbench({
   onWriteMove,
   onWriteTransform,
   onWriteDelete,
+  affectionConfig,
   onWriteAffection,
   onAddAsset,
   onSetBackdrop,
@@ -325,6 +322,7 @@ export function PlayableNodeWorkbench({
   onWriteTransform: (edit: PlayableTransformEdit) => Promise<boolean>;
   /** Removes a selected element from surface HTML. */
   onWriteDelete: (edit: PlayableDeleteEdit) => Promise<boolean>;
+  affectionConfig?: PlayableAffectionConfig;
   onWriteAffection: (config: PlayableAffectionConfig) => Promise<void>;
   /** Declares an asset on the Scene and resolves with its ID once saved. */
   onAddAsset: (asset: PlayableAssetRequest) => Promise<string>;
@@ -374,28 +372,8 @@ export function PlayableNodeWorkbench({
     historyRefresh,
     sceneAssetCache,
   );
-  const [affectionConfig, setAffectionConfig] =
-    useState<PlayableAffectionConfig>();
   const [affectionOpen, setAffectionOpen] = useState(false);
   const [affectionSaving, setAffectionSaving] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void getWorkspaceFile(projectId, node.source.html)
-      .then((file) => {
-        if (active)
-          setAffectionConfig(
-            file.content
-              ? readPlayableAffectionConfig(file.content)
-              : undefined,
-          );
-      })
-      .catch(() => {
-        if (active) setAffectionConfig(undefined);
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId, node.source.html, revision]);
   const [session, setSession] = useState(0);
   const [deleteCommand, setDeleteCommand] = useState<{
     sequence: number;
@@ -2165,7 +2143,8 @@ export function PlayableNodeWorkbench({
         <NodePlayer
           key={session}
           definition={runtime.definition}
-          frameUrl={playableSandboxUrl()}
+          frameUrl="./assets/scene-preview.html"
+          frameButtonArt={playableButtonArt()}
           assets={runtime.assets}
           onLoadAssets={runtime.loadAssets}
           saveKey={`putenggame:playable:preview:${projectId}`}
@@ -2249,7 +2228,6 @@ export function PlayableNodeWorkbench({
             setAffectionSaving(true);
             try {
               await onWriteAffection(config);
-              setAffectionConfig(config);
             } finally {
               setAffectionSaving(false);
             }

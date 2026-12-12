@@ -10,9 +10,7 @@ import {
 } from "./playable-source-locations.js";
 import type { PlayableSourceLocation } from "./playable-text-edit.js";
 import type { PlayableNodeContext } from "./playable-nodes.js";
-import { SYSTEM_BUTTON_ART, SYSTEM_BUTTON_PROGRESS } from "./system-button-art.generated.js";
-import { ANCIENT_BUTTON_ART } from "./ancient-button-art.generated.js";
-import { INDUSTRIAL_BUTTON_ART } from "./industrial-button-art.generated.js";
+import { playableButtonArt } from "./playable-button-art.js";
 
 export type PlayableMotionKind =
   | "countdown"
@@ -1110,11 +1108,11 @@ export function mountPlayableMotionElement(
           barAssetUrl,
           swipeAssetUrl ??
             (config.buttonTheme === "industrial"
-              ? INDUSTRIAL_BUTTON_ART.swipeRail
+              ? playableButtonArt().industrial.swipeRail
               : undefined),
           swipeThumbAssetUrl ??
             (config.buttonTheme === "industrial"
-              ? INDUSTRIAL_BUTTON_ART.swipeThumb
+              ? playableButtonArt().industrial.swipeThumb
               : undefined),
         ),
       );
@@ -1135,14 +1133,14 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     );
     const defaultImage =
       kind === "swipe-button"
-        ? INDUSTRIAL_BUTTON_ART.swipeBase
+        ? playableButtonArt().industrial.swipeBase
         : variant === "option"
-          ? INDUSTRIAL_BUTTON_ART.optionDefault
-          : INDUSTRIAL_BUTTON_ART.clickDefault;
+          ? playableButtonArt().industrial.optionDefault
+          : playableButtonArt().industrial.clickDefault;
     const pressedImage =
       variant === "option"
-        ? INDUSTRIAL_BUTTON_ART.optionPressed
-        : INDUSTRIAL_BUTTON_ART.clickPressed;
+        ? playableButtonArt().industrial.optionPressed
+        : playableButtonArt().industrial.clickPressed;
     return {
       default: defaultImage,
       focus: defaultImage,
@@ -1159,7 +1157,7 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
   if (theme === "ancient")
     return /url\s*\(/i.test(element.style.backgroundImage)
       ? undefined
-      : ANCIENT_BUTTON_ART;
+      : playableButtonArt().ancient;
   if (theme && theme !== "system" && !legacyTheme) return undefined;
   const defaultStyle = element.ownerDocument.createElement("button").style;
   defaultStyle.background = PLAYABLE_BUTTON_PRESET_STYLE.background;
@@ -1181,7 +1179,7 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
       : kind === "countdown" || kind === "hold-charge"
         ? kind
         : kind === "swipe-button" ? "swipe" : "click";
-  return SYSTEM_BUTTON_ART[name];
+  return playableButtonArt().system[name];
 }
 
 function mountIndustrialPromptLayer(element: HTMLElement): () => void {
@@ -1198,8 +1196,8 @@ function mountIndustrialPromptLayer(element: HTMLElement): () => void {
     zIndex: "1",
   });
   for (const source of [
-    INDUSTRIAL_BUTTON_ART.promptIndicator,
-    INDUSTRIAL_BUTTON_ART.promptFrame,
+    playableButtonArt().industrial.promptIndicator,
+    playableButtonArt().industrial.promptFrame,
   ]) {
     const image = element.ownerDocument.createElement("img");
     image.src = source;
@@ -2701,7 +2699,7 @@ function mountMotion(
       height: config.kind === "countdown" ? "8%" : "0.18em",
       borderRadius: "999px",
       background: systemProgress
-        ? `center / 100% 100% no-repeat url("${SYSTEM_BUTTON_PROGRESS.track}")`
+        ? `center / 100% 100% no-repeat url("${playableButtonArt().progress.track}")`
         : resolvedBarAssetUrl
         ? "transparent"
         : "color-mix(in srgb, currentColor 28%, transparent)",
@@ -2714,7 +2712,7 @@ function mountMotion(
       width: "100%",
       height: "100%",
       background: systemProgress
-        ? `center / 100% 100% no-repeat url("${SYSTEM_BUTTON_PROGRESS.fill}")`
+        ? `center / 100% 100% no-repeat url("${playableButtonArt().progress.fill}")`
         : resolvedBarAssetUrl ? "transparent" : "currentColor",
       transformOrigin: fillsFromLeft ? "left center" : "right center",
       transform: `scaleX(${fillsFromLeft ? 0 : 1})`,

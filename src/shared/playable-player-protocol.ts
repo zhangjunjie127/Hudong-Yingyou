@@ -1,4 +1,5 @@
 import type { CompiledNodeGraph } from "./playable-compiled.js";
+import type { PlayableButtonArt } from "./playable-button-art.js";
 import type { JsonObject, NodeGraph } from "./playable-nodes.js";
 import type { PlayableTransform, PlayableTranslate } from "./playable-move.js";
 import type { PlayablePickResult } from "./playable-picker.js";
@@ -308,6 +309,8 @@ export type PlayableHostMessage =
       instanceId: string;
       definition: NodePlayerDefinition;
       assets: Record<string, PlayableRuntimeAsset>;
+      /** Sent once on load of a lightweight editor frame, not on session restarts. */
+      buttonArt?: PlayableButtonArt;
       save?: unknown;
       settings?: unknown;
       /** Enables the player-owned pause menu in Playtest and exported games. */
@@ -562,6 +565,12 @@ export function isPlayableHostMessage(
     return (
       isRecord(value.definition) &&
       isRecord(value.assets) &&
+      (value.buttonArt === undefined ||
+        (isRecord(value.buttonArt) &&
+          isRecord(value.buttonArt.system) &&
+          isRecord(value.buttonArt.progress) &&
+          isRecord(value.buttonArt.ancient) &&
+          isRecord(value.buttonArt.industrial))) &&
       (value.pauseMenuEnabled === undefined ||
         typeof value.pauseMenuEnabled === "boolean") &&
       (value.preview === undefined || isRecord(value.preview))

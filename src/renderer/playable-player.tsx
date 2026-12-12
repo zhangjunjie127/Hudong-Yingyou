@@ -32,6 +32,7 @@ import type {
   NodePlayerDefinition,
 } from "../shared/playable-player-protocol.js";
 import { isPlayableFrameMessage } from "../shared/playable-player-protocol.js";
+import type { PlayableButtonArt } from "../shared/playable-button-art.js";
 import type { PlayablePickResult } from "../shared/playable-picker.js";
 import type { NodeRuntimeSnapshot } from "../shared/playable-runtime.js";
 import { playableRuntimeKey } from "../shared/playable-editor.js";
@@ -63,6 +64,7 @@ export interface NodePlayerProps {
   saveKey: string;
   title?: string;
   frameUrl?: string;
+  frameButtonArt?: PlayableButtonArt;
   storage?: Storage;
   /** Player preferences use a slot separate from story saves. */
   settingsKey?: string;
@@ -130,6 +132,7 @@ export function NodePlayer({
   saveKey,
   title = definition.graph.title,
   frameUrl = "./playable-sandbox.html",
+  frameButtonArt,
   storage = window.localStorage,
   settingsKey = `${saveKey}:settings`,
   onLoadAssets,
@@ -922,7 +925,7 @@ export function NodePlayer({
     );
   }, [definition.graph.globalFontFamily, instanceId, ready]);
 
-  const initialize = async () => {
+  const initialize = async (buttonArt?: PlayableButtonArt) => {
     const target = iframe.current?.contentWindow;
     if (!target) return;
     setError(undefined);
@@ -971,6 +974,7 @@ export function NodePlayer({
           instanceId,
           definition,
           assets: transferredAssets,
+          ...(buttonArt ? { buttonArt } : {}),
           save,
           settings,
           pauseMenuEnabled: showPauseMenu,
@@ -1136,7 +1140,7 @@ export function NodePlayer({
             title={title}
             onLoad={() => {
               frameLoaded.current = true;
-              void initialize();
+              void initialize(frameButtonArt);
             }}
           />
         </div>

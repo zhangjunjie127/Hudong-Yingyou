@@ -7,6 +7,7 @@ import {
   type PlayablePreviewShortcut,
 } from "../shared/playable-player-protocol.js";
 import { NodeRuntime } from "../shared/playable-runtime.js";
+import { installFrameButtonArt } from "../shared/playable-button-art.js";
 import {
   createPlayableSettingsService,
   type PlayableSettingsService,
@@ -308,6 +309,7 @@ async function startSession(
   >();
   let nextAssetRequest = 0;
   try {
+    if (message.buttonArt) installFrameButtonArt(message.buttonArt);
     for (const [id, asset] of Object.entries(message.assets)) {
       assetUrls[id] = URL.createObjectURL(
         asset.blob.type === asset.contentType

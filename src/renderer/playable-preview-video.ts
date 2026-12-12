@@ -1,12 +1,12 @@
 import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
 import { playableBackdropAsset } from "../shared/playable-backdrop.js";
 import { playableBrowserAssetSource } from "../shared/playable-nodes.js";
-import { apiUrl, getLibraryAsset } from "./api.js";
+import { apiUrl, getLibraryAsset, readVideoStart } from "./api.js";
 
 export interface PreviewVideo {
   id: string;
   url: string;
-  connect: (port: MessagePort, signal: AbortSignal) => void;
+  connect: (port: MessagePort, signal: AbortSignal, first?: Response) => void;
 }
 
 /** Keep the authenticated endpoint and short-lived OSS redirect in the editor.
@@ -14,7 +14,7 @@ export interface PreviewVideo {
 export function previewVideo(
   definition: NodePlayerDefinition,
   nodeId: string,
-  cache: Map<string, Blob>,
+  cache?: Map<string, Blob>,
 ): PreviewVideo | undefined {
   const backdrop = playableBackdropAsset(
     definition.compiled.nodes[nodeId]?.html ?? "",
@@ -28,7 +28,7 @@ export function previewVideo(
   )
     return;
   const source = playableBrowserAssetSource(asset);
-  if (source.kind !== "library" || cache.has("library:" + source.assetId))
+  if (source.kind !== "library" || cache?.has("library:" + source.assetId))
     return;
   const url = apiUrl(
     "/library/assets/" + encodeURIComponent(source.assetId) + "/content",
@@ -36,26 +36,43 @@ export function previewVideo(
   return {
     id,
     url,
-    connect: (port, signal) =>
-      servePreviewVideo(port, url, source.assetId, signal),
+    connect: (port, signal, first) =>
+      servePreviewVideo(port, url, source.assetId, signal, first),
   };
+}
+
+/** Prime the first MP4 range on navigation. The frame consumes this same
+ * response, including a complete file from a server without range support. */
+export async function prepareSceneVideo(video: PreviewVideo, signal: AbortSignal) {
+  const first = await readVideoStart(video.url, 256 * 1024, signal);
+  return (port: MessagePort) => video.connect(port, signal, first);
 }
 
 function servePreviewVideo(
   port: MessagePort,
   url: string,
   assetId: string,
-  signal: AbortSignal,
+  session: AbortSignal,
+  first?: Response,
 ) {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const stop = () => controller.abort();
+  if (session.aborted) {
+    port.close();
+    return;
+  }
+  session.addEventListener("abort", stop, { once: true });
   let endpoint = url;
   let complete: Blob | undefined;
   const read = async (start: number, end: number) => {
     signal.throwIfAborted();
     const init = { headers: { Range: `bytes=${start}-${end - 1}` }, signal };
-    let response = await fetch(endpoint, init).catch((cause) => {
+    let response = first ?? await fetch(endpoint, init).catch((cause) => {
       if (signal.aborted || endpoint === url) throw cause;
       return fetch(url, init);
     });
+    first = undefined;
     if (!response.ok && endpoint !== url) response = await fetch(url, init);
     if (response.status === 200) {
       complete = await response.blob();
@@ -71,10 +88,17 @@ function servePreviewVideo(
     | undefined;
   let busy = false;
   const fallback = async () => {
+    if (first?.status === 200) complete = await first.blob();
+    else if (first) await first.body?.cancel();
+    first = undefined;
     const blob = complete ?? (await getLibraryAsset(assetId, signal));
     if (!signal.aborted) port.postMessage({ kind: "file", blob });
   };
   port.onmessage = async ({ data }) => {
+    if (data === "close") {
+      controller.abort();
+      return;
+    }
     if (busy || signal.aborted) return;
     busy = true;
     try {
@@ -108,5 +132,8 @@ function servePreviewVideo(
       busy = false;
     }
   };
-  signal.addEventListener("abort", () => port.close(), { once: true });
+  signal.addEventListener("abort", () => {
+    session.removeEventListener("abort", stop);
+    port.close();
+  }, { once: true });
 }

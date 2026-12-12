@@ -7,9 +7,12 @@ import { DEFAULT_BACKDROP_OVERLAY } from "../src/shared/playable-backdrop.js";
 import type { NodePlayerDefinition } from "../src/shared/playable-player-protocol.js";
 import type { NodeRuntimeSnapshot } from "../src/shared/playable-runtime.js";
 import type { ProjectShell } from "../src/renderer/project-shell.js";
+import type { NodePlayerProps } from "../src/renderer/playable-player.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 
 const getNodeRuntime = vi.fn();
+const loadPlayableAssets = vi.fn();
+let loadScene: NonNullable<NodePlayerProps["onLoadAssets"]>;
 const listProjectActivity = vi.fn(async () => ({
   activity: [] as { projectId: string; status: "running" | "cancelling" }[],
   names: [],
@@ -23,7 +26,7 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async (original) => ({
   listProjectActivity,
 }));
 vi.doMock(path.resolve("src/renderer/playable-assets.ts"), () => ({
-  loadPlayableAssets: vi.fn(async () => ({})),
+  loadPlayableAssets,
 }));
 vi.doMock(path.resolve("src/renderer/project-shell.tsx"), () => ({
   ProjectShell: ({ playtest }: Parameters<typeof ProjectShell>[0]) => {
@@ -35,13 +38,16 @@ vi.doMock(path.resolve("src/renderer/playable-player.tsx"), () => ({
   createMemoryStorage: () => window.localStorage,
   NodePlayer: ({
     definition,
+    onLoadAssets,
     onSnapshot,
     onDiagnostic,
   }: {
     definition: NodePlayerDefinition;
+    onLoadAssets: NonNullable<NodePlayerProps["onLoadAssets"]>;
     onSnapshot: (value: NodeRuntimeSnapshot) => void;
     onDiagnostic: (message: string) => void;
   }) => {
+    loadScene = onLoadAssets;
     previewCss = Object.values(definition.compiled.nodes).map((scene) => scene.css);
     const [node, setNode] = useState("menu");
     useEffect(() => {
@@ -90,6 +96,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   getNodeRuntime.mockReset();
+  loadPlayableAssets.mockReset().mockResolvedValue({});
   listProjectActivity
     .mockReset()
     .mockResolvedValue({ activity: [], names: [] });
@@ -116,6 +123,26 @@ it("removes only the built-in film effect from all scenes in the Playtest window
   );
   await settle();
   expect(previewCss.map((css) => css.trim())).toEqual([caption, custom]);
+});
+
+it("can play the opening Scene even when another branch has missing media", async () => {
+  const graph = createNodeGraphFixture();
+  getNodeRuntime.mockResolvedValue({
+    available: true,
+    definition: { graph, compiled: { nodes: {} } },
+  });
+  loadPlayableAssets.mockImplementation(async (_project, _graph, _cache, ids?: string[]) => {
+    if (!ids || ids.includes("theme")) throw new Error("Missing theme");
+    return { background: new Blob(["opening"]) };
+  });
+  await act(async () => root.render(<PlaytestPage projectId="project" />));
+  await settle();
+  expect(container.querySelector('[data-testid="player"]')).not.toBeNull();
+  expect(loadPlayableAssets).not.toHaveBeenCalled();
+  const signal = new AbortController().signal;
+  const first = await loadScene(["background"], signal, "menu");
+  expect(await first.assets.background!.text()).toBe("opening");
+  await expect(loadScene(["theme"], signal, "lobby")).rejects.toThrow(/Scene.*Missing theme/);
 });
 
 it("does not reload while another conversation is changing the project", async () => {

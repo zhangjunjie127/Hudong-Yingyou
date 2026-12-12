@@ -120,6 +120,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await act(async () => root.unmount()); container.remove();
+  vi.restoreAllMocks();
   vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
@@ -128,6 +129,35 @@ it("keeps the playable editor on the canvas without design or code tabs", () => 
   expect(editor?.getAttribute("data-active-tab")).toBe("canvas");
   expect(editor?.querySelector(".workspace-tabs")).toBeNull();
   expect(editor?.querySelector(".story-code-view")).toBeNull();
+});
+
+it("opens the phone window on click but waits for the canvas save before navigating", async () => {
+  let finish!: () => void;
+  update.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve({ revision: "saved" });
+  }));
+  const popup = {
+    location: { href: "about:blank", replace: vi.fn() },
+    document: { body: { textContent: "" } },
+    focus: vi.fn(),
+    close: vi.fn(),
+  };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  await act(async () => move(null, { x: 44, y: 64, zoom: 1.2 }));
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>(".phone-playtest-button")!.click();
+    expect(open).toHaveBeenCalledWith("", "putenggame-playtest-p");
+  });
+  expect(popup.location.replace).not.toHaveBeenCalled();
+  await act(async () => finish());
+  expect(popup.location.replace).toHaveBeenCalledWith(expect.stringContaining("#/playtest/p"));
+  expect(popup.focus).toHaveBeenCalled();
+});
+
+it("explains how to open a blocked phone window", async () => {
+  vi.spyOn(window, "open").mockReturnValue(null);
+  await act(async () => container.querySelector<HTMLButtonElement>(".phone-playtest-button")!.click());
+  expect(container.textContent).toContain("Allow popups");
 });
 
 it("does not expose a history browser when opening a scene", async () => {
@@ -165,6 +195,7 @@ it("flushes the pending viewport when the browser page is hidden", async () => {
 });
 
 it("persists canvas movement without revalidating or clearing card buttons", async () => {
+  vi.mocked(getWorkspaceFile).mockClear();
   validate.mockResolvedValue({ issues: [], nodes: { start: { html: '<button data-signal="next">Next</button>' } } });
   await act(async () => root.render(<WorkspaceHarness key="layout-test" />));
   const validations = validate.mock.calls.length;
@@ -174,10 +205,23 @@ it("persists canvas movement without revalidating or clearing card buttons", asy
   expect(persistedCodebase?.editorLayout.viewport).toEqual(viewport);
   expect(validate).toHaveBeenCalledTimes(validations);
   expect(editorCanvasProps!.nodes[0].data.buttonPreviews[0].label).toBe("Next");
+  expect(getWorkspaceFile).not.toHaveBeenCalled();
 
   await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
   await act(async () => workbenchProps!.onClose());
   expect(validate).toHaveBeenCalledTimes(validations);
+});
+
+it("recovers missing swipe exits from validated HTML without re-reading every Scene", async () => {
+  await act(async () => flushCanvas!());
+  update.mockClear();
+  const html = '<button data-signal="win" data-putenggame-motion="swipe-button" data-putenggame-motion-timeout="lose">Swipe</button>';
+  validate.mockResolvedValue({ issues: [], nodes: { start: { html } } });
+  vi.mocked(getWorkspaceFile).mockClear();
+  await act(async () => root.render(<WorkspaceHarness key="recover-swipe" />));
+  expect(persistedCodebase?.graph.nodes[0]?.signals.map(({ id }) => id)).toEqual(expect.arrayContaining(["win", "lose"]));
+  expect(getWorkspaceFile).not.toHaveBeenCalled();
+  expect(update).toHaveBeenCalledTimes(1);
 });
 
 it("keeps button artwork out of the scene cover after scene changes", async () => {

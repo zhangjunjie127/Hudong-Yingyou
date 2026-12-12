@@ -191,8 +191,10 @@
   position: absolute;
 }
 .playtest-game .playable-playtest-problem {
+  width: max-content;
   max-width: calc(100% - 20px);
   border-radius: 12px;
+  white-space: normal;
 }
 .playtest-status {
   min-height: 33px;

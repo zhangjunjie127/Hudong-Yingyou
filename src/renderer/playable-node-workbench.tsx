@@ -25,6 +25,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Smartphone,
   ArrowDownToLine,
   Trash2,
   X,
@@ -168,7 +169,7 @@ export interface PreviewRuntime {
   video?: PreviewVideo;
   definition?: NodePlayerDefinition;
   assets?: Record<string, Blob>;
-  loadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
+  loadAssets?: (assetIds: readonly string[], signal: AbortSignal) => Promise<{ assets: Record<string, Blob> }>;
   refreshToken?: number;
   error?: string;
   disconnected?: boolean;
@@ -2033,13 +2034,14 @@ export function PlayableNodeWorkbench({
       {onPlayFromHere ? (
         <button
           type="button"
-          className="icon-button pane-header-action"
+          className="phone-playtest-button"
           data-tooltip={t("playableWorkbench.playFromHere")}
           title={t("playableWorkbench.playFromHere")}
-          aria-label={t("playableWorkbench.playFromHere")}
+          aria-label={`${t("storyEditor.phonePlaytest")} · ${t("playableWorkbench.playFromHere")}`}
           onClick={() => onPlayFromHere({ nodeId: node.id })}
         >
-          <Play size={14} />
+          <Smartphone size={15} />
+          {t("storyEditor.phonePlaytest")}
         </button>
       ) : null}
     </div>
@@ -5860,8 +5862,9 @@ export function usePlayablePreviewRuntime(
         const selectedNode = playableNodeById(definition.graph, nodeId);
         if (!selectedNode || !definition.compiled.nodes[nodeId])
           throw new Error(t("assetCanvas.missingNode"));
-        const loadAssets = (assetIds: readonly string[]) =>
-          loadPlayableAssets(projectId, definition.graph, assetCache, assetIds);
+        const loadAssets = async (assetIds: readonly string[], signal: AbortSignal) => ({
+          assets: await loadPlayableAssets(projectId, definition.graph, assetCache, assetIds, signal),
+        });
         // Only the backdrop streams. Keep local upload Files in the existing
         // cache and don't wait for a remote movie before unlocking the tools.
         const video = previewVideo(definition, nodeId, assetCache);

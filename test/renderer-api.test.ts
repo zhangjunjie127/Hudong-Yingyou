@@ -288,6 +288,46 @@ describe("renderer event stream", () => {
     );
   });
 
+  it("backs off on an explicit rate limit without repeating an ambiguous upload", async () => {
+    vi.useFakeTimers();
+    installWindow();
+    const limited = () => new Response("Too many requests", { status: 429 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(Response.json({ available: true }))
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(Response.json({ id: "uploaded" }, { status: 201 }))
+      .mockRejectedValueOnce(new TypeError("Lost response"));
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File(["clip"], "intro.mp4", { type: "video/mp4" });
+    const check = (async () => {
+      await expect(getPlayableNodePreview("project", "opening")).resolves.toEqual({ available: true });
+      await expect(uploadLibraryAsset(file, "video/mp4")).resolves.toEqual({ id: "uploaded" });
+      await expect(uploadLibraryAsset(file, "video/mp4")).rejects.toThrow("Lost response");
+    })();
+    await Promise.all([check, vi.advanceTimersByTimeAsync(20_000)]);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("retries only the refused upload session before sending video parts", async () => {
+    vi.useFakeTimers();
+    installWindow();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("", { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ id: "v" }, { status: 201 }))
+      .mockImplementation(async (url: string) => url.endsWith("/finish")
+        ? Response.json({ id: "uploaded" }) : new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File([new Uint8Array(16 * 1024 * 1024)], "clip.mp4");
+    const result = uploadLibraryAsset(file, "video/mp4");
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(result).resolves.toEqual({ id: "uploaded" });
+    const paths = fetchMock.mock.calls.map(([url]) => url as string);
+    expect(paths.filter((path) => path.endsWith("/video-uploads"))).toHaveLength(2);
+    expect(paths.filter((path) => path.includes("/parts/"))).toHaveLength(4);
+    expect(paths.filter((path) => path.endsWith("/finish"))).toHaveLength(1);
+  });
+
   it("sends files from remembered folders through the source sync endpoint", async () => {
     installWindow();
     const file = new File(["image"], "scene.png", { type: "image/png" });

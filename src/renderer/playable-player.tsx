@@ -71,7 +71,10 @@ export interface NodePlayerProps {
   /** Player preferences use a slot separate from story saves. */
   settingsKey?: string;
   /** Resolves only the Assets needed by a destination Scene. */
-  onLoadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
+  onLoadAssets?: (assetIds: readonly string[], signal: AbortSignal, nodeId?: string) => Promise<{
+    assets: Record<string, Blob>;
+    video?: { id: string; connect: (port: MessagePort) => void };
+  }>;
   /** Authoring preview options; omit from the exported Player. */
   preview?: PlayablePreviewOptions;
   /** Shows playback controls in the exported player. */
@@ -178,8 +181,8 @@ export function NodePlayer({
   const player = useRef<HTMLElement>(null);
   const playerStage = useRef<HTMLDivElement>(null);
   const frameLoaded = useRef(false);
-  const videoRequest = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => videoRequest.current?.abort(), []);
+  const mediaRequest = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => mediaRequest.current?.abort(), []);
   const restoreMediaState = useRef<
     { instanceId: string; state: PlayableMediaState } | undefined
   >(undefined);
@@ -495,26 +498,38 @@ export function NodePlayer({
           previousDisplayMode.current = message.settings.displayMode;
         }
       } else if (message.kind === "putenggame:playable:assets-request") {
-        void Promise.resolve(onLoadAssets?.(message.assetIds))
+        const signal = mediaRequest.current?.signal;
+        if (!signal || signal.aborted) return;
+        void Promise.resolve(onLoadAssets?.(message.assetIds, signal, message.nodeId))
           .then((loaded) => {
+            if (signal.aborted) return;
             if (!loaded) throw new Error("Scene Assets could not be loaded.");
             const assets: Record<string, PlayableRuntimeAsset> = {};
-            for (const [id, blob] of Object.entries(loaded))
+            for (const [id, blob] of Object.entries(loaded.assets))
               assets[id] = {
                 contentType: blob.type || "application/octet-stream",
                 blob,
               };
+            let videoStream: { id: string; port: MessagePort } | undefined;
+            if (loaded.video) {
+              const channel = new MessageChannel();
+              loaded.video.connect(channel.port1);
+              videoStream = { id: loaded.video.id, port: channel.port2 };
+            }
             iframe.current?.contentWindow?.postMessage(
               {
                 kind: "putenggame:playable:assets-result",
                 instanceId,
                 requestId: message.requestId,
                 assets,
+                videoStream,
               },
               "*",
+              videoStream ? [videoStream.port] : [],
             );
           })
-          .catch((cause) =>
+          .catch((cause) => {
+            if (signal.aborted) return;
             iframe.current?.contentWindow?.postMessage(
               {
                 kind: "putenggame:playable:assets-result",
@@ -524,8 +539,8 @@ export function NodePlayer({
                 error: errorMessage(cause),
               },
               "*",
-            ),
-          );
+            );
+          });
       } else if (message.kind === "putenggame:playable:snapshot") {
         setReady(true);
         setCurrentNodeId(message.snapshot.currentNodeId);
@@ -933,7 +948,8 @@ export function NodePlayer({
   const initialize = async (buttonArt?: PlayableButtonArt) => {
     const target = iframe.current?.contentWindow;
     if (!target) return;
-    videoRequest.current?.abort();
+    mediaRequest.current?.abort();
+    mediaRequest.current = new AbortController();
     setError(undefined);
     setReady(false);
     try {
@@ -977,8 +993,7 @@ export function NodePlayer({
       let videoStream: { id: string; port: MessagePort } | undefined;
       if (previewVideo && preview) {
         const channel = new MessageChannel();
-        videoRequest.current = new AbortController();
-        previewVideo.connect(channel.port1, videoRequest.current.signal);
+        previewVideo.connect(channel.port1, mediaRequest.current.signal);
         videoStream = { id: previewVideo.id, port: channel.port2 };
       }
       target.postMessage(
@@ -998,7 +1013,7 @@ export function NodePlayer({
         videoStream ? [videoStream.port] : [],
       );
     } catch (cause) {
-      videoRequest.current?.abort();
+      mediaRequest.current?.abort();
       setError(errorMessage(cause));
     }
   };

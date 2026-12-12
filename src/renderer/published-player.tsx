@@ -95,7 +95,7 @@ export function PublishedNodePlayer({ manifest, embedded }: { manifest: Publishe
     key={session}
     definition={state.definition}
     assets={state.assets}
-    onLoadAssets={manifest.mediaLoading === "scene" ? loadAssets : undefined}
+    onLoadAssets={manifest.mediaLoading === "scene" ? async (ids) => ({ assets: await loadAssets(ids) }) : undefined}
     saveKey={saveKey}
     storage={embedded?.storage}
     frameUrl={embedded?.frameUrl}

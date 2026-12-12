@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getNodeRuntime, listProjectActivity, playableSandboxUrl } from "./api.js";
-import { createMemoryStorage, NodePlayer } from "./playable-player.js";
+import { createMemoryStorage, NodePlayer, type NodePlayerProps } from "./playable-player.js";
 import { PlaytestOverlay, playtestSaveKey, takePlaytestStart, usePlaytestStartRequests, type PlaytestStart } from "./playable-playtest.js";
 import { DEFAULT_BACKDROP_OVERLAY } from "../shared/playable-backdrop.js";
 import { PlayableStateHistory, playableDebugRecord } from "../shared/playable-debug.js";
 import { playableNodeContext, playableNodeReferences } from "../shared/playable-chat-context.js";
 import { loadPlayableAssets } from "./playable-assets.js";
-import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
+import { prepareSceneVideo, previewVideo } from "./playable-preview-video.js";
 import type { NodeRuntimeSnapshot } from "../shared/playable-runtime.js";
 import { ArrowLeft, RefreshCw, RotateCcw, Smartphone } from "./icons.js";
 import { ProjectShell } from "./project-shell.js";
@@ -14,9 +14,10 @@ import { conversationHash, parseAppRoute, playtestHash, projectHash } from "./ro
 import { t } from "./i18n.js";
 import "./playtest.css";
 
+const EMPTY_ASSETS = {};
 type Playable =
   | { status: "loading" }
-  | { status: "ready"; definition: NodePlayerDefinition; assets: Record<string, Blob> }
+  | { status: "ready"; definition: NodePlayerProps["definition"]; loadAssets: NonNullable<NodePlayerProps["onLoadAssets"]> }
   | { status: "error"; error: string };
 
 export function PlaytestPage({ projectId, conversationId: initialConversationId }: { projectId: string; conversationId?: string }) {
@@ -119,7 +120,7 @@ export function PlaytestPage({ projectId, conversationId: initialConversationId 
       const activity = await listProjectActivity();
       if (busy.current || activity.activity.some((item) => item.projectId === projectId)) throw new Error(t("playtest.waitForAgent"));
       if (revision !== changesRevision.current) throw new Error(t("playtest.changedDuringRefresh"));
-      // Keep the old player running until the entire definition and its assets load.
+      // Only replace the running session after the new definition is ready.
       setPlayable({ status: "ready", ...result });
       restart(start, false);
       setChangesReady(false);
@@ -169,7 +170,8 @@ export function PlaytestPage({ projectId, conversationId: initialConversationId 
                     key={session}
                     definition={playable.definition}
                     frameUrl={playableSandboxUrl()}
-                    assets={playable.assets}
+                    assets={EMPTY_ASSETS}
+                    onLoadAssets={playable.loadAssets}
                     saveKey={saveKey}
                     showPauseMenu
                     {...(start ? { storage, preview: { policy: "follow" as const, startNodeId: start.nodeId } } : {})}
@@ -208,14 +210,31 @@ function playtestCss(css: string): string {
   );
 }
 
-async function loadDefinition(projectId: string): Promise<{ definition: NodePlayerDefinition; assets: Record<string, Blob> }> {
+async function loadDefinition(projectId: string) {
   const result = await getNodeRuntime(projectId);
   if (!result.available) throw new Error(t("sceneWorkbench.noScenes"));
   for (const scene of Object.values(result.definition.compiled.nodes)) {
     scene.css = playtestCss(scene.css);
   }
-  const assets = await loadPlayableAssets(projectId, result.definition.graph);
-  return { definition: result.definition, assets };
+  // The Runtime requests each Scene on entry and retains the loaded URLs.
+  // A missing video on another branch must not block the opening Scene.
+  const { definition } = result;
+  const loadAssets = async (ids: readonly string[], signal: AbortSignal, nodeId?: string) => {
+    try {
+      const backdrop = nodeId ? previewVideo(definition, nodeId) : undefined;
+      const stream = backdrop && ids.includes(backdrop.id) ? backdrop : undefined;
+      const assets = await loadPlayableAssets(
+        projectId, definition.graph, undefined, ids.filter((id) => id !== stream?.id), signal,
+      );
+      if (!stream) return { assets };
+      const connect = await prepareSceneVideo(stream, signal);
+      return { assets, video: { id: stream.id, connect } };
+    } catch (cause) {
+      signal.throwIfAborted();
+      throw new Error(`${t("playtest.assetUnavailable")} ${errorMessage(cause)}`);
+    }
+  };
+  return { definition, loadAssets };
 }
 
 function errorMessage(error: unknown): string {

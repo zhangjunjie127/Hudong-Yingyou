@@ -9,6 +9,7 @@ import {
 } from "../src/shared/playable-motion.js";
 import { PLAYABLE_SOURCE_ATTRIBUTE } from "../src/shared/playable-source-locations.js";
 import { playablePreset } from "../src/daemon/playable-presets.js";
+import { INDUSTRIAL_BUTTON_ART } from "../src/shared/industrial-button-art.generated.js";
 
 let host: DocumentPlayableSurfaceHost | undefined;
 
@@ -121,7 +122,48 @@ it("reveals generated choices after a local operation without navigating or rebu
   expect(emit).toHaveBeenCalledWith("choose");
 });
 
-it("runs the Main menu button preset actions without template click handlers", async () => {
+it("anchors industrial option labels after the chevrons in both button states", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+  const preset = `data-putenggame-button-preset data-putenggame-button-theme="industrial"
+    data-putenggame-motion="button-feedback" data-putenggame-system-art`;
+  const option = `${preset} data-putenggame-button-variant="option"`;
+  const html = `<main>
+    <button ${option} data-signal="short">Stay</button>
+    <button ${option} data-signal="long">Leave and talk to the engineer</button>
+    <button ${preset} data-signal="click">Next</button>
+    <button ${option} data-signal="custom" data-putenggame-button-asset="replacement">Other</button>
+  </main>`;
+  await host.mountNode({ id: "options", html, css: "", javascript: "", inputs: [] }, {
+    assets: { url: () => "blob:replacement" },
+    state: { get: () => ({}), set: async () => {}, patch: async () => {}, subscribe: () => () => {} },
+    session: { hasSave: () => false, reset: async () => {}, continue: async () => {}, save: async () => {}, restart: async () => {} },
+    story: { map: () => ({ nodes: [], edges: [] }) }, lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: async () => {}, back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">);
+  const root = document.querySelector('[data-playable-surface="options"]')!.shadowRoot!;
+  for (const button of root.querySelectorAll("button")) {
+    const label = button.querySelector<HTMLElement>("[data-putenggame-button-label]")!;
+    if (button.dataset.signal === "click" || button.dataset.signal === "custom") {
+      expect(getComputedStyle(label).marginLeft).not.toBe("15.5%");
+      expect(getComputedStyle(label).transformOrigin).toBe("center");
+      continue;
+    }
+    for (const event of ["pointerdown", "pointerup"]) {
+      button.dispatchEvent(new PointerEvent(event));
+      const style = getComputedStyle(label);
+      expect(style.marginLeft).toBe("15.5%");
+      expect(style.marginRight).toBe("auto");
+      expect(style.maxWidth).toBe("78.5%");
+      expect(style.textAlign).toBe("left");
+      expect(style.transformOrigin).toBe("left center");
+      expect(getComputedStyle(button).alignItems).toBe("center");
+    }
+  }
+});
+
+it.each([true, false])("keeps menu art opaque and gates Continue with hasSave=%s", async (hasSave) => {
   Object.defineProperty(window, "origin", {
     configurable: true,
     value: "null",
@@ -139,8 +181,11 @@ it("runs the Main menu button preset actions without template click handlers", a
   await host.mountNode(
     {
       id: "menu",
-      html: source.html,
-      css: source.css,
+      html: source.html.replaceAll(
+        "data-putenggame-button-preset",
+        'data-putenggame-button-preset data-putenggame-button-theme="industrial"',
+      ),
+      css: '.action[aria-disabled="true"] { opacity: 0.35; } .menu .action { letter-spacing: 0.2em; }',
       javascript: source.javascript,
       inputs: [],
     },
@@ -153,7 +198,7 @@ it("runs the Main menu button preset actions without template click handlers", a
         subscribe: () => () => {},
       },
       session: {
-        hasSave: () => true,
+        hasSave: () => hasSave,
         reset: async () => { actions.push("reset"); },
         continue: async () => { actions.push("continue"); },
         save: async () => {},
@@ -177,12 +222,36 @@ it("runs the Main menu button preset actions without template click handlers", a
   root.querySelector<HTMLButtonElement>('[data-signal="start"]')!.click();
   await vi.waitFor(() => expect(actions).toEqual(["reset", "start"]));
 
-  root.querySelector<HTMLButtonElement>("[data-continue]")!.click();
-  await vi.waitFor(() => expect(actions).toEqual(["reset", "start", "continue"]));
+  const resume = root.querySelector<HTMLButtonElement>("[data-continue]")!;
+  const start = root.querySelector<HTMLButtonElement>('[data-signal="start"]')!;
+  expect(resume.getAttribute("aria-disabled")).toBe(hasSave ? null : "true");
+  expect(resume.style.backgroundImage).toBeTruthy();
+  expect(resume.style.backgroundImage).toBe(start.style.backgroundImage);
+  const label = start.querySelector<HTMLElement>("[data-putenggame-button-label]")!;
+  expect(getComputedStyle(start).letterSpacing).toBe("0px");
+  expect(getComputedStyle(label).position).toBe("relative");
+  expect(getComputedStyle(label).left).toBe("1.3%");
+  expect(getComputedStyle(resume.querySelector("small")!).left).toBe(getComputedStyle(label).left);
+  if (hasSave) {
+    expect(getComputedStyle(resume).color).toBe(getComputedStyle(start).color);
+  } else {
+    expect(getComputedStyle(resume).opacity).toBe("1");
+    expect(getComputedStyle(resume).color).not.toBe(getComputedStyle(start).color);
+  }
+  const normal = resume.style.backgroundImage;
+  resume.dispatchEvent(new PointerEvent("pointerdown"));
+  expect(resume.style.backgroundImage !== normal).toBe(hasSave);
+  expect(resume.dataset.playableIndustrialFrame).toBe(hasSave ? "pressed" : "default");
+  resume.dispatchEvent(new PointerEvent("pointerup"));
+  expect(resume.style.backgroundImage === normal).toBe(true);
+  expect(resume.dataset.playableIndustrialFrame).toBe("default");
+  resume.click();
+  const expected = hasSave ? ["reset", "start", "continue"] : ["reset", "start"];
+  await vi.waitFor(() => expect(actions).toEqual(expected));
 
   root.querySelector<HTMLButtonElement>('[data-signal="story-map"]')!.click();
   await vi.waitFor(() =>
-    expect(actions).toEqual(["reset", "start", "continue", "story-map"]),
+    expect(actions).toEqual([...expected, "story-map"]),
   );
 });
 
@@ -692,6 +761,48 @@ it("allows clicking an in-scene Choice preset option without locking remaining e
   await Promise.resolve();
   expect(legacyEmit).toHaveBeenCalledWith("option-b");
   expect(legacyRoot.querySelector(".choices")!.classList.contains("is-made")).toBe(true);
+});
+
+it("replaces an existing button with one pulsing frame, even while waiting for input", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const emit = vi.fn(async () => {});
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+  const target = { kind: "create" as const, id: "choice", nodeId: "scene", source: "nodes/scene/index.html:1:7" };
+  const html = `<main><button id="choice" data-signal="next" data-putenggame-button-preset
+    data-putenggame-button-theme="industrial" data-putenggame-button-variant="option"
+    data-putenggame-motion="button-feedback" data-putenggame-system-art>Continue</button></main>`;
+  await host.mountNode({ id: "scene", html, css: "", javascript: "", inputs: [] }, {
+    assets: { url: () => "" }, state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit, back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">);
+  const root = document.querySelector('[data-playable-surface="scene"]')!.shadowRoot!;
+  const button = root.querySelector("button")!;
+  const config: PlayableMotionConfig = {
+    kind: "button-feedback", mode: "visual", duration: 0.1, buttonTheme: "industrial",
+    buttonVariant: "prompt", feedback: "idle-pulse-hover-press",
+  };
+  const apply = () => host!.updateMotion({ sequence: 1, target, config, applyButtonPreset: true });
+  apply();
+  apply();
+  const frame = button.querySelector("[data-putenggame-industrial-prompt]")!;
+  expect(button.querySelectorAll("img")).toHaveLength(1);
+  expect(button.style.backgroundImage.includes(INDUSTRIAL_BUTTON_ART.promptIndicator)).toBe(true);
+  expect(button.textContent).toBe("Continue");
+  const pulse = { playState: "running", effect: { target: frame }, pause: vi.fn(), play: vi.fn() };
+  const other = { ...pulse, effect: { target: button }, pause: vi.fn() };
+  Object.defineProperty(root, "getAnimations", { value: () => [pulse, other], configurable: true });
+  host.controlMedia({ command: "no-input-mode", nodeId: "scene", mode: "wait" });
+  expect(pulse.pause).not.toHaveBeenCalled();
+  expect(other.pause).toHaveBeenCalledOnce();
+  button.click();
+  expect(button.contains(frame)).toBe(false);
+  expect(emit).toHaveBeenCalledWith("next");
+  apply();
+  host.updateMotion({ sequence: 2, target, config: { ...config, buttonVariant: "option", feedback: "hover-press" } });
+  expect(button.querySelector("[data-putenggame-industrial-prompt]")).toBeNull();
+  expect(button.style.backgroundImage.includes(INDUSTRIAL_BUTTON_ART.optionDefault)).toBe(true);
 });
 
 it("keeps swipe layers independent through preview image replacement and removal", async () => {

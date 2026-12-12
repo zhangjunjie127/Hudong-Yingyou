@@ -321,6 +321,7 @@ async function startSession(
       message.settings,
     );
     const host = new DocumentPlayableSurfaceHost(document);
+    host.setAuthoringMode(message.preview !== undefined);
     host.setGlobalFontFamily(message.definition.graph.globalFontFamily);
     const ensureAssets = (assetIds: readonly string[]) => {
       const missing = [...new Set(assetIds)].filter((id) => !assetUrls[id]);

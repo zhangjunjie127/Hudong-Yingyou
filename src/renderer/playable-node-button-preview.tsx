@@ -1,6 +1,9 @@
 import type { CSSProperties } from "react";
 import type { PlayableAssetDefinition } from "../shared/playable-nodes.js";
 import {
+  INDUSTRIAL_OPTION_LABEL_STYLE,
+  INDUSTRIAL_PROMPT_FRAME_STYLE,
+  isPlayableMenuButtonAction,
   PLAYABLE_BUTTON_PRESET_STYLE,
   type PlayableButtonTheme,
   PLAYABLE_MOTION_ATTRIBUTES,
@@ -15,9 +18,8 @@ export interface PlayableNodeButtonPreview {
   label: string;
   asset?: PlayableAssetDefinition;
   theme?: PlayableButtonTheme;
-  prompt?: boolean;
-  promptIndicator?: string;
   promptFrame?: string;
+  industrialOption?: boolean;
   style: CSSProperties;
 }
 
@@ -27,10 +29,14 @@ export function getPlayableNodeButtonPreviews(
 ): PlayableNodeButtonPreview[] {
   const document = new DOMParser().parseFromString(html, "text/html");
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>("button[data-signal]"),
+    document.querySelectorAll<HTMLButtonElement>(
+      `button[data-signal], button[${PLAYABLE_MOTION_ATTRIBUTES.buttonAction}]`,
+    ),
   ).flatMap((button, index) => {
-    const signal = button.getAttribute("data-signal")?.trim();
-    if (!signal) return [];
+    const action = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
+    const key = button.getAttribute("data-signal")?.trim() ||
+      (isPlayableMenuButtonAction(action) ? action : undefined);
+    if (!key) return [];
 
     const label =
       (
@@ -42,7 +48,7 @@ export function getPlayableNodeButtonPreviews(
         .replace(/\s+/gu, " ")
         .trim() ||
       button.getAttribute("aria-label")?.trim() ||
-      signal;
+      key;
     const assetId = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset);
     const asset = assetId ? assets[assetId] : undefined;
     const previewAsset = asset?.type === "image" ? asset : undefined;
@@ -67,22 +73,27 @@ export function getPlayableNodeButtonPreviews(
       Object.assign(style, playableButtonThemeStyle("industrial"));
 
     let previewTheme: PlayableButtonTheme | undefined;
+    const systemArt = previewAsset ? undefined : playableSystemButtonArt(button);
     if (previewAsset) {
       style.background = "transparent";
-      style.border ||= PLAYABLE_BUTTON_PRESET_STYLE.border;
+      style.border = "0";
       style.color ||= PLAYABLE_BUTTON_PRESET_STYLE.color;
-      style.borderRadius ||= PLAYABLE_BUTTON_PRESET_STYLE.borderRadius;
+      style.borderRadius = "0";
     } else {
-      const systemArt = playableSystemButtonArt(button);
       if (systemArt) {
         previewTheme = buttonTheme as PlayableButtonTheme;
         delete style.background;
-        style.backgroundColor = "transparent";
+        style.backgroundColor = button.hasAttribute(
+          "data-putenggame-system-art-opaque",
+        )
+          ? button.style.backgroundColor || "rgb(24, 42, 61)"
+          : "transparent";
         style.backgroundImage = `url("${systemArt.default}")`;
         style.backgroundSize = "contain";
         style.backgroundPosition = "center";
         style.backgroundRepeat = "no-repeat";
         style.border = "0";
+        style.borderRadius = "0";
         style.color = buttonTheme === "ancient"
           ? "#4b3828"
           : style.color || PLAYABLE_BUTTON_PRESET_STYLE.color;
@@ -93,21 +104,21 @@ export function getPlayableNodeButtonPreviews(
         style.backgroundSize = "contain";
         style.backgroundPosition = "center";
         style.backgroundRepeat = "no-repeat";
+        style.borderRadius = "0";
       }
     }
 
     return [
       {
-        id: `${signal}-${index}`,
+        id: `${key}-${index}`,
         label,
         ...(previewAsset ? { asset: previewAsset } : {}),
         ...(previewTheme ? { theme: previewTheme } : {}),
+        ...(systemArt?.default === INDUSTRIAL_BUTTON_ART.optionDefault
+          ? { industrialOption: true }
+          : {}),
         ...(buttonTheme === "industrial" && buttonVariant === "prompt"
-          ? {
-              prompt: true,
-              promptIndicator: INDUSTRIAL_BUTTON_ART.promptIndicator,
-              promptFrame: INDUSTRIAL_BUTTON_ART.promptFrame,
-            }
+          ? { promptFrame: INDUSTRIAL_BUTTON_ART.promptFrame }
           : {}),
         style,
       },
@@ -152,20 +163,27 @@ function PlayableNodeButtonPreviewItem({
   );
   return (
     <span
-      className={`playable-node-button-preview${preview.theme === "ancient" ? " is-ancient" : ""}${preview.theme === "industrial" ? " is-industrial" : ""}${preview.prompt ? " has-prompt" : ""}`}
+      className={`playable-node-button-preview${preview.theme === "ancient" ? " is-ancient" : ""}${preview.theme === "industrial" ? " is-industrial" : ""}`}
       role="listitem"
+      data-industrial-option={preview.industrialOption ? "" : undefined}
       aria-label={preview.label}
       title={preview.label}
       style={preview.style}
     >
       {image.url ? <img src={image.url} alt="" draggable={false} /> : null}
-      {preview.prompt ? (
-        <span className="playable-node-button-preview-prompt" aria-hidden="true">
-          <img src={preview.promptIndicator} alt="" draggable={false} />
-          <img src={preview.promptFrame} alt="" draggable={false} />
-        </span>
+      {preview.promptFrame ? (
+        <img
+          className="playable-node-button-preview-prompt"
+          aria-hidden="true"
+          style={INDUSTRIAL_PROMPT_FRAME_STYLE}
+          src={preview.promptFrame}
+          alt=""
+          draggable={false}
+        />
       ) : null}
-      <span>{preview.label}</span>
+      <span style={preview.industrialOption ? INDUSTRIAL_OPTION_LABEL_STYLE : undefined}>
+        {preview.label}
+      </span>
     </span>
   );
 }

@@ -63,6 +63,7 @@ import type {
 } from "../shared/playable-story-tree.js";
 import {
   playableTranslateValue,
+  PLAYABLE_TEXT_SIZE,
   setPlayableElementStyle,
   setPlayableElementTiming,
   setPlayableElementTransform,
@@ -75,6 +76,7 @@ import {
   PLAYABLE_BUTTON_PRESET_STYLE,
   PLAYABLE_MOTION_ATTRIBUTES,
   clearPlayableButtonImages,
+  isIndustrialPrompt,
   playableNoInputMode,
   removePlayableSignalAttributes,
   setPlayableNoInputMode,
@@ -125,6 +127,7 @@ import {
   mergePlayableAffectionSignals,
   playableEdgeId,
   removeOrphanedPlayableButtonSignals,
+  repairPlayableSwipeOutcomeSignals,
   restorePlayableBackdropDeclaration,
   setPlayableSignalLabel,
   togglePlayableButtonSignalRole,
@@ -222,34 +225,41 @@ function sourceLocationForPick(
   return current ? { ...original, ...current } : undefined;
 }
 
-/** Resolve the current selected button without relying on stale source offsets. */
-function sourceLocationForButtonReset(
+/** Earlier live edits can shift the columns of adjacent elements on the same line. */
+function selectedSourceLocation(
   html: string,
   pick: PlayablePickResult,
+  check?: (element: Element) => boolean,
 ): ReturnType<typeof parsePlayableSourceLocation> {
   const source = pick.source
     ? parsePlayableSourceLocation(pick.source)
     : undefined;
-  if (!source || pick.tag.toLowerCase() !== "button") return undefined;
+  if (!source) return undefined;
   try {
     const annotated = annotatePlayableSourceLocations(html, source.file);
     const document = new DOMParser().parseFromString(annotated, "text/html");
     const matches = document.querySelectorAll(pick.cssPath);
-    if (matches.length !== 1 || matches[0]!.tagName.toLowerCase() !== "button")
-      return undefined;
-    const button = matches[0]!;
+    const element = matches[0];
     if (
-      (button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) || undefined) !==
-        pick.buttonAssetId ||
-      (button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset) || undefined) !==
-        pick.buttonPressedAssetId
+      matches.length !== 1 ||
+      !element ||
+      element.tagName.toLowerCase() !== pick.tag.toLowerCase() ||
+      (check && !check(element))
     ) return undefined;
-    const current = button.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE);
+    const current = element.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE);
     const location = current ? parsePlayableSourceLocation(current) : undefined;
     return location?.file === source.file ? location : undefined;
   } catch {
     return undefined;
   }
+}
+
+function sourceLocationForButtonReset(html: string, pick: PlayablePickResult) {
+  if (pick.tag.toLowerCase() !== "button") return undefined;
+  return selectedSourceLocation(html, pick, (button) =>
+    (button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) || undefined) === pick.buttonAssetId &&
+    (button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset) || undefined) === pick.buttonPressedAssetId,
+  );
 }
 
 /** A step to undo or redo: the codebase, and the source files as they were, when the step wrote any. */
@@ -478,6 +488,7 @@ export function PlayableEditorWorkspace({
     PlayableNoInputMode | undefined
   >();
   const openedHtml = openedNode?.source.html;
+  const [sceneRetry, setSceneRetry] = useState(0);
   useEffect(() => {
     setBackdrop(undefined);
     setNoInputMode(undefined);
@@ -485,10 +496,10 @@ export function PlayableEditorWorkspace({
 
   useEffect(() => {
     if (!openedHtml) return;
-    let disposed = false;
-    void getWorkspaceFile(projectId, openedHtml).then(
+    const controller = new AbortController();
+    void getWorkspaceFile(projectId, openedHtml, controller.signal).then(
       (file) => {
-        if (!disposed) {
+        if (!controller.signal.aborted) {
           setBackdrop(
             file.content !== undefined && !file.truncated
               ? playableBackdrop(file.content)
@@ -539,10 +550,56 @@ export function PlayableEditorWorkspace({
       },
       () => undefined,
     );
+    return () => controller.abort();
+  }, [projectId, openedHtml, openedNode?.id, workspaceRevision, codeRevision, sceneRetry]);
+
+  useEffect(() => {
+    const current = latestCodebase.current;
+    if (phase !== "ready" || !current?.graph.nodes.length) return;
+    const originalGraph = current.graph;
+    let disposed = false;
+    void Promise.all(
+      originalGraph.nodes.map(async (node) => {
+        const file = await getWorkspaceFile(projectId, node.source.html);
+        return {
+          node,
+          html:
+            file.content !== undefined && !file.truncated
+              ? file.content
+              : undefined,
+        };
+      }),
+    ).then((sources) => {
+      if (disposed || latestCodebase.current?.graph !== originalGraph) return;
+      const repairedGraph = sources.reduce(
+        (graph, { node, html }) =>
+          html
+            ? repairPlayableSwipeOutcomeSignals(graph, node.id, html)
+            : graph,
+        originalGraph,
+      );
+      if (repairedGraph === originalGraph) return;
+      const repairKey = `graph:${projectId}:${workspaceRevision}:${codeRevision}`;
+      if (repairingSceneSources.current.has(repairKey)) return;
+      repairingSceneSources.current.add(repairKey);
+      void writeSources(
+        repairedGraph,
+        {},
+        {},
+        t("playableWorkbench.historyCleanupButtonExits"),
+      ).then(
+        () => repairingSceneSources.current.delete(repairKey),
+        () => repairingSceneSources.current.delete(repairKey),
+      );
+    }, (cause) => {
+      // Never repair exits against an incomplete set of Scene files.
+      if (!disposed && latestCodebase.current?.graph === originalGraph)
+        setNotice(errorMessage(cause));
+    });
     return () => {
       disposed = true;
     };
-  }, [projectId, openedHtml, openedNode?.id, workspaceRevision, codeRevision]);
+  }, [projectId, phase, codebase?.graph, workspaceRevision, codeRevision]);
 
   // An undo or an Agent edit can remove the open Node; go back to the canvas.
   useEffect(() => {
@@ -1389,6 +1446,30 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
+  async function writeFontSize(pick: PlayablePickResult, value: string): Promise<boolean> {
+    const graph = latestCodebase.current?.graph;
+    const node = graph?.nodes.find((item) => item.id === pick.nodeId);
+    if (
+      !graph || !node || node.id !== openedNodeId || !pick.source ||
+      parsePlayableSourceLocation(pick.source)?.file !== node.source.html ||
+      (value && !/^\d+px$/.test(value))
+    ) return false;
+    const path = node.source.html;
+    const file = await getWorkspaceFile(projectId, path);
+    if (file.truncated || file.content === undefined) return false;
+    const location = selectedSourceLocation(file.content, pick, (element) =>
+      element.matches('button, [role="button"]') ||
+      Array.from(element.childNodes).some((child) => child.nodeType === 3 && child.textContent?.trim()),
+    );
+    if (!location) return false;
+    const html = setPlayableElementStyle(file.content, location, pick.tag, PLAYABLE_TEXT_SIZE, value || undefined);
+    if (html === undefined) return false;
+    return Boolean(await writeSources(
+      graph, { [path]: html }, { [path]: file.content },
+      t("playableWorkbench.historyChangeTextStyle"),
+    ));
+  }
+
   async function writeElementCopies(
     copies: PlayableElementCopy[],
   ): Promise<Record<string, string> | undefined> {
@@ -1590,6 +1671,15 @@ export function PlayableEditorWorkspace({
           }
         : {}),
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: assetId ?? pick.buttonAssetId,
+      ...(applyButtonPreset && pick.tag === "button" &&
+        isIndustrialPrompt(config) && !isIndustrialPrompt(pick.motion)
+        ? {
+            [PLAYABLE_MOTION_ATTRIBUTES.pressedAsset]: pick.buttonPressedAssetId,
+            [PLAYABLE_MOTION_ATTRIBUTES.assetScale]: undefined,
+            [PLAYABLE_MOTION_ATTRIBUTES.assetScaleX]: undefined,
+            [PLAYABLE_MOTION_ATTRIBUTES.assetScaleY]: undefined,
+          }
+        : {}),
     });
     if (html === undefined) return false;
     let updatedHtml = html;
@@ -1599,8 +1689,6 @@ export function PlayableEditorWorkspace({
         | "border"
         | "border-radius"
         | "color"
-        | "width"
-        | "height"
         | "min-width"
         | "min-height"
         | "padding"
@@ -1616,8 +1704,6 @@ export function PlayableEditorWorkspace({
             : PLAYABLE_BUTTON_PRESET_STYLE.borderRadius,
         ],
         ["color", PLAYABLE_BUTTON_PRESET_STYLE.color],
-        ["width", config?.buttonShape === "circle" ? "5em" : undefined],
-        ["height", config?.buttonShape === "circle" ? "5em" : undefined],
         ["min-width", config?.buttonShape === "circle" ? "0" : "14cqw"],
         ["min-height", config?.buttonShape === "circle" ? "0" : undefined],
         ["padding", config?.buttonShape === "circle" ? "0" : "1cqh 2cqw"],
@@ -1662,7 +1748,7 @@ export function PlayableEditorWorkspace({
     if (!node || pick.tag !== "button" || !pick.source)
       throw new Error(t("playableWorkbench.reselectAppearanceButton"));
     const html = sources[node.source.html];
-    const location = html !== undefined && sourceLocationForPick(html, pick);
+    const location = html !== undefined && selectedSourceLocation(html, pick);
     const result = location && applyPlayableButtonAppearance(
       graph, node.id, node.source.html,
       `${location.file}:${location.line}:${location.column}`, sources,
@@ -1932,7 +2018,9 @@ export function PlayableEditorWorkspace({
               : label,
         ...(buttonAction === "story-map"
           ? { role: "navigation" as const }
-          : signalRole === "interaction" && !buttonAction
+          : signalRole === "interaction" &&
+              !buttonAction &&
+              config?.kind !== "swipe-button"
             ? { role: "interaction" as const }
             : {}),
       });
@@ -1943,7 +2031,9 @@ export function PlayableEditorWorkspace({
           config?.kind === "swipe-button"
             ? t("playableWorkbench.incorrect")
             : `${label}失败`,
-        ...(signalRole === "interaction" && !buttonAction
+        ...(signalRole === "interaction" &&
+          !buttonAction &&
+          config?.kind !== "swipe-button"
           ? { role: "interaction" as const }
           : {}),
       });
@@ -3169,13 +3259,15 @@ export function PlayableEditorWorkspace({
           node={openedNode}
           graph={codebase.graph}
           issues={issues}
-          revision={workspaceRevision + codeRevision}
+          revision={workspaceRevision + codeRevision + sceneRetry}
+          onRetryPreview={() => setSceneRetry((current) => current + 1)}
           onClose={() => setOpenedNodeId(undefined)}
           onOpenNode={openNode}
           onRename={(title) => renameNode(openedNode.id, title)}
           {...(onAskAgent ? { onAskAgent } : {})}
           {...(onSendToAgent ? { onSendToAgent } : {})}
           onWriteText={(edit) => trackSceneWrite(writeText(edit))}
+          onWriteFontSize={(pick, value) => trackSceneWrite(writeFontSize(pick, value))}
           onWriteElementCopies={writeElementCopies}
           onHistoryCommand={sceneHistoryCommand}
           elementClipboardCommand={elementClipboardCommand}

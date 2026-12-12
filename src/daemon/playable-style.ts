@@ -156,7 +156,7 @@ export const PLAYABLE_PROJECT_STYLE_FILES: Record<string, string> = {
   color: var(--color-muted);
 }
 
-.action[aria-disabled="true"] {
+.action[aria-disabled="true"]:not([data-putenggame-button-action="continue"]) {
   opacity: 0.35;
   cursor: default;
 }

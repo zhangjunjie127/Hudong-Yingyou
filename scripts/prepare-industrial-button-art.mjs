@@ -4,12 +4,15 @@ import path from "node:path";
 const files = {
   clickDefault: "click-default.png",
   clickPressed: "click-pressed.png",
+  sharedDefault: "shared-default.png",
+  sharedPressed: "shared-pressed.png",
   optionDefault: "option-default.png",
   optionPressed: "option-pressed.png",
   swipeBase: "swipe-base.png",
   swipeRail: "swipe-rail.png",
   swipeThumb: "swipe-thumb.png",
   promptIndicator: "prompt-indicator.png",
+  promptPressed: "prompt-pressed.png",
   promptFrame: "prompt-frame.png",
 };
 const input = path.resolve("public/industrial-button-art");

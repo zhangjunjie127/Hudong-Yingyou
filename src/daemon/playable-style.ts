@@ -1,3 +1,5 @@
+import { DEFAULT_BACKDROP_OVERLAY } from "../shared/playable-backdrop.js";
+
 /**
  * The default Project Style: shared theme tokens and components that every
  * Node imports, so screens stay recognizably part of one game. It is ordinary
@@ -545,15 +547,7 @@ kbd,
   object-fit: cover;
 }
 
-.backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.75) 100%),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.35'/></svg>");
-}
+${DEFAULT_BACKDROP_OVERLAY}
 
 /* Placeholder figure in a hat, drawn until a background is set. */
 .backdrop:not([data-asset]):is(.is-night, .is-warm, .is-lamp)::before {

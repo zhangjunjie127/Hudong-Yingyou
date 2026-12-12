@@ -7,7 +7,8 @@ const assetApi = vi.hoisted(() => ({
   getWorkspaceAsset: vi.fn(),
 }));
 
-vi.doMock(path.resolve("src/renderer/api.ts"), () => ({
+vi.doMock(path.resolve("src/renderer/api.ts"), async (original) => ({
+  ApiError: (await original<typeof import("../src/renderer/api.js")>()).ApiError,
   getLibraryAsset: assetApi.getLibraryAsset,
   getWorkspaceAsset: assetApi.getWorkspaceAsset,
 }));
@@ -44,6 +45,27 @@ describe("Playable asset loading", () => {
     expect(assetApi.getLibraryAsset).toHaveBeenLastCalledWith("browser-avc", undefined);
     expect(await cache.get("library:original-hevc")?.text()).toBe("hevc");
     expect(graph.assets.movie.source).toEqual({kind:"library",assetId:"original-hevc"});
+  });
+
+  it("plays a replacement without downloading an old video, but keeps custom script dependencies", async () => {
+    const graph = createNodeGraphFixture();
+    graph.assets.previous = { type: "video", source: { kind: "library", assetId: "missing" } };
+    graph.assets["previous-2"] = { type: "video", source: { kind: "library", assetId: "new-clip" } };
+    const scene = {
+      id: "menu", inputs: [], css: "",
+      html: '<div data-media="backdrop" data-type="video" data-asset="previous-2"></div>',
+      javascript: 'const assetId = backdrop.getAttribute("data-asset"); const url = context.assets.url(assetId);',
+    };
+    assetApi.getLibraryAsset.mockClear().mockImplementation(async (id) => {
+      if (id === "missing") throw new Error("Unavailable");
+      return new Blob(["new clip"]);
+    });
+    const preview = () => loadPlayableAssets("project", graph, undefined, ["previous", "previous-2"], undefined, scene);
+    expect(Object.keys(await preview())).toEqual(["previous-2"]);
+    expect(assetApi.getLibraryAsset).toHaveBeenCalledTimes(1);
+    scene.javascript += " context.assets.url(context.state.get('cutaway'));";
+    await expect(preview()).rejects.toThrow("Unavailable");
+    assetApi.getLibraryAsset.mockReset();
   });
 
   it("discards a late asset from a cancelled Scene before filling the preview cache", async () => {

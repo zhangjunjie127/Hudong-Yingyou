@@ -80,7 +80,7 @@ it("grants fullscreen and autoplay to the sandboxed player without broadening it
       <NodePlayer
         definition={definition}
         assets={{}}
-        onLoadAssets={async () => ({})}
+        onLoadAssets={async () => ({ assets: {} })}
         saveKey="fullscreen-permission-test"
         storage={storage}
         frameUrl="about:blank"

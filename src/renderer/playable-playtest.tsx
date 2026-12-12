@@ -4,7 +4,7 @@ import type { NodeGraph } from "../shared/playable-nodes.js";
 import type { PlayableDebugRecord } from "../shared/playable-debug.js";
 import { playableNodeById } from "../shared/playable-graph.js";
 import type { PlaytestStart } from "./playable-node-workbench.js";
-import { translateText } from "./i18n.js";
+import { t, translateText } from "./i18n.js";
 import { workspaceStorageKey } from "./local-tenant-session.js";
 
 export type { PlaytestStart };
@@ -98,6 +98,7 @@ export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onAskAg
   const [dismissed, setDismissed] = useState(0);
   const [sent, setSent] = useState(false);
   const shown = errors.length > dismissed;
+  const missingMedia = errors.at(-1)?.startsWith(t("playtest.assetUnavailable"));
   useEffect(() => setSent(false), [errors.length]);
 
   return <>
@@ -106,8 +107,8 @@ export function PlaytestOverlay({ graph, record, diagnostics, onRestart, onAskAg
     </div>
     {shown ? <aside className="playable-playtest-problem" role="alert">
       <InfoCircle size={13} />
-      <span>{sent && addedLabel ? addedLabel : translateText(sent ? "Added to the chat in the editor" : "Something broke")}</span>
-      {onAskAgent && !sent ? <button type="button" className="is-primary" onClick={() => { onAskAgent(askToFixPlaytest(graph, record, errors)); setSent(true); }}><Sparkles size={11} /><span>{translateText("Ask AI to fix")}</span></button> : null}
+      <span>{missingMedia ? t("playtest.assetUnavailable") : sent && addedLabel ? addedLabel : translateText(sent ? "Added to the chat in the editor" : "Something broke")}</span>
+      {onAskAgent && !sent && !missingMedia ? <button type="button" className="is-primary" onClick={() => { onAskAgent(askToFixPlaytest(graph, record, errors)); setSent(true); }}><Sparkles size={11} /><span>{translateText("Ask AI to fix")}</span></button> : null}
       <button type="button" aria-label={translateText("Dismiss")} title={translateText("Dismiss")} onClick={() => setDismissed(errors.length)}><X size={11} /></button>
     </aside> : null}
   </>;

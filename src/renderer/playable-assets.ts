@@ -1,4 +1,6 @@
 import { playableBrowserAssetSource, type NodeGraph, type PlayableAssetSource } from "../shared/playable-nodes.js";
+import { playableBackdropAsset } from "../shared/playable-backdrop.js";
+import type { CompiledPlayableSurface } from "../shared/playable-compiled.js";
 import { ApiError, getLibraryAsset, getWorkspaceAsset } from "./api.js";
 
 /**
@@ -11,9 +13,11 @@ export async function loadPlayableAssets(
   cache?: Map<string, Blob>,
   assetIds?: readonly string[],
   signal?: AbortSignal,
+  scene?: CompiledPlayableSurface,
 ): Promise<Record<string, Blob>> {
-  const entries = assetIds
-    ? assetIds.flatMap((id) => graph.assets[id] ? [[id, graph.assets[id]!] as const] : [])
+  const requested = scene && assetIds ? sceneMedia(graph, scene, assetIds) : assetIds;
+  const entries = requested
+    ? requested.flatMap((id) => graph.assets[id] ? [[id, graph.assets[id]!] as const] : [])
     : Object.entries(graph.assets);
   const assets = await mapConcurrent(entries, 4, async ([id, asset]) => {
     signal?.throwIfAborted();
@@ -35,6 +39,24 @@ export async function loadPlayableAssets(
     }
   });
   return Object.fromEntries(assets);
+}
+
+// Replacing a backdrop preserves old declarations for scripts and undo.
+// The stock showBackdrop helper reads exactly the ID on the backdrop tag.
+// Keep every declaration if a custom script also accesses the asset registry.
+function sceneMedia(graph: NodeGraph, scene: CompiledPlayableSurface, ids: readonly string[]) {
+  if (!ids.some((id) => graph.assets[id]?.type === "video")) return ids;
+  const backdrop = playableBackdropAsset(scene.html);
+  if (!backdrop) return ids;
+  const script = scene.javascript.split("//# sourceMappingURL=")[0]!;
+  const lookup = "context.assets.url(assetId)";
+  if (!script.includes(lookup) || !script.includes('getAttribute("data-asset")') ||
+      /\bassets\b/.test(script.replace(lookup, ""))) return ids;
+  // A re-upload of "clip" may be named "clip-2". Compare whole IDs.
+  const referenced = new Set(Array.from(scene.html.matchAll(/\bdata-[\w-]+\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/g),
+    (match) => match[1] ?? match[2] ?? match[3]));
+  return ids.filter((id) => graph.assets[id]?.type !== "video" ||
+    id === backdrop.assetId || referenced.has(id));
 }
 
 function sourceKey(source: PlayableAssetSource): string {

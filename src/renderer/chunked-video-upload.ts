@@ -18,8 +18,9 @@ async function retry<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> 
 export async function uploadVideoParts(
   file: File, mediaType: VideoUploadType, duration: number | undefined, send: Send,
   onProgress?: (uploaded: number, total: number) => void,
+  beginUpload: <T>(path: string, init: RequestInit) => Promise<T> = send,
 ): Promise<LibraryAsset> {
-  const { id, partUrls } = await send<{ id: string; partUrls?: string[] }>("/library/video-uploads", {
+  const { id, partUrls } = await beginUpload<{ id: string; partUrls?: string[] }>("/library/video-uploads", {
     method: "POST", body: JSON.stringify({ direct: true, name: file.name, size: file.size, mediaType, duration }),
   });
   const base = "/library/video-uploads/" + encodeURIComponent(id);

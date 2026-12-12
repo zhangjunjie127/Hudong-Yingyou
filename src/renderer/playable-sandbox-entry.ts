@@ -187,7 +187,7 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
           ? asset.blob
           : new Blob([asset.blob], { type: asset.contentType }),
       );
-    pending.resolve();
+    pending.resolve(event.data.videoStream);
     return;
   }
   if (event.data.kind === "putenggame:playable:pick-start") {
@@ -299,16 +299,17 @@ window.addEventListener("unhandledrejection", (event) => {
   session?.runtime.recordError(event.reason);
 });
 
+type SceneStream = Extract<PlayableHostMessage, { kind: "putenggame:playable:assets-result" }>["videoStream"];
+type PendingAssets = Map<string, { resolve: (stream: SceneStream) => void; reject: (error: Error) => void }>;
+
 async function startSession(
   message: Extract<PlayableHostMessage, { kind: "putenggame:playable:init" }>,
 ): Promise<void> {
   await disposeSession();
   const assetUrls: Record<string, string> = {};
   let stream: ReturnType<typeof createFrameVideo> | undefined;
-  const pendingAssets = new Map<
-    string,
-    { resolve: () => void; reject: (error: Error) => void }
-  >();
+  let streamedId: string | undefined;
+  const pendingAssets: PendingAssets = new Map();
   let nextAssetRequest = 0;
   try {
     if (message.buttonArt) installFrameButtonArt(message.buttonArt);
@@ -336,20 +337,39 @@ async function startSession(
     const host = new DocumentPlayableSurfaceHost(document);
     host.setAuthoringMode(message.preview !== undefined);
     host.setGlobalFontFamily(message.definition.graph.globalFontFamily);
-    const ensureAssets = (assetIds: readonly string[]) => {
-      const missing = [...new Set(assetIds)].filter((id) => !assetUrls[id]);
-      if (!missing.length) return Promise.resolve();
+    const ensureAssets = async (assetIds: readonly string[], nodeId: string) => {
+      // A MediaSource belongs to one video element. Even a replay of the
+      // same Scene needs a fresh channel; Blob URLs can be reused.
+      const missing = [...new Set(assetIds)].filter((id) => !assetUrls[id] || id === streamedId);
+      if (!missing.length) return;
       const requestId = String(++nextAssetRequest);
-      const result = new Promise<void>((resolve, reject) => {
+      const result = new Promise<SceneStream>((resolve, reject) => {
         pendingAssets.set(requestId, { resolve, reject });
       });
       post({
         kind: "putenggame:playable:assets-request",
         instanceId: message.instanceId,
         requestId,
+        nodeId,
         assetIds: missing,
       });
-      return result;
+      const next = await result;
+      if (streamedId && stream) {
+        stream.dispose();
+        URL.revokeObjectURL(stream.url);
+        if (assetUrls[streamedId] === stream.url) delete assetUrls[streamedId];
+        streamedId = undefined;
+        stream = undefined;
+      }
+      if (next) {
+        streamedId = next.id;
+        stream = createFrameVideo(next.port, () => post({
+          kind: "putenggame:playable:error",
+          instanceId: message.instanceId,
+          error: `Could not load Asset "${next.id}".`,
+        }));
+        assetUrls[next.id] = stream.url;
+      }
     };
     const runtime = new NodeRuntime({
       graph: message.definition.graph,
@@ -388,7 +408,7 @@ async function startSession(
       settingsStore,
       assetUrls,
       pendingAssets,
-      stream,
+      get stream() { return stream; },
       disposeLanguage,
     };
     await runtime.start();
@@ -609,10 +629,7 @@ interface SandboxSession {
   saveStore: ParentSaveStore;
   settingsStore: ParentSettingsStore;
   assetUrls: Record<string, string>;
-  pendingAssets: Map<
-    string,
-    { resolve: () => void; reject: (error: Error) => void }
-  >;
+  pendingAssets: PendingAssets;
   disposeLanguage: () => void;
 }
 

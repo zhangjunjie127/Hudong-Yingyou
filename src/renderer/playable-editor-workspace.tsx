@@ -2305,7 +2305,9 @@ export function PlayableEditorWorkspace({
 
   /** Removes a selected element from the source surface HTML. */
   async function writeDelete(edit: PlayableDeleteEdit): Promise<boolean> {
-    const graph = codebase?.graph;
+    // One multi-selection reuses this callback for every element. Start each
+    // removal from the previous save, or it can bring back a deleted Exit.
+    const graph = latestCodebase.current?.graph;
     const location = edit.pick.source
       ? parsePlayableSourceLocation(edit.pick.source)
       : undefined;

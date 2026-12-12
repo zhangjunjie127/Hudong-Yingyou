@@ -5862,8 +5862,9 @@ export function usePlayablePreviewRuntime(
         const selectedNode = playableNodeById(definition.graph, nodeId);
         if (!selectedNode || !definition.compiled.nodes[nodeId])
           throw new Error(t("assetCanvas.missingNode"));
+        const scene = definition.compiled.nodes[nodeId];
         const loadAssets = async (assetIds: readonly string[], signal: AbortSignal) => ({
-          assets: await loadPlayableAssets(projectId, definition.graph, assetCache, assetIds, signal),
+          assets: await loadPlayableAssets(projectId, definition.graph, assetCache, assetIds, signal, scene),
         });
         // Only the backdrop streams. Keep local upload Files in the existing
         // cache and don't wait for a remote movie before unlocking the tools.
@@ -5874,6 +5875,7 @@ export function usePlayablePreviewRuntime(
           assetCache,
           selectedNode.assets.filter(id => id !== video?.id),
           signal,
+          scene,
         );
         if (signal.aborted) return;
         const key = playableRuntimeKey(definition);

@@ -225,6 +225,7 @@ async function loadDefinition(projectId: string) {
       const stream = backdrop && ids.includes(backdrop.id) ? backdrop : undefined;
       const assets = await loadPlayableAssets(
         projectId, definition.graph, undefined, ids.filter((id) => id !== stream?.id), signal,
+        nodeId ? definition.compiled.nodes[nodeId] : undefined,
       );
       if (!stream) return { assets };
       const connect = await prepareSceneVideo(stream, signal);

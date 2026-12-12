@@ -33,6 +33,7 @@ import type {
 } from "../shared/playable-player-protocol.js";
 import { isPlayableFrameMessage } from "../shared/playable-player-protocol.js";
 import type { PlayableButtonArt } from "../shared/playable-button-art.js";
+import type { PreviewVideo } from "./playable-preview-video.js";
 import type { PlayablePickResult } from "../shared/playable-picker.js";
 import type { NodeRuntimeSnapshot } from "../shared/playable-runtime.js";
 import { playableRuntimeKey } from "../shared/playable-editor.js";
@@ -65,6 +66,7 @@ export interface NodePlayerProps {
   title?: string;
   frameUrl?: string;
   frameButtonArt?: PlayableButtonArt;
+  previewVideo?: PreviewVideo;
   storage?: Storage;
   /** Player preferences use a slot separate from story saves. */
   settingsKey?: string;
@@ -133,6 +135,7 @@ export function NodePlayer({
   title = definition.graph.title,
   frameUrl = "./playable-sandbox.html",
   frameButtonArt,
+  previewVideo,
   storage = window.localStorage,
   settingsKey = `${saveKey}:settings`,
   onLoadAssets,
@@ -175,6 +178,8 @@ export function NodePlayer({
   const player = useRef<HTMLElement>(null);
   const playerStage = useRef<HTMLDivElement>(null);
   const frameLoaded = useRef(false);
+  const videoRequest = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => videoRequest.current?.abort(), []);
   const restoreMediaState = useRef<
     { instanceId: string; state: PlayableMediaState } | undefined
   >(undefined);
@@ -928,6 +933,7 @@ export function NodePlayer({
   const initialize = async (buttonArt?: PlayableButtonArt) => {
     const target = iframe.current?.contentWindow;
     if (!target) return;
+    videoRequest.current?.abort();
     setError(undefined);
     setReady(false);
     try {
@@ -968,6 +974,13 @@ export function NodePlayer({
             onDiagnostic,
           );
       }
+      let videoStream: { id: string; port: MessagePort } | undefined;
+      if (previewVideo && preview) {
+        const channel = new MessageChannel();
+        videoRequest.current = new AbortController();
+        previewVideo.connect(channel.port1, videoRequest.current.signal);
+        videoStream = { id: previewVideo.id, port: channel.port2 };
+      }
       target.postMessage(
         {
           kind: "putenggame:playable:init",
@@ -975,14 +988,17 @@ export function NodePlayer({
           definition,
           assets: transferredAssets,
           ...(buttonArt ? { buttonArt } : {}),
+          ...(videoStream ? { videoStream } : {}),
           save,
           settings,
           pauseMenuEnabled: showPauseMenu,
           ...(preview ? { preview } : {}),
         },
         "*",
+        videoStream ? [videoStream.port] : [],
       );
     } catch (cause) {
+      videoRequest.current?.abort();
       setError(errorMessage(cause));
     }
   };
@@ -1077,7 +1093,9 @@ export function NodePlayer({
       <PlayableVrViewer
         video={
           mediaState.backdropAssetId
-            ? assets[mediaState.backdropAssetId]
+            ? mediaState.backdropAssetId === previewVideo?.id
+              ? previewVideo.url
+              : assets[mediaState.backdropAssetId]
             : undefined
         }
         currentTime={mediaState.currentTime}

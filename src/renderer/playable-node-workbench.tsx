@@ -95,6 +95,7 @@ import {
 } from "./node-workbench.js";
 import { createMemoryStorage, NodePlayer } from "./playable-player.js";
 import { loadPlayableAssets } from "./playable-assets.js";
+import { previewVideo, type PreviewVideo } from "./playable-preview-video.js";
 import {
   playablePickKey,
   usePlayableChatReport,
@@ -157,6 +158,7 @@ export interface PlaytestStart {
 }
 
 export interface PreviewRuntime {
+  video?: PreviewVideo;
   definition?: NodePlayerDefinition;
   assets?: Record<string, Blob>;
   loadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
@@ -1796,7 +1798,18 @@ export function PlayableNodeWorkbench({
           if (asset.type !== "image" && asset.type !== "video") return;
           if (asset.source.kind !== "library") return;
           const key = "library:" + asset.source.assetId;
-          const blob = localFile ?? sceneAssetCache.get(key) ?? await getLibraryAsset(asset.source.assetId);
+          const cached = localFile ?? sceneAssetCache.get(key);
+          if (!cached && asset.type === "video") {
+            // Let the saved revision start the same range preview as opening
+            // the Scene. A library pick should not first fetch the full movie.
+            if (await onSetBackdrop(asset)) {
+              setPicks((current) =>
+                current.filter((pick) => pick.mediaSlot !== "backdrop"),
+              );
+            }
+            return;
+          }
+          const blob = cached ?? await getLibraryAsset(asset.source.assetId);
           sceneAssetCache.set(key, blob);
           const releaseRefreshSkip = reserveRuntimeRefreshSkip();
           try {
@@ -1927,7 +1940,6 @@ export function PlayableNodeWorkbench({
     snapshot,
     diagnostics,
   );
-  const ready = Boolean(runtime.definition && runtime.assets);
   const motionSignals = useMemo(
     () =>
       node.signals.filter((signal) =>
@@ -2011,7 +2023,6 @@ export function PlayableNodeWorkbench({
         <>
           <PreviewToolbar
             tool={tool}
-            disabled={!ready}
             picks={picks.length}
             interactionSelection={interactionSelection}
             motionSelection={picks.at(-1)}
@@ -2106,7 +2117,6 @@ export function PlayableNodeWorkbench({
             }
             media={
               <MediaMenu
-                disabled={!ready}
                 uploading={chooser.uploading}
                 uploadPercent={chooser.uploadPercent}
                 canSetBackdrop={canSetBackdrop}
@@ -2145,6 +2155,7 @@ export function PlayableNodeWorkbench({
           definition={runtime.definition}
           frameUrl="./assets/scene-preview.html"
           frameButtonArt={playableButtonArt()}
+          previewVideo={runtime.video}
           assets={runtime.assets}
           onLoadAssets={runtime.loadAssets}
           saveKey={`putenggame:playable:preview:${projectId}`}
@@ -2378,7 +2389,7 @@ export function PreviewToolbar({
   pickerOpen = false,
 }: {
   tool: PreviewTool;
-  disabled: boolean;
+  disabled?: boolean;
   picks: number;
   interactionSelection?: PlayableInteractionSelection;
   motionSelection?: PlayablePickResult;
@@ -5423,7 +5434,7 @@ export function MediaMenu({
   onRemoveBackdrop,
   onNoInputModeChange,
 }: {
-  disabled: boolean;
+  disabled?: boolean;
   uploading: boolean;
   uploadPercent?: number;
   canSetBackdrop: boolean;
@@ -5766,11 +5777,14 @@ export function usePlayablePreviewRuntime(
           throw new Error(t("assetCanvas.missingNode"));
         const loadAssets = (assetIds: readonly string[]) =>
           loadPlayableAssets(projectId, definition.graph, assetCache, assetIds);
+        // Only the backdrop streams. Keep local upload Files in the existing
+        // cache and don't wait for a remote movie before unlocking the tools.
+        const video = previewVideo(definition, nodeId, assetCache);
         const assets = await loadPlayableAssets(
           projectId,
           definition.graph,
           assetCache,
-          selectedNode.assets,
+          selectedNode.assets.filter(id => id !== video?.id),
           signal,
         );
         if (signal.aborted) return;
@@ -5781,6 +5795,7 @@ export function usePlayablePreviewRuntime(
           projectId,
           nodeId,
           definition,
+          video,
           loadAssets,
           refreshToken: forceRefresh,
           assets: keepAssets ? { ...current?.assets, ...assets } : assets,

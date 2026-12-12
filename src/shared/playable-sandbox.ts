@@ -82,7 +82,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     copy: () => void;
     paste: () => Promise<void>;
   };
-  #mediaListener?: (state: PlayableMediaState) => void;
+  #mediaListener?: (state: PlayableMediaState, video?: HTMLVideoElement) => void;
   #vrButtonIds = new WeakMap<HTMLButtonElement, string>();
   #nextVrButtonId = 0;
   #mediaBindings = new WeakSet<HTMLVideoElement>();
@@ -142,7 +142,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   }
 
   setMediaStateListener(
-    listener: ((state: PlayableMediaState) => void) | undefined,
+    listener: ((state: PlayableMediaState, video?: HTMLVideoElement) => void) | undefined,
   ): void {
     this.#mediaListener = listener;
     this.#syncMedia();
@@ -3137,7 +3137,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       duration: Number.isFinite(video.duration) ? video.duration : 0,
       paused: video.paused,
       ...(backdrop?.dataset.asset ? { backdropAssetId: backdrop.dataset.asset } : {}),
-    });
+    }, video);
   }
 }
 

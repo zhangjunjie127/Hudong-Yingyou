@@ -476,6 +476,10 @@ points at, edits, or draws on the preview to say what to change.
 
 When you choose a local background video, the editor saves it in the Library
 and uses the selected file to update the preview without downloading it back.
+When opening a Scene or picking a saved Library video, the Workbench can
+start standard H.264/AAC MP4 backgrounds from byte ranges and fetch more as
+you watch or seek. The tools and background controls don't wait for the whole
+file. Browsers or files that cannot use this path fall back to file playback.
 Videos of 16 MiB or more upload in parts. The background control shows confirmed
 progress; a transient failure retries the affected part while the page stays open.
 After a page reload, choose the file again if its upload did not finish.

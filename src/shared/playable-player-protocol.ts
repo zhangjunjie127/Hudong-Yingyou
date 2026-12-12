@@ -311,6 +311,8 @@ export type PlayableHostMessage =
       assets: Record<string, PlayableRuntimeAsset>;
       /** Sent once on load of a lightweight editor frame, not on session restarts. */
       buttonArt?: PlayableButtonArt;
+      /** One read-only channel for the editor's currently selected backdrop. */
+      videoStream?: { id: string; port: MessagePort };
       save?: unknown;
       settings?: unknown;
       /** Enables the player-owned pause menu in Playtest and exported games. */
@@ -565,6 +567,10 @@ export function isPlayableHostMessage(
     return (
       isRecord(value.definition) &&
       isRecord(value.assets) &&
+      (value.videoStream === undefined ||
+        (isRecord(value.videoStream) &&
+          typeof value.videoStream.id === "string" &&
+          value.videoStream.port instanceof MessagePort)) &&
       (value.buttonArt === undefined ||
         (isRecord(value.buttonArt) &&
           isRecord(value.buttonArt.system) &&

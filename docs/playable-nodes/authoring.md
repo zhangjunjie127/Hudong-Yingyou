@@ -710,8 +710,11 @@ from the Code view.
   warmer, like lamp light on old paper").
 - Changing the style updates every Scene that uses it.
 
-The default Project Style looks like an interactive film: black bars, a
-vignette, and film grain over the background, dialogue as subtitles, answers
+Playtest shows backgrounds without the default vignette and film grain, even
+in existing projects. Custom background effects, project files, and the
+exported Player keep their authored appearance.
+
+The default Project Style uses dialogue as subtitles, answers
 as dark bars across the screen, a ring for timed presses, and pulsing dots
 for hotspots. Sizes follow the screen width (`cqw`), so a Scene looks the
 same at any size. Until the author sets a background, each Template shows a

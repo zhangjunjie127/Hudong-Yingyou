@@ -171,6 +171,7 @@ export function PlaytestPage({ projectId, conversationId: initialConversationId 
                     assets={playable.assets}
                     saveKey={saveKey}
                     showPauseMenu
+                    showPlaybackControls
                     {...(start ? { storage, preview: { policy: "follow" as const, startNodeId: start.nodeId } } : {})}
                     onSnapshot={onSnapshot}
                     onDiagnostic={onDiagnostic}

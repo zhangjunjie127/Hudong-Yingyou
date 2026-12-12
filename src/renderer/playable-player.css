@@ -4,6 +4,8 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
 .playable-player {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -150,39 +152,22 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
 }
 
 .published-player-controls {
-  position: absolute;
-  z-index: 2;
-  right: clamp(12px, 3vw, 36px);
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: clamp(12px, 3vw, 36px);
+  grid-row: 2;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  width: 100%;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 7px;
-  background: rgb(0 0 0 / 68%);
+  gap: clamp(4px, 2%, 12px);
+  padding: 0 max(10px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+  background: #111318;
   color: #fff;
   font: 12px/1 system-ui, sans-serif;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(6px);
-  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms;
-  visibility: hidden;
-}
-
-.published-player-controls.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-  visibility: visible;
 }
 
 .published-player-controls button {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   place-items: center;
   border: 0;
@@ -190,17 +175,16 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
   background: transparent;
   color: inherit;
   cursor: pointer;
-  pointer-events: auto;
 }
 
-.published-player-controls button:hover,
+.published-player-controls button:enabled:hover,
 .published-player-controls button:focus-visible {
   background: rgb(255 255 255 / 16%);
   outline: 2px solid transparent;
 }
 
 .published-player-controls time {
-  min-width: 40px;
+  min-width: 5ch;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -208,16 +192,21 @@ html, body, #root { width: 100%; height: 100%; margin: 0; }
 .published-player-controls input[type="range"] {
   width: 100%;
   min-width: 0;
-  height: 36px;
+  height: 44px;
   margin: 0;
-  accent-color: #e7edf6;
+  accent-color: #e8b563;
+  touch-action: none;
   cursor: pointer;
-  pointer-events: auto;
 }
 
 .published-player-controls input[type="range"]:focus-visible {
   outline: 2px solid #fff;
-  outline-offset: 3px;
+  outline-offset: -2px;
+}
+
+.published-player-controls :disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .playable-thumbnail-page {

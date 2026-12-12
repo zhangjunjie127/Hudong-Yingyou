@@ -286,6 +286,29 @@ describe("Node Runtime", () => {
     expect(host.nodeContexts.map(({ id }) => id)).toEqual(["menu", "archive", "menu"]);
   });
 
+  it("returns from a shared branch to the actual choice without losing earlier Back history", async () => {
+    const graph = createNodeGraphFixture();
+    graph.edges = graph.edges.filter((edge) => edge.source.nodeId !== "lobby");
+    graph.nodes.find((node) => node.id === "archive")!.signals.push({ id: "pick", label: "Pick" });
+    graph.edges.push({
+      id: "archive-pick", source: { nodeId: "archive", signal: "pick" },
+      targetNodeId: "lobby", mode: "replace",
+    });
+    const compiled = createCompiledGraph();
+    compiled.nodes.lobby!.html = `<main><div data-media="backdrop" data-asset="clip" data-type="video"></div>
+      <button data-putenggame-button-preset data-putenggame-button-action="back" data-putenggame-show-after-video-end>Back</button></main>`;
+    const { runtime, host } = createRuntime({ graph, compiled });
+    await runtime.start();
+    await nodeContext(host, "menu").navigation.emit("inspect");
+    await nodeContext(host, "archive").navigation.emit("pick");
+    expect(runtime.snapshot().backStack).toEqual(["menu", "archive"]);
+    await nodeContext(host, "lobby").navigation.back();
+    expect(runtime.snapshot()).toMatchObject({ currentNodeId: "archive", backStack: ["menu"] });
+    await nodeContext(host, "archive").navigation.back();
+    expect(runtime.snapshot()).toMatchObject({ currentNodeId: "menu", backStack: [] });
+    await runtime.dispose();
+  });
+
   it("returns to the entry Scene without resetting shared State", async () => {
     const { runtime, host } = createRuntime();
     await runtime.start();

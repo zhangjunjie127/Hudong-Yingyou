@@ -7,6 +7,7 @@ import {
   type PlayablePickResult,
 } from "./playable-picker.js";
 import {
+  normalizePlayableEndSeconds,
   parsePlayableRotation,
   parsePlayableTranslate,
   PLAYABLE_TEXT_SIZE,
@@ -48,6 +49,7 @@ import {
   PLAYABLE_EDITOR_FEEDBACK_ANIMATION_ID,
   PLAYABLE_MOTION_HOLDING_ATTRIBUTE,
   PLAYABLE_MOTION_TIMING_UPDATE_EVENT,
+  PLAYABLE_MOTION_WINDOW_EVENT,
   circularHoldChargeAssetFrame,
   playableButtonAssetScales,
   playableElementRuntimeScale,
@@ -78,6 +80,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   readonly #projectRoot: HTMLElement;
   readonly #nodeLayer: HTMLElement;
   #picking?: {
+    previewTiming?: boolean;
     stop: () => void;
     refresh: () => void;
     delete: (pick: PlayablePickResult) => void;
@@ -102,13 +105,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   #motionAssetUrls = new Set<string>();
   #surfaceStartedAt = new WeakMap<HTMLElement, number>();
   #surfacePausedAt = new WeakMap<HTMLElement, number>();
+  #pendingInputWait = new WeakSet<HTMLElement>();
+  #choosingAgain = new WeakSet<Element>();
   #pausedAnimations = new WeakMap<HTMLElement, Animation[]>();
   #pausedVideos = new WeakMap<HTMLElement, HTMLVideoElement[]>();
   #timingTimer?: number;
   #globalFontFamily?: string;
   #globalFontFamilyOverridden = false;
   #playerPaused = false;
-  #authoringMode = false;
 
   constructor(
     document: Document,
@@ -149,12 +153,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   ): void {
     this.#mediaListener = listener;
     this.#syncMedia();
-  }
-
-  setAuthoringMode(enabled: boolean): void {
-    if (this.#authoringMode === enabled) return;
-    this.#authoringMode = enabled;
-    this.#updateTimedVisibility();
   }
 
   setPlayerPaused(paused: boolean): void {
@@ -710,7 +708,12 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     }
     const video = this.#targetBackdropVideo();
     if (!video) return;
+    if (this.#isRestoredChoice(video)) return;
     if (command.command === "seek") {
+      // Only a timeline scrub previews timing. Restoring the saved playhead
+      // after a source update must not hide the control being edited.
+      if (this.#picking && command.previewTiming)
+        this.#picking.previewTiming = true;
       video.currentTime = Math.min(
         Math.max(0, command.time),
         Number.isFinite(video.duration) ? video.duration : command.time,
@@ -921,6 +924,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       this.#projectRoot.append(target);
       return target;
     };
+    const selectionBox = (element: HTMLElement) =>
+      this.#picking?.previewTiming && element.closest("[data-playable-timing-hidden]")
+        ? undefined
+        : selectedBox(element);
     const placeSelectionOutlines = () => {
       const activeKey = selected
         ? selectionKey(selected.pick, selected.part)
@@ -944,9 +951,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         if (key === activeKey) continue;
         const target = selectionOutlines.get(key) ?? createSelectionOutline();
         selectionOutlines.set(key, target);
-        placeSelectionBox(target, selectedBox(item.element));
+        placeSelectionBox(target, selectionBox(item.element));
       }
-      place(selected ? selectedBox(selected.element) : undefined);
+      place(selected ? selectionBox(selected.element) : undefined);
     };
     const placeSelected = () => placeSelectionOutlines();
     const placeMarquee = () => {
@@ -2095,10 +2102,17 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       this.stopPicking();
       handlers.onCancel();
     };
+    const resumeEditing = () => {
+      if (!this.#picking?.previewTiming) return;
+      this.#picking.previewTiming = false;
+      this.#updateTimedVisibility();
+      placeSelected();
+    };
     const leavePreview = () => (marqueeDrag ? placeMarquee() : placeSelected());
     const listeners: Array<[string, (event: Event) => void]> = [
       ["pointermove", hover],
       ["pointerover", hover],
+      ["pointerdown", resumeEditing],
       ["pointerdown", press],
       ["pointerup", release],
       ["pointercancel", release],
@@ -2536,6 +2550,11 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     const root = host.attachShadow({ mode: "open" });
     const style = this.#document.createElement("style");
     style.textContent = `${surface.css}
+/* Older project styles paint the template even under a loading video. */
+.backdrop[data-media="backdrop"][data-asset]:not([data-asset=""]) {
+  background-image: none;
+  background-color: #000;
+}
 [style*="${PLAYABLE_TEXT_SIZE}:"] {
   font-size: var(${PLAYABLE_TEXT_SIZE}) !important;
 }
@@ -2575,7 +2594,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   color: #92979d !important;
   cursor: default;
 }
-[data-playable-timing-hidden] {
+:host(:not([data-playable-editing])) [data-playable-timing-hidden],
+:host(:not([data-playable-editing])) [data-playable-timing-hidden] * {
   visibility: hidden !important;
   pointer-events: none !important;
 }
@@ -2695,19 +2715,21 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           },
           fail: (signal) => {
             const stage = this.#stage(root);
-            return (
-              (stage?.getAttribute(
-                PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput,
-              ) === "true" ||
-                stage?.hasAttribute("data-putenggame-awaiting-input")) &&
-              context.navigation.connected(signal)
+            // An authored incorrect swipe is a branch, not a generic input timeout.
+            const swipeExit = Array.from(root.querySelectorAll(
+              `[${PLAYABLE_MOTION_ATTRIBUTES.kind}="swipe-button"][${PLAYABLE_MOTION_ATTRIBUTES.timeoutSignal}]`,
+            )).some((button) => button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.timeoutSignal) === signal);
+            const suppress = stage?.hasAttribute("data-putenggame-awaiting-input") ||
+              (!swipeExit && stage?.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput) === "true");
+            return suppress && context.navigation.connected(signal)
               ? Promise.resolve()
-              : context.navigation.fail(signal)
-            );
+              : context.navigation.fail(signal);
           },
         },
       };
       const unlockOnInput = (event: Event) => {
+        // A returned choice stays paused through pointerdown and until navigation.
+        if (this.#choosingAgain.has(host)) return;
         const configured = event.composedPath().some((target) => {
           const ElementClass = this.#document.defaultView!.Element;
           if (!(target instanceof ElementClass)) return false;
@@ -2739,6 +2761,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       else if (stage?.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode) === "continue")
         stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput, "true");
       const cleanup = await module.mount(nodeContext);
+      // The runtime keeps the outgoing surface mounted until this one resolves.
+      // Start the new controls' clocks only once their backdrop can be shown.
+      if (host.previousElementSibling) await waitForBackdrop(root);
       const generated = [...root.querySelectorAll<HTMLElement>('button[data-putenggame-story-tree-generated="true"][data-signal]')];
       stepButtons = generated.filter((el) => context.navigation.inScene?.(el.getAttribute("data-signal")!));
       if (stepButtons.length) {
@@ -2755,6 +2780,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       const settingsVideo = root.querySelector<HTMLVideoElement>(
         '[data-media="backdrop"] video',
       );
+      const keepChoicePaused = () => settingsVideo?.pause();
       const updatePlayerSettings = () => {
         const settings = playerSettings.get();
         for (const hint of root.querySelectorAll<HTMLElement>(
@@ -2832,6 +2858,32 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       this.#observeMedia(root);
       attachBackdropVideoEnded();
       return {
+        choiceTime: () => settingsVideo?.currentTime,
+        restoreChoice: (signal, time) => {
+          if (!stage) return;
+          const choice = [...stage.querySelectorAll<HTMLElement>("[data-signal]")]
+            .find((button) => button.getAttribute("data-signal") === signal);
+          if (!choice) return;
+          currentStep = stepButtons.length;
+          showStep();
+          this.#pendingInputWait.delete(host);
+          this.#choosingAgain.add(host);
+          stage.setAttribute("data-putenggame-awaiting-input", "");
+          const style = this.#document.defaultView!.getComputedStyle(choice);
+          const start = parseDelaySeconds(style.getPropertyValue("--putenggame-appear-at"));
+          const end = parseOptionalTimingSeconds(style.getPropertyValue("--putenggame-disappear-at"));
+          const at = time !== undefined && time >= start && (end === undefined || time < end)
+            ? time : start;
+          if (settingsVideo) {
+            // The scene's autoplay fallback can retry after pause() interrupts play().
+            settingsVideo.addEventListener("play", keepChoicePaused);
+            settingsVideo.currentTime = at;
+          } else {
+            this.#surfaceStartedAt.set(host, this.#document.defaultView!.performance.now() - at * 1000);
+          }
+          this.#pauseSurface(host, root);
+          if (settingsVideo) this.#emitMediaState(settingsVideo);
+        },
         cleanup: async () => {
           backdropObserver?.disconnect();
           if (backdropVideo && onBackdropVideoEnded)
@@ -2849,6 +2901,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
             updatePlayerSettings,
           );
           settingsVideo?.removeEventListener("seeked", updatePlayerSettings);
+          settingsVideo?.removeEventListener("play", keepChoicePaused);
           subtitle.remove();
           for (const element of root.querySelectorAll<HTMLElement>(
             `button[data-signal], button[data-putenggame-button-preset], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
@@ -2891,6 +2944,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     stage: HTMLElement,
     mode: "continue" | "wait" | undefined,
   ): void {
+    this.#pendingInputWait.delete(host);
     if (mode === "continue") {
       stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput, "true");
       stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode, "continue");
@@ -2898,8 +2952,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     } else if (mode === "wait") {
       stage.removeAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput);
       stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode, "wait");
-      stage.setAttribute("data-putenggame-awaiting-input", "");
-      this.#pauseSurface(host, root);
+      if (!stage.hasAttribute("data-putenggame-awaiting-input"))
+        this.#pendingInputWait.add(host);
+      this.#updateTimedVisibility();
     } else {
       stage.removeAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput);
       stage.removeAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode);
@@ -2984,8 +3039,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     for (const animation of this.#pausedAnimations.get(host) ?? [])
       animation.play();
     this.#pausedAnimations.delete(host);
-    for (const video of this.#pausedVideos.get(host) ?? [])
-      void video.play().catch(() => {});
+    for (const video of this.#pausedVideos.get(host) ?? []) {
+      // play() at the last frame would rewind and hide the choice before click.
+      if (!videoAtEnd(video)) void video.play().catch(() => {});
+    }
     this.#pausedVideos.delete(host);
     this.#updateTimedVisibility();
   }
@@ -3071,11 +3128,16 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         "loadedmetadata",
         "durationchange",
         "play",
+        "playing",
+        "ratechange",
         "pause",
         "ended",
       ])
         video.addEventListener(type, () =>
-          this.#emitMediaState(this.#targetBackdropVideo()),
+          this.#emitMediaState(
+            this.#targetBackdropVideo(),
+            type === "timeupdate" || type === "ended" ? video : undefined,
+          ),
         );
     }
     this.#emitMediaState(this.#targetBackdropVideo());
@@ -3098,17 +3160,30 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     return videos.find((video) => !video.paused) ?? videos[0];
   }
 
-  #updateTimedVisibility(): void {
+  #isRestoredChoice(video: HTMLVideoElement): boolean {
+    const root = video.getRootNode();
+    return root instanceof this.#document.defaultView!.ShadowRoot && this.#choosingAgain.has(root.host);
+  }
+
+  #updateTimedVisibility(advancingVideo?: HTMLVideoElement): void {
     const now = this.#document.defaultView!.performance.now();
-    let nextFallbackAt = Number.POSITIVE_INFINITY;
+    let nextUpdateAt = Number.POSITIVE_INFINITY;
+    let nextVideo: HTMLVideoElement | undefined;
     for (const surface of this.#nodeLayer.querySelectorAll<HTMLElement>(
       "[data-playable-surface]",
     )) {
       const root = surface.shadowRoot;
       if (!root) continue;
-      const isWaiting = Boolean(
-        this.#stage(root)?.hasAttribute("data-putenggame-awaiting-input"),
+      surface.toggleAttribute(
+        "data-playable-editing",
+        this.isPicking && !this.#picking?.previewTiming,
       );
+      const stage = this.#stage(root);
+      const isWaiting = stage?.hasAttribute("data-putenggame-awaiting-input");
+      const checkInputWait = stage && !this.#playerPaused && !this.#choosingAgain.has(surface) &&
+        (isWaiting || this.#pendingInputWait.has(surface));
+      const controlSelector = '[data-signal], [data-putenggame-motion-mode="interactive"], [data-putenggame-show-after-video-end]';
+      let pendingControlTiming = false;
       const effectiveNow = this.#surfacePausedAt.get(surface) ?? now;
       const backdrop = root.querySelector<HTMLElement>(
         '[data-media="backdrop"]',
@@ -3117,6 +3192,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         backdrop?.tagName.toLowerCase() === "video"
           ? (backdrop as HTMLVideoElement)
           : backdrop?.querySelector<HTMLVideoElement>("video");
+      surface.toggleAttribute(
+        "data-playable-timing-paused",
+        this.isPicking || this.#playerPaused || Boolean(video?.paused),
+      );
       const currentTime =
         video && Number.isFinite(video.currentTime)
           ? video.currentTime
@@ -3124,9 +3203,35 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
               0,
               (effectiveNow - (this.#surfaceStartedAt.get(surface) ?? now)) / 1000,
             );
+      // timeupdate alone can be a quarter second late. Schedule only the
+      // next boundary, then read the media clock again before changing state.
+      const rate = !video ? 1 : !video.paused && !video.seeking && video.readyState >= 3
+        ? video.playbackRate
+        : 0;
+      const schedule = (time: number | undefined) => {
+        if (
+          time === undefined ||
+          time <= currentTime ||
+          rate <= 0 ||
+          this.#surfacePausedAt.has(surface)
+        ) return;
+        const at = now + (time - currentTime) * 1000 / rate;
+        if (at < nextUpdateAt) {
+          nextUpdateAt = at;
+          nextVideo = video ?? undefined;
+        }
+      };
+      const videoEnded = video && videoAtEnd(video);
+      const playingThrough = video && video === advancingVideo && !video.seeking &&
+        (!video.paused || video.ended) && !this.isPicking && !this.#playerPaused;
       for (const element of root.querySelectorAll<HTMLElement>(
         "[style*='--putenggame-appear-at'], [style*='--putenggame-disappear-at'], [data-putenggame-show-after-video-end]",
       )) {
+        // A Back preset may still carry a timed window that expires before the last frame.
+        if (element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.showAfterVideoEnd)) {
+          element.toggleAttribute("data-playable-timing-hidden", !videoEnded);
+          continue;
+        }
         const style = this.#document.defaultView!.getComputedStyle(element);
         const appearAt = parseDelaySeconds(
           element.style.getPropertyValue("--putenggame-appear-at") ||
@@ -3136,56 +3241,67 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           element.style.getPropertyValue("--putenggame-disappear-at") ||
           style.getPropertyValue("--putenggame-disappear-at");
         const disappearAt = parseOptionalTimingSeconds(rawDisappearAt);
-        if (!this.#authoringMode && !video && !isWaiting) {
-          const startedAt = this.#surfaceStartedAt.get(surface) ?? now;
-          if (appearAt > currentTime)
-            nextFallbackAt = Math.min(
-              nextFallbackAt,
-              startedAt + appearAt * 1000,
-            );
-          if (disappearAt !== undefined && disappearAt > currentTime)
-            nextFallbackAt = Math.min(
-              nextFallbackAt,
-              startedAt + disappearAt * 1000,
-            );
+        schedule(appearAt);
+        schedule(disappearAt);
+        const expired = disappearAt !== undefined && currentTime >= disappearAt &&
+          !element.hasAttribute(PLAYABLE_MOTION_HOLDING_ATTRIBUTE);
+        // A permanent choice must not freeze the clock for other choices in this step.
+        if (
+          checkInputWait && !pendingControlTiming &&
+          (currentTime < appearAt || (disappearAt !== undefined && !expired)) &&
+          !element.closest("[data-playable-step-hidden]") &&
+          (element.matches(controlSelector) || element.querySelector(controlSelector))
+        ) {
+          pendingControlTiming = true;
         }
-        const videoEnded =
-          Boolean(
-            video &&
-              (video.ended ||
-                (Number.isFinite(video.duration) &&
-                  video.duration > 0 &&
-                  currentTime >= video.duration - 0.05)),
-          );
         const hidden =
-          !this.#authoringMode &&
-          ((element.hasAttribute(
-            PLAYABLE_MOTION_ATTRIBUTES.showAfterVideoEnd,
-          ) &&
-            !videoEnded) ||
           currentTime < appearAt ||
-          (disappearAt !== undefined &&
-            currentTime >= disappearAt &&
-            !element.hasAttribute(PLAYABLE_MOTION_HOLDING_ATTRIBUTE)) ||
-          (disappearAt !== undefined && disappearAt <= appearAt));
+          expired ||
+          (disappearAt !== undefined && disappearAt <= appearAt);
+        const wasVisible = !element.hasAttribute("data-playable-timing-hidden");
         element.toggleAttribute("data-playable-timing-hidden", hidden);
+        if (
+          element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind) === "swipe-button" &&
+          ((!wasVisible && !hidden) ||
+            (wasVisible && expired && playingThrough && !element.closest("[data-playable-step-hidden]")))
+        )
+          element.dispatchEvent(
+            new this.#document.defaultView!.Event(PLAYABLE_MOTION_WINDOW_EVENT),
+          );
+      }
+      if (stage && checkInputWait) {
+        const controls = stage.querySelectorAll(controlSelector);
+        const available = !pendingControlTiming && (!controls.length || Array.from(controls).some(
+          (control) => !control.closest("[data-playable-timing-hidden], [data-playable-step-hidden]"),
+        ));
+        if (available && !isWaiting) {
+          this.#pendingInputWait.delete(surface);
+          stage.setAttribute("data-putenggame-awaiting-input", "");
+          this.#pauseSurface(surface, root);
+          return;
+        } else if (!available && isWaiting) {
+          this.#pendingInputWait.add(surface);
+          this.#resumeSurface(surface, root, stage);
+          return;
+        }
       }
     }
+    if (this.#picking?.previewTiming) this.#picking.refresh();
     if (this.#timingTimer !== undefined)
       this.#document.defaultView!.clearTimeout(this.#timingTimer);
-    this.#timingTimer = Number.isFinite(nextFallbackAt)
+    this.#timingTimer = Number.isFinite(nextUpdateAt)
       ? this.#document.defaultView!.setTimeout(
           () => {
             this.#timingTimer = undefined;
-            this.#updateTimedVisibility();
+            this.#updateTimedVisibility(nextVideo);
           },
-          Math.max(0, nextFallbackAt - now),
+          Math.max(nextVideo ? 16 : 0, nextUpdateAt - now),
         )
       : undefined;
   }
 
-  #emitMediaState(video: HTMLVideoElement | undefined): void {
-    this.#updateTimedVisibility();
+  #emitMediaState(video: HTMLVideoElement | undefined, advancingVideo?: HTMLVideoElement): void {
+    this.#updateTimedVisibility(advancingVideo);
     if (!video) {
       this.#mediaListener?.({ currentTime: 0, duration: 0, paused: true });
       return;
@@ -3195,6 +3311,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       currentTime: Number.isFinite(video.currentTime) ? video.currentTime : 0,
       duration: Number.isFinite(video.duration) ? video.duration : 0,
       paused: video.paused,
+      ...(this.#isRestoredChoice(video) ? { awaitingChoice: true } : {}),
       ...(backdrop?.dataset.asset ? { backdropAssetId: backdrop.dataset.asset } : {}),
     });
   }
@@ -4098,6 +4215,33 @@ function holdsSourceText(element: Element): boolean {
   );
 }
 
+function waitForBackdrop(root: ShadowRoot): Promise<void> | undefined {
+  const media = root.querySelector<HTMLVideoElement | HTMLImageElement>(
+    '.backdrop[data-media="backdrop"][data-asset] > :is(video, img)',
+  );
+  const view = root.ownerDocument.defaultView!;
+  if (!media) return;
+  const video = media instanceof view.HTMLVideoElement;
+  if (video ? media.readyState >= 2 || media.error : media.complete) return;
+  const event = video ? "loadeddata" : "load";
+  return new Promise((resolve) => {
+    const done = () => {
+      view.clearTimeout(timer);
+      media.removeEventListener(event, done);
+      media.removeEventListener("error", done);
+      resolve();
+    };
+    // A broken or unsupported asset must never lock navigation.
+    const timer = view.setTimeout(done, 3000);
+    media.addEventListener(event, done);
+    media.addEventListener("error", done);
+  });
+}
+
+function videoAtEnd(video: HTMLVideoElement): boolean {
+  return video.ended || (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration);
+}
+
 function parseDelaySeconds(value: string): number {
   const match = /(-?(?:\d+\.?\d*|\.\d+))\s*(ms|s)?/i.exec(value.trim());
   if (!match) return 0;
@@ -4114,7 +4258,7 @@ function parseDelaySeconds(value: string): number {
 function parseOptionalTimingSeconds(value: string): number | undefined {
   if (!value.trim()) return undefined;
   const seconds = parseDelaySeconds(value);
-  return seconds <= 3600 ? seconds : undefined;
+  return seconds <= 3600 ? normalizePlayableEndSeconds(seconds) : undefined;
 }
 
 const BLOCKED_PICK_EVENTS = [

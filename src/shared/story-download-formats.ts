@@ -9,6 +9,7 @@ export const STORY_EXPORT_FORMATS = [
   ...RESOURCE_EXPORT_FORMATS,
   "tomato-handoff",
   "douyin-mini-app",
+  "web-playtest",
 ] as const;
 export type StoryExportFormat = (typeof STORY_EXPORT_FORMATS)[number];
 

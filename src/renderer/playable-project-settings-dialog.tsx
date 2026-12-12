@@ -28,6 +28,7 @@ const exportCopy = {
   "all-assets": ["storySettings.exportResources", "storySettings.exportResourcesHint"],
   "tomato-handoff": ["storySettings.exportTomato", "storySettings.exportTomatoHint"],
   "douyin-mini-app": ["storySettings.exportDouyin", "storySettings.exportDouyinHint"],
+  "web-playtest": ["storySettings.exportWebPlaytest", "storySettings.exportWebPlaytestHint"],
 } as const satisfies Record<StoryExportFormat, readonly [string, string]>;
 
 export interface StoryExportStage {

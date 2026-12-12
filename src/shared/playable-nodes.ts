@@ -25,7 +25,7 @@ export type PlayableAssetSource =
 export interface PlayableAssetDefinition {
   type: PlayableAssetType;
   source: PlayableAssetSource;
-  /** Optional browser rendition. Downloads and exports still use source. */
+  /** Browser playtests may use this rendition. Other exports keep the source. */
   browserPreviewAssetId?: string;
 }
 

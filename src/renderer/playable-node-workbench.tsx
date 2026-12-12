@@ -115,7 +115,10 @@ import {
   type PlayableMotionConfig,
   type PlayableMotionKind,
 } from "../shared/playable-motion.js";
-import { interactionTimingEditsAreUnchanged } from "../shared/playable-move.js";
+import {
+  interactionTimingEditsAreUnchanged,
+  normalizePlayableEndSeconds,
+} from "../shared/playable-move.js";
 import { parsePlayableSourceLocation } from "../shared/playable-text-edit.js";
 import { readLanguage, t, translateText } from "./i18n.js";
 
@@ -2066,7 +2069,9 @@ export function PlayableNodeWorkbench({
         <div className="playable-preview-stage-overlay has-timeline">
           <PreviewTimeline
             state={mediaState}
-            onSeek={(time) => setMediaCommand({ command: "seek", time })}
+            onSeek={(time) =>
+              setMediaCommand({ command: "seek", time, previewTiming: true })
+            }
             onTogglePlay={() => {
               setTool("play");
               setMediaCommand({
@@ -2720,6 +2725,7 @@ export function PreviewToolbar({
     setAssetScaleXDraft(savedAssetScaleX);
     setAssetScaleYDraft(savedAssetScaleY);
   }, [assetSelectionKey, savedAssetScaleX, savedAssetScaleY]);
+  const timingSelectionKey = interactionSelection ? playablePickKey(interactionSelection.pick) : "";
   const delayMinutes = interactionSelection
     ? Math.floor(interactionSelection.delaySeconds / 60)
     : 0;
@@ -2747,40 +2753,18 @@ export function PreviewToolbar({
       disappearMinutes: endMinutes,
       disappearSeconds: endSeconds,
     });
-  }, [delayMinutes, delaySeconds, endMinutes, endSeconds]);
+  }, [timingSelectionKey, delayMinutes, delaySeconds, endMinutes, endSeconds]);
+  const draftStart = Number(timingDraft.appearMinutes) * 60 + Number(timingDraft.appearSeconds);
+  const draftEnd = normalizePlayableEndSeconds(
+    Number(timingDraft.disappearMinutes) * 60 + Number(timingDraft.disappearSeconds),
+  );
   const commitTimingDraft = (property: "appear" | "disappear") => {
     if (motionSelection?.tag === "button") return;
-    const minutes = Number(
-      property === "appear"
-        ? timingDraft.appearMinutes || 0
-        : timingDraft.disappearMinutes || 0,
-    );
-    const secondsValue =
-      property === "appear"
-        ? timingDraft.appearSeconds
-        : timingDraft.disappearSeconds;
-    if (
-      property === "disappear" &&
-      !timingDraft.disappearMinutes &&
-      !secondsValue
-    ) {
-      if (interactionSelection?.endSeconds === undefined) return;
-      onInteractionTiming("disappear", undefined);
-      return;
-    }
-    const seconds = Number(secondsValue || 0);
-    const nextTime = minutes * 60 + seconds;
-    if (
-      property === "appear" &&
-      interactionSelection?.delaySeconds === nextTime
-    )
-      return;
-    if (
-      property === "disappear" &&
-      interactionSelection?.endSeconds === nextTime
-    )
-      return;
-    if (Number.isFinite(minutes) && Number.isFinite(seconds))
+    const savedTime = property === "appear"
+      ? interactionSelection?.delaySeconds
+      : interactionSelection?.endSeconds;
+    const nextTime = property === "appear" ? draftStart : draftEnd;
+    if (nextTime !== savedTime && (nextTime === undefined || Number.isFinite(nextTime)))
       onInteractionTiming(property, nextTime);
   };
   const timingControls =
@@ -2861,9 +2845,7 @@ export function PreviewToolbar({
           />
           <span>{t("playableWorkbench.secondsShort")}</span>
         </label>
-        {interactionSelection.endSeconds === undefined ? (
-          <small>{t("playableWorkbench.leaveBlankToKeepVisible")}</small>
-        ) : null}
+        <small>{t("playableWorkbench.leaveBlankToKeepVisible")}</small>
       </div>
     ) : null;
   const selectedElementScaleControl =
@@ -3043,18 +3025,10 @@ export function PreviewToolbar({
             playablePickKey(interactionSelection.pick) ===
               playablePickKey(motionSelection)
           ) {
-            const appearSeconds =
-              Number(timingDraft.appearMinutes || 0) * 60 +
-              Number(timingDraft.appearSeconds || 0);
-            const disappearSeconds =
-              timingDraft.disappearMinutes || timingDraft.disappearSeconds
-                ? Number(timingDraft.disappearMinutes || 0) * 60 +
-                  Number(timingDraft.disappearSeconds || 0)
-                : undefined;
             const timingSaved = await onInteractionTiming(
               "both",
-              appearSeconds,
-              disappearSeconds,
+              draftStart,
+              draftEnd,
             );
             if (timingSaved === false) return;
           }

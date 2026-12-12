@@ -1186,6 +1186,44 @@ it("keeps a disappearance-time draft editable until the full value is committed"
   expect(onInteractionTiming).toHaveBeenCalledWith("both", 12.5, 20);
 });
 
+it.each([
+  ["0", "0", undefined],
+  ["", "", undefined],
+  ["", "0", undefined],
+  ["2", "0", 120],
+  ["1", "20.5", 80.5],
+] as const)("applies a choice at 1:19 with hide time %s:%s", async (minutes, seconds, end) => {
+  const pick = {
+    nodeId: "start", source: "nodes/start/index.html:1:1",
+    cssPath: "button", tag: "button", text: "Choice",
+    box: { x: 0, y: 0, width: 100, height: 40 },
+  };
+  const onInteractionTiming = vi.fn(async () => true);
+  const onApplyMotion = vi.fn(async () => {});
+  await act(async () => root.render(
+    <PreviewToolbar
+      tool="select" disabled={false} picks={1}
+      interactionSelection={{ pick, delaySeconds: 79, endSeconds: 82, inPlace: true }}
+      motionSelection={pick} motionSignals={[]}
+      mediaState={{ currentTime: 82, duration: 125, paused: true }}
+      onMediaCommand={vi.fn()} onTool={vi.fn()}
+      onInteractionTiming={onInteractionTiming} onApplyMotion={onApplyMotion}
+    />,
+  ));
+  for (const [unit, value] of [["分钟", minutes], ["秒", seconds]]) {
+    const input = container.querySelector<HTMLInputElement>(`[aria-label="消失时间（${unit}）"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+  }
+  expect(onInteractionTiming).not.toHaveBeenCalled();
+  await act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  expect(onInteractionTiming).toHaveBeenCalledExactlyOnceWith("both", 79, end);
+  expect(onApplyMotion).toHaveBeenCalledOnce();
+});
+
 it("does not submit unchanged timing fields when they lose focus", async () => {
   const onInteractionTiming = vi.fn();
   const selection: PlayableInteractionSelection = {

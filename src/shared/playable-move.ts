@@ -26,6 +26,11 @@ export interface PlayableTransform {
   originY?: number;
 }
 
+/** A hide time of 00:00 clears the deadline. A start time of 00:00 is valid. */
+export function normalizePlayableEndSeconds(seconds: number | undefined): number | undefined {
+  return seconds === 0 ? undefined : seconds;
+}
+
 export function interactionTimingEditsAreUnchanged(
   current: readonly { delaySeconds: number; endSeconds?: number }[],
   next: readonly { delaySeconds: number; endSeconds?: number }[],
@@ -390,18 +395,15 @@ export function setPlayableElementTiming(
   disappearAtSeconds?: number,
 ): string | undefined {
   const roundedAppearAt = roundDelay(appearAtSeconds);
-  const roundedDisappearAt =
-    disappearAtSeconds === undefined
-      ? undefined
-      : roundDelay(disappearAtSeconds);
+  const endSeconds = normalizePlayableEndSeconds(disappearAtSeconds);
   if (
     !Number.isFinite(appearAtSeconds) ||
     appearAtSeconds < 0 ||
     appearAtSeconds > 3600 ||
-    (disappearAtSeconds !== undefined &&
-      (!Number.isFinite(disappearAtSeconds) ||
-        disappearAtSeconds > 3600 ||
-        roundedDisappearAt! <= roundedAppearAt))
+    (endSeconds !== undefined &&
+      (!Number.isFinite(endSeconds) ||
+        endSeconds > 3600 ||
+        roundDelay(endSeconds) <= roundedAppearAt))
   )
     return undefined;
 
@@ -421,7 +423,7 @@ export function setPlayableElementTiming(
         location,
         tag,
         "--putenggame-disappear-at",
-        roundedDisappearAt === undefined ? undefined : `${roundedDisappearAt}s`,
+        endSeconds === undefined ? undefined : `${roundDelay(endSeconds)}s`,
       );
 }
 

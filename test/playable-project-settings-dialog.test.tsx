@@ -122,7 +122,7 @@ describe("Playable project settings dialog", () => {
     ).toBe(false);
   });
 
-  it.each(["video-assets", "ui-assets", "all-assets", "tomato-handoff"] as const)(
+  it.each(["video-assets", "ui-assets", "all-assets", "tomato-handoff", "web-playtest"] as const)(
     "exports the selected %s format",
     async (format) => {
     const onExport = vi.fn(async () => {});
@@ -154,7 +154,7 @@ describe("Playable project settings dialog", () => {
     },
   );
 
-  it("offers the asset, Tomato handoff and Douyin exports in order", async () => {
+  it("appends Web playtest without changing the existing export order or default", async () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
@@ -170,8 +170,11 @@ describe("Playable project settings dialog", () => {
       ),
     );
     expect(Array.from(container.querySelectorAll<HTMLInputElement>('.playable-settings-export-scroll input[type="radio"]'), (input) => input.value)).toEqual([
-      "video-assets", "ui-assets", "all-assets", "tomato-handoff", "douyin-mini-app",
+      "video-assets", "ui-assets", "all-assets", "tomato-handoff", "douyin-mini-app", "web-playtest",
     ]);
+    expect(container.querySelector<HTMLInputElement>('[name="playable-export-format"]:checked')?.value).toBe("video-assets");
+    expect(container.textContent).toContain("网页试玩包（ZIP）");
+    expect(container.textContent).toContain("start-game.bat");
   });
 
   it("keeps the export of unconnected exits opt-in and uses the same download flow", async () => {

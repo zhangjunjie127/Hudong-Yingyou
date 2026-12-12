@@ -33,10 +33,12 @@ vi.doMock(path.resolve("src/renderer/playable-player.tsx"), () => ({
   createMemoryStorage: () => window.localStorage,
   NodePlayer: ({
     definition,
+    showPlaybackControls,
     onSnapshot,
     onDiagnostic,
   }: {
     definition: NodePlayerDefinition;
+    showPlaybackControls?: boolean;
     onSnapshot: (value: NodeRuntimeSnapshot) => void;
     onDiagnostic: (message: string) => void;
   }) => {
@@ -56,7 +58,7 @@ vi.doMock(path.resolve("src/renderer/playable-player.tsx"), () => ({
       });
     }, [node, onSnapshot]);
     return (
-      <div data-testid="player" data-node={node}>
+      <div data-testid="player" data-node={node} data-timeline={showPlaybackControls}>
         {definition.graph.title}
         <button onClick={() => setNode("lobby")}>Go to lobby</button>
         <button onClick={() => onDiagnostic("A test error")}>
@@ -161,6 +163,7 @@ it("keeps the running scene through rotation and failed updates, then loads chan
     ),
   );
   await settle();
+  expect(container.querySelector('[data-testid="player"]')?.getAttribute("data-timeline")).toBe("true");
   expect(chat.surface?.context.text).toContain("Playtest preview");
   expect(chat.surface?.references.map((reference) => reference.path)).toContain(
     "nodes/menu/index.html",

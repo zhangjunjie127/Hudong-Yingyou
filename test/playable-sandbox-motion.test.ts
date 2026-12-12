@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { PlayableNodeContext } from "../src/shared/playable-nodes.js";
 import { DocumentPlayableSurfaceHost } from "../src/shared/playable-sandbox.js";
+import { MemoryPlayableSaveStore, NodeRuntime } from "../src/shared/playable-runtime.js";
+import { createNodeGraphFixture } from "./playable-fixture.js";
 import {
   insertPlayableButtonPreset,
   PLAYABLE_MOTION_ATTRIBUTES,
@@ -17,6 +19,95 @@ afterEach(() => {
   host?.destroy();
   host = undefined;
   document.body.replaceChildren();
+});
+
+it("keeps the old scene until the next backdrop is ready without exposing the placeholder", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const video = document.createElement("video");
+  Object.defineProperty(video, "readyState", { value: 0, configurable: true });
+  const context = {
+    assets: { url: () => "" }, state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: async () => {}, back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">;
+  host = new DocumentPlayableSurfaceHost(document, async () => ({
+    mount: ({ root }: PlayableNodeContext) => { root.querySelector("[data-asset]")?.append(video); },
+  }));
+  const surface = {
+    id: "previous",
+    html: '<main class="has-backdrop"><div class="backdrop is-night" data-media="backdrop"></div></main>',
+    css: ".backdrop.is-night { background-image: linear-gradient(red, blue); }",
+    javascript: "", inputs: [],
+  };
+  const previous = await host.mountNode(surface, context);
+  const placeholder = document.querySelector('[data-playable-surface="previous"]')!.shadowRoot!.querySelector(".backdrop")!;
+  expect(getComputedStyle(placeholder).backgroundImage).toContain("gradient");
+  let committed = false;
+  const next = host.mountNode({
+    ...surface, id: "next",
+    html: surface.html.replace('data-media="backdrop"', 'data-media="backdrop" data-asset="clip" data-type="video"'),
+  }, context).then(() => { committed = true; });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const backdrop = document.querySelector('[data-playable-surface="next"]')!.shadowRoot!.querySelector(".backdrop")!;
+  expect(getComputedStyle(backdrop).backgroundImage).not.toContain("gradient");
+  expect(committed).toBe(false);
+  video.dispatchEvent(new Event("loadeddata"));
+  await next;
+  expect(committed).toBe(true);
+  await previous.destroy();
+  expect(video.isConnected).toBe(true);
+});
+
+it("does not strand a new scene's buttons when the backdrop image fails to load", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const context = {
+    assets: { url: () => "" }, state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: vi.fn(async () => {}), back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">;
+  const image = document.createElement("img");
+  Object.defineProperty(image, "complete", { value: false });
+  host = new DocumentPlayableSurfaceHost(document, async () => ({
+    mount: ({ root }: PlayableNodeContext) => { root.querySelector("[data-asset]")?.append(image); },
+  }));
+  const surface = { id: "previous", html: "<main></main>", css: "", javascript: "", inputs: [] };
+  const previous = await host.mountNode(surface, context);
+  const next = host.mountNode({
+    ...surface, id: "next",
+    html: `<main><div class="backdrop" data-media="backdrop" data-asset="photo" data-type="image"></div>
+      <button data-signal="next" data-putenggame-button-preset>Next</button></main>`,
+  }, context);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  image.dispatchEvent(new Event("error"));
+  await next;
+  await previous.destroy();
+  const root = document.querySelector('[data-playable-surface="next"]')!.shadowRoot!;
+  root.querySelector("button")!.click();
+  expect(context.navigation.emit).toHaveBeenCalledExactlyOnceWith("next");
+}, 1500);
+
+it("follows the connected swipe failure exit even in a continue-without-input scene", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const fail = vi.fn(async () => {});
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+  const html = `<main data-putenggame-no-input-mode="continue" data-putenggame-continue-without-input="true">
+    <button data-signal="go" data-putenggame-button-preset data-putenggame-button-theme="industrial"
+      data-putenggame-motion="swipe-button" data-putenggame-motion-mode="interactive"
+      data-putenggame-motion-duration="1" data-putenggame-motion-interaction="swipe-left"
+      data-putenggame-motion-swipe-behavior="two-way" data-putenggame-motion-timeout="wrong">Swipe</button>
+  </main>`;
+  await host.mountNode({ id: "swipe-exit", html, css: "", javascript: "", inputs: [] }, {
+    assets: { url: () => "" }, state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: async () => {}, back: async () => {}, fail, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">);
+  const button = document.querySelector('[data-playable-surface="swipe-exit"]')!.shadowRoot!.querySelector("button")!;
+  button.dispatchEvent(new PointerEvent("pointerdown", { clientX: 10, bubbles: true }));
+  button.dispatchEvent(new PointerEvent("pointerup", { clientX: 15, bubbles: true }));
+  expect(fail).toHaveBeenCalledExactlyOnceWith("wrong");
 });
 
 it("lets authored video clicks reach the scene without opening fullscreen media", async () => {
@@ -805,6 +896,250 @@ it("replaces an existing button with one pulsing frame, even while waiting for i
   expect(button.style.backgroundImage.includes(INDUSTRIAL_BUTTON_ART.optionDefault)).toBe(true);
 });
 
+it.each(["replace", "push", "direct", "continue"] as const)(
+  "plays a branch to the end and holds the previous timed choices until reselected (%s)",
+  async (mode) => {
+    Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+    Object.defineProperty(window, "top", { configurable: true, value: {} });
+    const graph = createNodeGraphFixture();
+    graph.edges = graph.edges.filter((edge) => edge.source.nodeId === "menu");
+    graph.edges[0]!.mode = mode === "push" ? "push" : "replace";
+    const surface = (id: string, buttons: string) => ({
+      id, javascript: "", css: "", inputs: [],
+      html: `<main data-putenggame-no-input-mode="wait">
+        <div data-media="backdrop" data-asset="clip" data-type="video"></div>
+        ${buttons}</main>`,
+    });
+    const menu = surface("menu", ["start", "inspect"].map((signal) =>
+      `<button data-signal="${signal}" data-putenggame-button-preset
+        style="--putenggame-appear-at:79s;--putenggame-disappear-at:82s">${signal}</button>`,
+    ).join(""));
+    const lobby = surface("lobby", `<button data-putenggame-button-preset
+      style="--putenggame-appear-at:52s;--putenggame-disappear-at:55s"
+      data-putenggame-button-action="back" data-putenggame-show-after-video-end>Back</button>`);
+    const archive = surface("archive", "");
+    let session: PlayableNodeContext["session"];
+    host = new DocumentPlayableSurfaceHost(document, async () => ({
+      mount: (context: PlayableNodeContext) => {
+        session = context.session;
+        const video = document.createElement("video");
+        let paused = false;
+        Object.defineProperties(video, {
+          currentTime: { value: 0, writable: true },
+          duration: { value: 83 },
+          paused: { get: () => paused },
+          pause: { value: () => { paused = true; } },
+          play: { value: async () => { paused = false; video.dispatchEvent(new Event("play")); } },
+        });
+        context.root.querySelector("[data-media]")!.append(video);
+      },
+    }));
+    const options = {
+      graph, compiled: { version: 1 as const, nodes: { menu, lobby, archive } },
+      graphSignature: "timed-choice", surfaceHost: host, assetUrls: {},
+      saveStore: new MemoryPlayableSaveStore(),
+    };
+    let runtime = new NodeRuntime({ ...options, startNodeId: mode === "direct" ? "lobby" : "menu" });
+    const scene = (id: string) => document.querySelector(`[data-playable-surface="${id}"]`)!.shadowRoot!;
+    const entered = async (id: string) => vi.waitFor(() => {
+      expect(runtime.snapshot()).toMatchObject({ currentNodeId: id, status: "running", errors: [] });
+    });
+    try {
+      await runtime.start();
+      if (mode !== "direct") host.controlMedia({ command: "seek", time: 80.5 });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (mode !== "direct" || attempt > 0)
+          scene("menu").querySelector<HTMLButtonElement>('[data-signal="start"]')!.click();
+        await entered("lobby");
+        if (mode === "continue" && attempt === 0) {
+          await runtime.dispose();
+          runtime = new NodeRuntime(options);
+          await runtime.start();
+          await session!.continue();
+          await entered("lobby");
+        }
+        const video = scene("lobby").querySelector("video")!;
+        const back = scene("lobby").querySelector("button")!;
+        expect(video.paused).toBe(false);
+        expect(back.hasAttribute("data-playable-timing-hidden")).toBe(true);
+        host.controlMedia({ command: "seek", time: 54 });
+        expect(back.hasAttribute("data-playable-timing-hidden")).toBe(true);
+        expect(video.paused).toBe(false);
+        video.currentTime = video.duration;
+        video.dispatchEvent(new Event("ended"));
+        expect(back.hasAttribute("data-playable-timing-hidden")).toBe(false);
+        host.controlMedia({ command: "seek", time: 54 });
+        expect(back.hasAttribute("data-playable-timing-hidden")).toBe(true);
+        host.controlMedia({ command: "seek", time: video.duration });
+        expect(back.hasAttribute("data-playable-timing-hidden")).toBe(false);
+        back.click();
+        await entered("menu");
+        const restored = scene("menu").querySelector("video")!;
+        expect(restored.currentTime).toBe(mode === "direct" ? 79 : 80.5);
+        expect(restored.paused).toBe(true);
+        const listener = vi.fn();
+        host.setMediaStateListener(listener);
+        expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ awaitingChoice: true }));
+        host.controlMedia({ command: "seek", time: 0 });
+        host.controlMedia({ command: "play" });
+        expect(restored.currentTime).toBe(mode === "direct" ? 79 : 80.5);
+        expect(restored.paused).toBe(true);
+        // A rejected autoplay can retry muted after the host has already paused it.
+        await restored.play();
+        expect(restored.paused).toBe(true);
+        host.setPlayerPaused(true);
+        host.setPlayerPaused(false);
+        expect(restored.paused).toBe(true);
+        expect(scene("menu").querySelectorAll("button:not([data-playable-timing-hidden])")).toHaveLength(2);
+        expect(runtime.snapshot().backStack).toEqual([]);
+      }
+      scene("menu").querySelector<HTMLButtonElement>('[data-signal="inspect"]')!.click();
+      await entered("archive");
+      expect(await options.saveStore.load()).not.toHaveProperty("branchChoice");
+    } finally {
+      await runtime.dispose();
+    }
+  },
+);
+
+it.each(["wait", "continue"])("expires each timed choice without hiding the open-ended choice (%s)", async (mode) => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const emit = vi.fn(async () => {});
+  const video = document.createElement("video");
+  let paused = false;
+  Object.defineProperties(video, {
+    currentTime: { value: 0, writable: true },
+    duration: { value: 10 },
+    paused: { get: () => paused },
+    pause: { value: () => { paused = true; } },
+    play: { value: async () => {
+      if (video.currentTime >= video.duration) video.currentTime = 0;
+      paused = false;
+    } },
+  });
+  host = new DocumentPlayableSurfaceHost(document, async () => ({
+    mount: ({ root }: PlayableNodeContext) => { root.querySelector("[data-media]")!.append(video); },
+  }));
+  const html = `<main data-putenggame-no-input-mode="${mode}">
+    <div data-media="backdrop" data-type="video"></div>
+    <button data-signal="stay" data-putenggame-button-preset>Stay</button>
+    <button data-signal="open" data-putenggame-button-preset style="--putenggame-appear-at:4s;--putenggame-disappear-at:0s">Open</button>
+    <button data-signal="first" data-putenggame-button-preset style="--putenggame-appear-at:2s;--putenggame-disappear-at:5s">First</button>
+    <button data-signal="second" data-putenggame-button-preset style="--putenggame-appear-at:4s;--putenggame-disappear-at:8s">Second</button>
+  </main>`;
+  await host.mountNode({ id: "choices", html, css: "", javascript: "", inputs: [] }, {
+    assets: { url: () => "" }, state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit, back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">);
+  const root = document.querySelector('[data-playable-surface="choices"]')!.shadowRoot!;
+  const visible = () => Array.from(root.querySelectorAll("button:not([data-playable-timing-hidden])"), b => b.textContent);
+  expect(visible()).toEqual(["Stay"]);
+  for (const [time, choices] of [
+    [2, ["Stay", "First"]],
+    [4, ["Stay", "Open", "First", "Second"]],
+    [5, ["Stay", "Open", "Second"]],
+    [8, ["Stay", "Open"]],
+  ] as const) {
+    expect(video.paused).toBe(false);
+    video.currentTime = time;
+    video.dispatchEvent(new Event("timeupdate"));
+    expect(visible()).toEqual(choices);
+  }
+  expect(video.paused).toBe(mode === "wait");
+  host.controlMedia({ command: "seek", time: 4 });
+  expect(visible()).toEqual(["Stay", "Open", "First", "Second"]);
+  expect(video.paused).toBe(false);
+  video.currentTime = video.duration;
+  video.dispatchEvent(new Event("ended"));
+  expect(visible()).toEqual(["Stay", "Open"]);
+  expect(emit).not.toHaveBeenCalled();
+  const stay = root.querySelector<HTMLButtonElement>('[data-signal="stay"]')!;
+  stay.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  expect(video.currentTime).toBe(video.duration);
+  stay.click();
+  expect(emit).toHaveBeenCalledExactlyOnceWith("stay");
+});
+
+it.each([false, true])("lets a waiting video reach its timed swipe (has deadline: %s)", async (hasDeadline) => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const pause = vi.fn();
+  const play = vi.fn(async () => {});
+  const fail = vi.fn(async () => {});
+  host = new DocumentPlayableSurfaceHost(document, async () => ({
+    mount: ({ root }: PlayableNodeContext) => {
+      const video = document.createElement("video");
+      Object.defineProperties(video, {
+        currentTime: { value: 0, writable: true },
+        duration: { value: 96 },
+        paused: { get: () => pause.mock.calls.length > play.mock.calls.length },
+        pause: { value: pause },
+        play: { value: play },
+      });
+      root.querySelector("[data-media]")!.append(video);
+    },
+  }));
+  const html = `<main data-putenggame-no-input-mode="wait">
+    <div data-media="backdrop" data-type="video"></div>
+    <button data-signal="go" data-putenggame-button-preset data-putenggame-button-theme="industrial"
+      style="--putenggame-appear-at: 93s; ${hasDeadline ? "--putenggame-disappear-at: 96s" : ""}"
+      data-putenggame-motion="swipe-button" data-putenggame-motion-mode="interactive"
+      data-putenggame-motion-duration="1" data-putenggame-motion-interaction="swipe-left"
+      data-putenggame-motion-timeout-duration="3" data-putenggame-motion-timeout="wrong">Swipe</button>
+    </main>`;
+  await host.mountNode({ id: "timed-swipe", html, css: "", javascript: "", inputs: [] }, {
+    assets: { url: () => "" },
+    state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit: async () => {}, back: async () => {}, fail, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">);
+  const root = document.querySelector('[data-playable-surface="timed-swipe"]')!.shadowRoot!;
+  const button = root.querySelector("button")!;
+  const stage = root.querySelector("main")!;
+  const rail = button.querySelector<HTMLElement>("[data-putenggame-swipe-rail]")!;
+  const thumb = button.querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")!;
+  expect(pause).not.toHaveBeenCalled();
+  expect(rail.style.visibility).not.toBe("visible");
+  expect(thumb.style.visibility).not.toBe("visible");
+  for (const time of [11, 92.99, 93, 95.99, 96, 94, 11]) {
+    host.controlMedia({ command: "seek", time });
+    const inWindow = time >= 93 && (!hasDeadline || time < 96);
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(!inWindow);
+    expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(!hasDeadline && inWindow);
+  }
+  expect(fail).not.toHaveBeenCalled();
+  host.controlMedia({ command: "seek", time: 93 });
+  if (hasDeadline) {
+    const video = root.querySelector("video")!;
+    const fill = rail.querySelector<HTMLElement>("[data-putenggame-swipe-fill]")!;
+    vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({ width: 400 } as DOMRect);
+    button.dispatchEvent(new PointerEvent("pointerdown", { clientX: 400 }));
+    button.dispatchEvent(new PointerEvent("pointermove", { clientX: 224 }));
+    expect(thumb.style.left).toBe("50%");
+    expect(fill.style.clipPath).toBe("inset(0 0 0 50%)");
+    video.currentTime = 96;
+    video.dispatchEvent(new Event("timeupdate"));
+    video.dispatchEvent(new Event("ended"));
+    expect(fail).toHaveBeenCalledExactlyOnceWith("wrong");
+    expect(thumb.style.left).toBe("94%");
+    expect(fill.style.clipPath).toBe("inset(0 0 0 100%)");
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(true);
+    host.controlMedia({ command: "seek", time: 93 });
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    video.currentTime = 96;
+    video.dispatchEvent(new Event("timeupdate"));
+    expect(fail).toHaveBeenCalledTimes(2);
+    expect(pause).not.toHaveBeenCalled();
+    return;
+  }
+  button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(false);
+  host.controlMedia({ command: "seek", time: 94 });
+  expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(false);
+});
+
 it("keeps swipe layers independent through preview image replacement and removal", async () => {
   host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
   await host.mountNode({ id: "swipe", html: "<main></main>", css: "", javascript: "", inputs: [] }, {
@@ -820,6 +1155,7 @@ it("keeps swipe layers independent through preview image replacement and removal
     host!.updateMotion({ sequence: 1, target, config: { ...config, ...extra }, ...transfers });
   const button = () => document.querySelector<HTMLElement>('[data-playable-surface="swipe"]')!.shadowRoot!.getElementById("swipe-button")!;
   const rail = () => button().querySelector<HTMLElement>("[data-putenggame-swipe-rail]")!;
+  const fill = () => rail().querySelector<HTMLElement>("[data-putenggame-swipe-fill]")!;
   const thumb = () => button().querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")!;
   update({});
   expect(rail().style.borderRadius).toBe("999px");
@@ -843,4 +1179,13 @@ it("keeps swipe layers independent through preview image replacement and removal
   update({ swipeAssetId: "rail-a", swipeThumbAssetId: "thumb-b" });
   expect(rail().style.background).toContain("asset:rail-a");
   expect(thumb().style.background).toContain("asset:thumb-b");
+  update({ buttonTheme: "industrial", swipeAssetId: "rail-a", swipeThumbAssetId: "thumb-b" });
+  expect(fill().style.background).toContain("asset:rail-a");
+  expect(fill().style.clipPath).toBe("inset(0 100% 0 0)");
+  expect(thumb().style.background).toContain("asset:thumb-b");
+  update({ buttonTheme: "industrial", swipeThumbAssetId: "thumb-b" });
+  expect(fill().style.background.includes(INDUSTRIAL_BUTTON_ART.swipeRail)).toBe(true);
+  expect(thumb().style.background).toContain("asset:thumb-b");
+  update({ buttonTheme: "industrial" });
+  expect(thumb().style.background.includes(INDUSTRIAL_BUTTON_ART.swipeThumb)).toBe(true);
 });

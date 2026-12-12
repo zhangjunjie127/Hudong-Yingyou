@@ -19,6 +19,7 @@ import type {
 } from "../shared/playable-nodes.js";
 import { annotatePlayableSourceLocations } from "../shared/playable-source-locations.js";
 import { stripRemovedButtonEffectAttributesFromHtml } from "../shared/playable-motion.js";
+import { removeLegacyBackdropOverlay } from "./playable-style.js";
 
 export type NodeCompilerErrorCode =
   | "invalid-graph"
@@ -234,6 +235,7 @@ function workspaceBoundaryPlugin(
   surfaceId: string,
   resolvedFiles: Map<string, Promise<string>>,
 ): { plugin: Plugin; violation?: NodeCompilerError } {
+  const componentsPath = path.join(workspaceRoot, "shared/style/components.css");
   const boundary: { plugin: Plugin; violation?: NodeCompilerError } = {
     plugin: {
       name: "playable-workspace-boundary",
@@ -255,6 +257,14 @@ function workspaceBoundaryPlugin(
               surfaceId,
               args.path,
             );
+            // Previews and direct exports can precede the editor's one-time migration.
+            if (resolved === componentsPath) {
+              return {
+                contents: removeLegacyBackdropOverlay(await readLimitedText(resolved, surfaceId)),
+                loader: "css",
+                resolveDir: path.dirname(resolved),
+              };
+            }
           } catch (cause) {
             if (cause instanceof NodeCompilerError) {
               boundary.violation ??= cause;

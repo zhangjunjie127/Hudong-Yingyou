@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import {
   PLAYABLE_BUTTON_FEEDBACKS,
@@ -6,6 +7,7 @@ import {
   PLAYABLE_BUTTON_PRESET_STYLE,
   PLAYABLE_BUTTON_THEMES,
   PLAYABLE_MOTION_ATTRIBUTES,
+  PLAYABLE_MOTION_WINDOW_EVENT,
   clearPlayableButtonImages,
   insertPlayableButtonPreset,
   replacePlayableSignalButtonText,
@@ -211,6 +213,36 @@ it("does not show a hover state on system swipe-button presets", () => {
   expect(button.style.backgroundImage).toBe(defaultImage);
 
   cleanup();
+});
+
+it("shows the industrial option chevrons only while pressed", async () => {
+  const button = document.createElement("button");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, "industrial");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonVariant, "option");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "button-feedback");
+  const cleanup = mountPlayableMotionElement(button, {} as never);
+  try {
+    // Inspect the artwork itself: the two PNGs can be mislabeled.
+    const hasChevrons = async () => {
+      const base64 = button.style.backgroundImage.match(/base64,([\w+/=]+)/)![1]!;
+      const pixels = await sharp(Buffer.from(base64, "base64"))
+        .extract({ left: 48, top: 48, width: 48, height: 38 })
+        .flatten({ background: "black" })
+        .greyscale()
+        .raw()
+        .toBuffer();
+      return pixels.some((value) => value > 240);
+    };
+    expect(await hasChevrons()).toBe(false);
+    button.dispatchEvent(new Event("pointerenter"));
+    expect(await hasChevrons()).toBe(false);
+    button.dispatchEvent(new Event("pointerdown"));
+    expect(await hasChevrons()).toBe(true);
+    button.dispatchEvent(new Event("pointerup"));
+    expect(await hasChevrons()).toBe(false);
+  } finally {
+    cleanup();
+  }
 });
 
 it("uses industrial click, option and prompt layers", () => {
@@ -2752,6 +2784,111 @@ it("keeps a rectangular swipe button where it was released and ignores clicks", 
   cleanup();
 });
 
+it.each([
+  ["two-way", "swipe-left", 6, 0.5, "failure"],
+  ["two-way", "swipe-left", 6, -1, "failure"],
+  ["two-way", "swipe-left", 6, 1, "success"],
+  ["one-way", "swipe-right", 6, 0.75, "failure"],
+  ["one-way", "swipe-left", 94, -0.5, "failure"],
+  ["one-way", "swipe-left", 94, -1, "success"],
+] as const)("aligns the industrial %s %s layers and requires the opposite endpoint (drag %s, %s)", (behavior, direction, start, fraction, outcome) => {
+  const root = document.createElement("div").attachShadow({ mode: "open" });
+  root.innerHTML = `<button ${motionAttributes({
+    kind: "swipe-button", mode: "interactive", duration: 1, buttonTheme: "industrial",
+    swipeBehavior: behavior, interaction: direction, signal: "correct", timeoutSignal: "incorrect",
+  })}></button>`;
+  const element = root.querySelector("button")!;
+  const emit = vi.fn(async () => {});
+  const fail = vi.fn(async () => {});
+  const cleanup = mountPlayableMotionElement(element, {
+    root, assets: { url: () => "" },
+    state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal },
+    navigation: { emit, fail, back: async () => {}, connected: () => true },
+  });
+  try {
+    const rail = element.querySelector<HTMLElement>("[data-putenggame-swipe-rail]")!;
+    const thumb = element.querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")!;
+    expect(rail.style.aspectRatio).toBe("1026 / 71");
+    expect(parseFloat(thumb.style.width) / 100).toBeCloseTo(114 / 1026, 5);
+    expect(thumb.style.left).toBe(`${start}%`);
+    vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({ width: 400 } as DOMRect);
+    element.dispatchEvent(new PointerEvent("pointerdown", { clientX: 400, clientY: 50 }));
+    element.dispatchEvent(new PointerEvent("pointerup", { clientX: 400 + 352 * fraction, clientY: 50 }));
+    expect(thumb.style.left).toBe(`${outcome === "success" ? 100 - start : start}%`);
+    if (outcome === "success") {
+      expect(emit).toHaveBeenCalledExactlyOnceWith("correct");
+      expect(fail).not.toHaveBeenCalled();
+    } else {
+      expect(fail).toHaveBeenCalledExactlyOnceWith("incorrect");
+      expect(emit).not.toHaveBeenCalled();
+    }
+  } finally {
+    cleanup();
+  }
+});
+
+it.each(["swipe-right", "swipe-left"] as const)(
+  "reveals the industrial rail behind the handle and clears it on reset (%s)",
+  (interaction) => {
+    const root = document.createElement("div").attachShadow({ mode: "open" });
+    root.innerHTML = `<button ${motionAttributes({
+      kind: "swipe-button", mode: "interactive", duration: 1, buttonTheme: "industrial",
+      swipeBehavior: "one-way", interaction, signal: "correct", timeoutSignal: "incorrect",
+    })}></button>`;
+    const button = root.querySelector("button")!;
+    const emit = vi.fn(async () => {});
+    const fail = vi.fn(async () => {});
+    const cleanup = mountPlayableMotionElement(button, {
+      root, assets: { url: () => "" },
+      state: {} as never, session: {} as never, story: {} as never,
+      lifecycle: { signal: new AbortController().signal },
+      navigation: { emit, fail, back: async () => {}, connected: () => true },
+    });
+    try {
+      const rail = button.querySelector<HTMLElement>("[data-putenggame-swipe-rail]")!;
+      const thumb = rail.querySelector<HTMLElement>("[data-putenggame-swipe-thumb]")!;
+      const fill = rail.querySelector<HTMLElement>("[data-putenggame-swipe-fill]")!;
+      expect(rail.style.background.includes(INDUSTRIAL_BUTTON_ART.swipeRail)).toBe(false);
+      expect(fill.style.background.includes(INDUSTRIAL_BUTTON_ART.swipeRail)).toBe(true);
+      vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({ width: 400 } as DOMRect);
+      const right = interaction === "swipe-right";
+      const drag = (type: string, distance = 0) => button.dispatchEvent(
+        new PointerEvent(type, { clientX: 400 + (right ? distance : -distance), clientY: 50 }),
+      );
+      const check = (position: number, clipped: number) => {
+        expect(thumb.style.left).toBe(`${right ? position : 100 - position}%`);
+        expect(fill.style.clipPath).toBe(
+          right ? `inset(0 ${clipped}% 0 0)` : `inset(0 0 0 ${clipped}%)`,
+        );
+      };
+      check(6, 100);
+      drag("pointerdown");
+      check(6, 100);
+      drag("pointermove", 176);
+      check(50, 50);
+      drag("pointermove", 88);
+      check(28, 72);
+      drag("pointercancel");
+      check(6, 100);
+      expect(fail).not.toHaveBeenCalled();
+      drag("pointerdown");
+      drag("pointerup", 176);
+      check(6, 100);
+      expect(fail).toHaveBeenCalledExactlyOnceWith("incorrect");
+      button.dispatchEvent(new Event(PLAYABLE_MOTION_WINDOW_EVENT));
+      drag("pointerdown");
+      drag("pointerup", 352);
+      check(94, 0);
+      expect(emit).toHaveBeenCalledExactlyOnceWith("correct");
+      button.dispatchEvent(new Event(PLAYABLE_MOTION_WINDOW_EVENT));
+      check(6, 100);
+    } finally {
+      cleanup();
+    }
+  },
+);
+
 it("maps swipe movement to the rendered rail instead of a fixed distance", () => {
   const button = document.createElement("button");
   button.setAttribute("data-putenggame-motion", "swipe-button");
@@ -3609,7 +3746,7 @@ it("omits swipe hint animations while keeping the thumb draggable", () => {
   expect(
     button.querySelector<HTMLElement>("[data-putenggame-swipe-rail]")
       ?.style.visibility,
-  ).toBe("visible");
+  ).toBe("inherit");
   expect(animate).not.toHaveBeenCalled();
   button.dispatchEvent(
     new PointerEvent("pointerdown", {

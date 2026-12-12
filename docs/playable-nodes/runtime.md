@@ -291,13 +291,26 @@ A Signal says what happened; an edge says where it leads.
   game without a Story map, since it is a way around the game and its node
   can show it disabled.
 
+## Video timeline
+
+Playtest and the exported Player reserve a row below the Scene for its
+background video. The row shows play/pause, elapsed time, a seek slider and
+duration. Click, drag, touch or use the arrow keys to seek within that video.
+Dragging previews the target time and commits once on release; cancelling
+does not seek. Seeking leaves a paused video paused. Nodes without a video
+do not show the row. After Back restores a choice, playback controls are
+disabled until the player makes another choice.
+
 ## Navigation
 
 - `replace` exits the current node and enters the target.
 - `push` records the current node on the back stack, then enters the target.
 - `back()` returns to the most recently pushed node, which mounts fresh.
-- The built-in Back button action calls `back()`; it can return only when the
-  current Scene was entered through a `push` edge.
+- The built-in Back button action calls `back()`. A story edge into a video
+  Scene with this button and no outgoing edges records the source once, even
+  for `replace`. Back restores the selected control's playhead and pauses for
+  another choice. In a direct playtest with a single incoming story edge, the
+  control's appearance time substitutes for the missing playhead.
 
 The back stack stores node IDs, not live instances. Anything that must survive
 leaving a node belongs in Project State.
@@ -403,6 +416,9 @@ One save slot:
 
 - The Runtime checkpoints after every successful navigation and committed
   state change; writes may be debounced. `session.save()` flushes.
+- During a returnable video branch and while choosing again, `branchChoice`
+  optionally stores the incoming `edgeId` and the source video `time` in seconds.
+  Continuing a save restores that choice without storing a live video instance.
 - A navigation Signal is a way around the game, so following one does not
   checkpoint, and neither does going Back to where the player took it: the
   save keeps where they left the story. Home then Continue returns there,
@@ -567,13 +583,16 @@ Export validates in `export` mode, compiles the same definition used by
 Playtest, and writes a static directory with the Player, sandbox,
 `playable.json`, `manifest.json`, and the declared assets.
 
+- `web-playtest` streams this directory as a ZIP with a Windows launcher.
+  It keeps unfinished exits without inventing routes, but still checks all
+  other export requirements. It uses browser renditions where available.
 - Assets are stored by SHA-256 content hash; identical bytes share one file
   while keeping separate Asset IDs.
 - The manifest records the definition's integrity and each asset's path,
   type, content type, size, and integrity.
 - The Daemon reads the directory back and verifies it before archiving. The
   Player repeats the checks before starting and fails explicitly on
-  any mismatch. The hosted Douyin mini program build verifies the definition
+  any mismatch. Web playtest and the hosted Douyin mini program verify the definition
   at startup and each scene's media when that scene is entered, so the title
   screen does not wait for every video in the story.
 - Editor layout, source files, thumbnails, Library paths, and workspace

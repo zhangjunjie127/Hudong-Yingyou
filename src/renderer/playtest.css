@@ -177,6 +177,7 @@
 }
 .playtest-game {
   position: relative;
+  container-type: inline-size;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -193,6 +194,28 @@
 .playtest-game .playable-playtest-problem {
   max-width: calc(100% - 20px);
   border-radius: 12px;
+}
+.playtest-game:has(.published-player-controls) .playable-playtest-problem {
+  bottom: calc(52px + env(safe-area-inset-bottom));
+}
+@container (max-width: 224px) {
+  .playtest-game .published-player-controls {
+    grid-template-columns: 36px auto auto;
+    gap: 0;
+    padding-inline: 5px;
+  }
+  .playtest-game .published-player-controls button {
+    width: 36px;
+    height: 36px;
+  }
+  .playtest-game .published-player-controls input[type="range"] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: 36px;
+  }
+  .playtest-game:has(.published-player-controls) .playable-playtest-problem {
+    bottom: calc(80px + env(safe-area-inset-bottom));
+  }
 }
 .playtest-status {
   min-height: 33px;

@@ -20,7 +20,7 @@ import {
 } from "../shared/playable-codebase.js";
 import type { NodeGraph } from "../shared/playable-nodes.js";
 import { blankSource } from "./playable-presets.js";
-import { PLAYABLE_PROJECT_STYLE_FILES } from "./playable-style.js";
+import { PLAYABLE_PROJECT_STYLE_FILES, removeLegacyBackdropOverlay } from "./playable-style.js";
 import { listWorkspaceFiles, readWorkspaceFile } from "./workspace.js";
 
 const GRAPH_FILE = "graph.json";
@@ -29,8 +29,8 @@ const GRAPH_SCHEMA_FILE = "schemas/graph.schema.json";
 const LAYOUT_SCHEMA_FILE = "schemas/editor-layout.schema.json";
 const PROJECT_STYLE_FILES = Object.keys(PLAYABLE_PROJECT_STYLE_FILES);
 const PROJECT_STYLE_MIGRATION_FILE = "schemas/project-style.version.json";
-const PROJECT_STYLE_MIGRATION_VERSION = 5;
-const PROJECT_STYLE_MIGRATION_CONTENT = '{\n  "version": 5\n}\n';
+const PROJECT_STYLE_MIGRATION_VERSION = 6;
+const PROJECT_STYLE_MIGRATION_CONTENT = jsonText({ version: PROJECT_STYLE_MIGRATION_VERSION });
 const codebaseOperations = new Map<string, Promise<void>>();
 
 export class NodeCodebaseError extends Error {
@@ -362,36 +362,34 @@ async function migratePlayableProjectStyle(
   }
   if (version >= PROJECT_STYLE_MIGRATION_VERSION) return;
 
-  const retiredSettings = await readRetiredPlayableSettings(workspacePath);
+  const stylePath = "shared/style/components.css";
+  const retiredSettings = version < 5 ? await readRetiredPlayableSettings(workspacePath) : [];
   const snapshot = await snapshotFiles(workspacePath, [
-    ...PROJECT_STYLE_FILES,
-    "AGENTS.md",
-    GRAPH_FILE,
+    ...(version < 5 ? [...PROJECT_STYLE_FILES, "AGENTS.md", GRAPH_FILE] : [stylePath]),
     PROJECT_STYLE_MIGRATION_FILE,
     ...retiredSettings.map(({ relative }) => relative),
   ]);
   try {
-    for (const [relative, content] of Object.entries(
-      PLAYABLE_PROJECT_STYLE_FILES,
-    )) {
-      await ensureFile(
-        await resolveWorkspaceMutationPath(workspacePath, relative),
-        content,
-      );
+    if (version < 5) {
+      for (const [relative, content] of Object.entries(PLAYABLE_PROJECT_STYLE_FILES)) {
+        await ensureFile(
+          await resolveWorkspaceMutationPath(workspacePath, relative),
+          content,
+        );
+      }
+      for (const { relative, content } of retiredSettings)
+        await writeTextAtomic(workspacePath, relative, content);
+      await migrateRetiredProjectInstructions(workspacePath);
+      await migrateRetiredBackdropHelper(workspacePath);
     }
-    for (const { relative, content } of retiredSettings)
-      await writeTextAtomic(workspacePath, relative, content);
-    await migrateRetiredProjectInstructions(workspacePath);
-    await migrateRetiredBackdropHelper(workspacePath);
-    const stylePath = "shared/style/components.css";
-    const resolvedStylePath = await resolveWorkspaceMutationPath(
-      workspacePath,
-      stylePath,
-    );
-    const style = await readFile(resolvedStylePath, "utf8");
-    const updatedStyle = removePlayableLetterboxBars(style);
-    if (updatedStyle !== style)
-      await writeTextAtomic(workspacePath, stylePath, updatedStyle);
+    const style = snapshot.get(stylePath)?.toString("utf8");
+    if (style !== undefined) {
+      const updatedStyle = removeLegacyBackdropOverlay(
+        version < 5 ? removePlayableLetterboxBars(style) : style,
+      );
+      if (updatedStyle !== style)
+        await writeTextAtomic(workspacePath, stylePath, updatedStyle);
+    }
     await writeTextAtomic(
       workspacePath,
       PROJECT_STYLE_MIGRATION_FILE,

@@ -56,8 +56,12 @@ export interface PlayableSave {
   savedAt: string;
   currentNodeId: string;
   backStack: string[];
+  /** The actual branch taken and its playhead, also retained while choosing again. */
+  branchChoice?: { edgeId: string; time?: number };
   state: JsonObject;
 }
+
+type RuntimeNavigation = PlayableNavigationState & Pick<PlayableSave, "branchChoice">;
 
 export interface PlayableSaveStore {
   load(): Promise<unknown | undefined>;
@@ -66,6 +70,8 @@ export interface PlayableSaveStore {
 
 export interface PlayableMountedSurface {
   cleanup?: PlayableCleanup;
+  choiceTime?(): number | undefined;
+  restoreChoice?(signal: string, time?: number): void;
   destroy(): void | Promise<void>;
 }
 
@@ -226,7 +232,7 @@ export class NodeRuntime {
   readonly #stateAccess = new Map<string, { read: Set<string>; wrote: Set<string> }>();
   readonly #recordedErrors = new WeakSet<object>();
 
-  #navigation: PlayableNavigationState;
+  #navigation: RuntimeNavigation;
   #state: JsonObject;
   #recentSignals: NodeRuntimeSignalRecord[] = [];
   #reports: NodeRuntimeNavigationReport[] = [];
@@ -522,10 +528,30 @@ export class NodeRuntime {
       declared.role === "navigation"
         ? (this.#leftStoryAt ?? this.#navigation.backStack.length)
         : undefined;
-    await this.#navigate(
-      () => navigatePlayableSignal(this.#graph, this.#navigation, signal),
-      undefined,
-      leftStoryAt,
+    await this.#navigate(() => {
+      const next: RuntimeNavigation = navigatePlayableSignal(
+        this.#graph, this.#navigation, signal,
+      );
+      if (edge && declared.role !== "navigation" && this.#isReturnBranch(next.currentNodeId)) {
+        // Authored story links normally replace. Remember this particular choice
+        // without changing the graph or adding a second entry for a push link.
+        if (edge.mode === "replace") next.backStack.push(nodeId);
+        next.branchChoice = {
+          edgeId: edge.id,
+          time: this.#activeNode?.mounted.choiceTime?.(),
+        };
+      }
+      return next;
+    }, undefined, leftStoryAt);
+  }
+
+  #isReturnBranch(nodeId: string): boolean {
+    const html = this.#compiled.nodes[nodeId]?.html;
+    return Boolean(
+      html &&
+      /<button\b[^>]*\sdata-putenggame-button-action\s*=\s*["']back["']/i.test(html) &&
+      playableBackdropAsset(html)?.type === "video" &&
+      !this.#graph.edges.some((edge) => edge.source.nodeId === nodeId),
     );
   }
 
@@ -547,11 +573,30 @@ export class NodeRuntime {
       this.#navigation.backStack.length > this.#leftStoryAt
         ? this.#leftStoryAt
         : undefined;
-    await this.#navigate(
-      () => navigatePlayableBack(this.#navigation),
-      undefined,
-      leftStoryAt,
-    );
+    await this.#navigate(() => {
+      const { currentNodeId, backStack, branchChoice } = this.#navigation;
+      if (this.#isReturnBranch(currentNodeId)) {
+        if (branchChoice && backStack.length)
+          return { ...navigatePlayableBack(this.#navigation), branchChoice };
+        // Direct playtests and older saves may not have a recorded choice.
+        // Only infer a route when its source is unambiguous.
+        const incoming = this.#graph.edges.filter(({ source, targetNodeId }) => {
+          if (targetNodeId !== currentNodeId) return false;
+          if (backStack.length && source.nodeId !== backStack.at(-1)) return false;
+          const node = playableNodeById(this.#graph, source.nodeId);
+          return node?.signals.some(({ id, role }) => id === source.signal && role !== "navigation");
+        });
+        if (incoming.length === 1) {
+          const edge = incoming[0]!;
+          return {
+            currentNodeId: edge.source.nodeId,
+            backStack: backStack.slice(0, -1),
+            branchChoice: { edgeId: edge.id },
+          };
+        }
+      }
+      return navigatePlayableBack(this.#navigation);
+    }, undefined, leftStoryAt);
   }
 
   #report(report: NodeRuntimeNavigationReport): void {
@@ -560,7 +605,7 @@ export class NodeRuntime {
   }
 
   async #navigate(
-    resolve: () => PlayableNavigationState,
+    resolve: () => RuntimeNavigation,
     prepare?: () => void,
     leftStoryAt?: number,
   ): Promise<void> {
@@ -586,7 +631,7 @@ export class NodeRuntime {
   }
 
   async #performNavigation(
-    next: PlayableNavigationState,
+    next: RuntimeNavigation,
     prepare: (() => void) | undefined,
     leftStoryAt: number | undefined,
   ): Promise<void> {
@@ -596,18 +641,24 @@ export class NodeRuntime {
       // Mount the destination before tearing down the current surface. A
       // malformed destination must not turn a playable scene into a blank
       // screen; the current scene remains available when mounting fails.
-      const mounted = await this.#mountNode(next.currentNodeId);
+      const destination = await this.#mountNode(next.currentNodeId);
       try {
         this.#assertNotDisposed();
+        const choice = next.branchChoice;
+        if (choice) {
+          const edge = this.#graph.edges.find((item) => item.id === choice.edgeId);
+          if (edge?.source.nodeId === next.currentNodeId)
+            destination.mounted.restoreChoice?.(edge.source.signal, choice.time);
+        }
         this.#navigation = next;
-        this.#activeNode = mounted;
+        this.#activeNode = destination;
         await this.#disposeActiveSurface(previous, true);
         this.#assertNotDisposed();
-        mounted.token.navigationReady = true;
-        mounted.token.onNavigationReady?.();
+        destination.token.navigationReady = true;
+        destination.token.onNavigationReady?.();
       } catch (cause) {
-        if (this.#activeNode !== mounted)
-          await this.#disposeActiveSurface(mounted);
+        if (this.#activeNode !== destination)
+          await this.#disposeActiveSurface(destination);
         throw cause;
       }
       this.#see("nodes", next.currentNodeId);
@@ -969,7 +1020,7 @@ export class NodeRuntime {
   async #reset(token: SurfaceToken): Promise<void> {
     this.#assertNavigationReady(token);
     this.#state = createPlayableState(this.#graph.initialState);
-    this.#navigation = { ...this.#navigation, backStack: [] };
+    this.#navigation = { currentNodeId: this.#navigation.currentNodeId, backStack: [] };
     this.#notifyState();
     await this.#checkpoint();
   }
@@ -1005,6 +1056,7 @@ export class NodeRuntime {
       () => ({
         currentNodeId: save.currentNodeId,
         backStack: [...save.backStack],
+        branchChoice: save.branchChoice,
       }),
       () => {
         this.#state = patchPlayableState(
@@ -1031,6 +1083,7 @@ export class NodeRuntime {
       savedAt: this.#now().toISOString(),
       currentNodeId: this.#navigation.currentNodeId,
       backStack: [...this.#navigation.backStack],
+      ...(this.#navigation.branchChoice ? { branchChoice: { ...this.#navigation.branchChoice } } : {}),
       state: cloneJsonObject(this.#state),
     };
     const write = async () => {
@@ -1074,6 +1127,21 @@ export class NodeRuntime {
         this.#graph.initialState,
         value.state,
       );
+      const choice = value.branchChoice;
+      const previousNodeId = value.backStack.at(-1);
+      const branchChoice =
+        isRecord(choice) &&
+        typeof choice.edgeId === "string" &&
+        (choice.time === undefined ||
+          (typeof choice.time === "number" && Number.isFinite(choice.time) && choice.time >= 0)) &&
+        this.#graph.edges.some((edge) =>
+          edge.id === choice.edgeId &&
+          (edge.source.nodeId === value.currentNodeId ||
+            (edge.targetNodeId === value.currentNodeId && edge.source.nodeId === previousNodeId)) &&
+          this.#isReturnBranch(edge.targetNodeId),
+        )
+          ? { edgeId: choice.edgeId, time: choice.time }
+          : undefined;
       return {
         version: 1,
         graphVersion: 1,
@@ -1081,6 +1149,7 @@ export class NodeRuntime {
         savedAt: value.savedAt,
         currentNodeId: value.currentNodeId,
         backStack: [...value.backStack],
+        branchChoice,
         state,
       };
     } catch {

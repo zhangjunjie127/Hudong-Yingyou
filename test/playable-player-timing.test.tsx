@@ -503,6 +503,52 @@ it("shows playback controls in the exported player and sends play and seek comma
     instanceId,
     command: { command: "seek", time: 21.5 },
   });
+
+  const media = (currentTime: number, duration = 65, awaitingChoice = false) =>
+    act(async () => {
+      window.dispatchEvent(new MessageEvent("message", {
+        data: {
+          kind: "putenggame:playable:media-state",
+          instanceId,
+          state: { currentTime, duration, paused: awaitingChoice, awaitingChoice },
+        },
+      }));
+    });
+  const pointer = (type: string) =>
+    act(async () => {
+      progress.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerId: 1, isPrimary: true, button: 0,
+      }));
+    });
+  progress.setPointerCapture = vi.fn();
+  messages.length = 0;
+  await pointer("pointerdown");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!
+      .set!.call(progress, "50");
+    progress.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await media(22);
+  expect(progress.valueAsNumber).toBe(50);
+  expect(progress.getAttribute("aria-valuetext")).toBe("00:50 / 01:05");
+  expect(messages).toHaveLength(0);
+  await pointer("pointerup");
+  expect(messages).toEqual([{
+    kind: "putenggame:playable:media-command",
+    instanceId,
+    command: { command: "seek", time: 50 },
+  }]);
+  await media(50);
+  await pointer("pointerdown");
+  await media(51);
+  await pointer("pointercancel");
+  expect(progress.valueAsNumber).toBe(51);
+  expect(messages).toHaveLength(1);
+  await media(52, 65, true);
+  expect(progress.disabled).toBe(true);
+  expect(container.querySelector<HTMLButtonElement>(".published-player-controls button")!.disabled).toBe(true);
+  await media(0, 0);
+  expect(container.querySelector(".published-player-controls")).toBeNull();
 });
 
 it("updates the backdrop in place without initializing the preview again", async () => {

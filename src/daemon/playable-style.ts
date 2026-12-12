@@ -1,3 +1,17 @@
+import { createHash } from "node:crypto";
+
+// Match only the unmodified v1-v5 overlay, never an author's own ::after rule.
+const LEGACY_BACKDROP_OVERLAY_SHA256 = "81a0c6a8020b2e9ce78002317693f73db617db54fcabd002df310d6413647cbc";
+
+export function removeLegacyBackdropOverlay(css: string): string {
+  return css
+    .replace(/^\.backdrop::after\s*\{[^{}]*\}/gm, (rule) => {
+      const hash = createHash("sha256").update(rule.replaceAll("\r\n", "\n")).digest("hex");
+      return hash === LEGACY_BACKDROP_OVERLAY_SHA256 ? "" : rule;
+    })
+    .replace(/ A vignette and film grain sit over every\r?\n   background\./, "");
+}
+
 /**
  * The default Project Style: shared theme tokens and components that every
  * Node imports, so screens stay recognizably part of one game. It is ordinary
@@ -517,8 +531,7 @@ kbd,
    stage's content. Its data-asset and data-type name a declared Asset, which
    showBackdrop() in components.js shows. Until one is set it shows a
    placeholder picture picked by a class: is-night, is-warm, is-lamp,
-   is-alarm, is-room, or is-dusk. A vignette and film grain sit over every
-   background. */
+   is-alarm, is-room, or is-dusk. */
 .has-backdrop {
   position: relative;
   overflow: hidden;
@@ -543,16 +556,6 @@ kbd,
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.75) 100%),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.35'/></svg>");
 }
 
 /* Placeholder figure in a hat, drawn until a background is set. */

@@ -1863,7 +1863,7 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     window.close();
   });
 
-  it("keeps overlays visible after video end unless they have a disappearance time", async () => {
+  it("reveals timed overlays for picking and restores video timing when picking stops", async () => {
     const window = new Window();
     Object.defineProperty(window, "top", { value: {} });
     Object.defineProperty(window, "origin", { value: "null" });
@@ -1879,7 +1879,6 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     const host = new DocumentPlayableSurfaceHost(document, async () => ({
       mount: async () => undefined,
     }));
-    host.setAuthoringMode(true);
     await host.mountNode(
       {
         id: "choice",
@@ -1940,8 +1939,8 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       },
     ]);
 
-    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(false);
-    expect(image.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(true);
+    expect(image.hasAttribute("data-playable-timing-hidden")).toBe(true);
     const pickingRoot = document.querySelector<HTMLElement>(
       '[data-playable-sandbox="true"]',
     )!;
@@ -1990,14 +1989,27 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       video.currentTime = time;
       video.dispatchEvent(new window.Event("timeupdate") as unknown as Event);
     };
-    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    expect(surface.hasAttribute("data-playable-editing")).toBe(true);
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(true);
     expect(
       document.querySelector<HTMLElement>('[data-playable-pick-outline="true"]')
         ?.style.display,
     ).toBe("block");
-    expect(image.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    expect(image.hasAttribute("data-playable-timing-hidden")).toBe(true);
+    const outline = document.querySelector<HTMLElement>('[data-playable-pick-outline="true"]')!;
+    host.controlMedia({ command: "seek", time: 2 });
+    expect(surface.hasAttribute("data-playable-editing")).toBe(true);
+    host.controlMedia({ command: "seek", time: 3, previewTiming: true });
+    expect(surface.hasAttribute("data-playable-editing")).toBe(false);
+    expect(outline.style.display).toBe("none");
+    host.controlMedia({ command: "seek", time: 5, previewTiming: true });
+    expect(outline.style.display).toBe("block");
+    host.controlMedia({ command: "seek", time: 0, previewTiming: true });
+    expect(outline.style.display).toBe("none");
+    button.dispatchEvent(down as unknown as Event);
+    expect(surface.hasAttribute("data-playable-editing")).toBe(true);
     host.stopPicking();
-    host.setAuthoringMode(false);
+    expect(surface.hasAttribute("data-playable-editing")).toBe(false);
     expect(button.hasAttribute("data-playable-timing-hidden")).toBe(true);
     expect(image.hasAttribute("data-playable-timing-hidden")).toBe(true);
     timeUpdate(5);

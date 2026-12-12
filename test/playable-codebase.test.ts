@@ -13,7 +13,7 @@ import {
   readNodeCodebaseDetail,
   writeNodeCodebase,
 } from "../src/daemon/playable-codebase.js";
-import { buildPlayableProject } from "../src/daemon/playable-project.js";
+import { buildPlayableNodePreview, buildPlayableProject } from "../src/daemon/playable-project.js";
 import { PLAYABLE_PROJECT_STYLE_FILES } from "../src/daemon/playable-style.js";
 import { EDITOR_LAYOUT_SCHEMA } from "../src/shared/editor-layout-schema.js";
 import { PLAYABLE_GRAPH_SCHEMA } from "../src/shared/playable-graph-schema.js";
@@ -21,6 +21,15 @@ import { createStarterCodebaseWithScene } from "./playable-fixture.js";
 
 const temporaryRoots: string[] = [];
 const PROJECT_STYLE_MIGRATION_FILE = "schemas/project-style.version.json";
+const oldBackdropOverlay = `.backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.75) 100%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.35'/></svg>");
+}`;
 
 afterEach(async () => {
   await Promise.all(
@@ -36,6 +45,8 @@ describe("Playable codebase", () => {
     expect(style).toContain(".backdrop {\n  position: absolute;\n  inset: 0;\n  z-index: 0;");
     expect(style).toContain(".has-backdrop > :not(.backdrop) {\n  z-index: 1;\n}");
     expect(style).not.toContain(".has-backdrop > :not(.backdrop) {\n  position: relative;");
+    expect(style).not.toContain(".backdrop::after");
+    expect(style).not.toContain("feTurbulence");
   });
 
   it("creates a new project with the Project Style and no Scenes yet", async () => {
@@ -131,7 +142,7 @@ describe("Playable codebase", () => {
     ).resolves.toBeDefined();
     expect(
       await readFile(path.join(workspace, PROJECT_STYLE_MIGRATION_FILE), "utf8"),
-    ).toBe('{\n  "version": 5\n}\n');
+    ).toBe('{\n  "version": 6\n}\n');
   });
 
   it("removes retired background, button settings, and button effects", async () => {
@@ -219,7 +230,7 @@ describe("Playable codebase", () => {
         path.join(workspace, PROJECT_STYLE_MIGRATION_FILE),
         "utf8",
       ),
-    ).toBe('{\n  "version": 5\n}\n');
+    ).toBe('{\n  "version": 6\n}\n');
     await expect(buildPlayableProject(workspace, "draft")).resolves.toBeDefined();
   });
 
@@ -259,7 +270,34 @@ describe("Playable codebase", () => {
         path.join(workspace, PROJECT_STYLE_MIGRATION_FILE),
         "utf8",
       ),
-    ).toBe('{\n  "version": 5\n}\n');
+    ).toBe('{\n  "version": 6\n}\n');
+  });
+
+  it("removes the stock overlay in previews, playtests and exports even before a v5 project is opened", async () => {
+    const workspace = await temporaryWorkspace();
+    const game = createStarterCodebaseWithScene("Clear backdrop", { width: 1280, height: 720 });
+    game.graph.nodes[0]!.signals = [];
+    await createNodeCodebase(workspace, game);
+    const stylePath = path.join(workspace, "shared/style/components.css");
+    const custom = ".backdrop::after { content: ''; background: linear-gradient(red, blue); }\r\n";
+    const legacy = oldBackdropOverlay.replaceAll("\n", "\r\n") + "\r\n" + custom;
+    await writeFile(stylePath, legacy);
+    await writeFile(path.join(workspace, PROJECT_STYLE_MIGRATION_FILE), '{"version":5}');
+
+    for (const build of [
+      await buildPlayableNodePreview(workspace, "start"),
+      await buildPlayableProject(workspace, "draft"),
+      await buildPlayableProject(workspace, "export"),
+    ]) {
+      const css = build!.compiled.nodes.start!.css;
+      expect(css.includes("feTurbulence")).toBe(false);
+      expect(css.includes("radial-gradient")).toBe(false);
+      expect(css).toContain("linear-gradient");
+    }
+    expect(await readFile(stylePath, "utf8")).toBe(legacy);
+    await openNodeCodebaseDetail(workspace);
+    expect((await readFile(stylePath, "utf8")).trim()).toBe(custom.trim());
+    expect(JSON.parse(await readFile(path.join(workspace, PROJECT_STYLE_MIGRATION_FILE), "utf8")).version).toBe(6);
   });
 
   it("preserves customized Project Style files and does not repeat the migration", async () => {

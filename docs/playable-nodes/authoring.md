@@ -66,10 +66,12 @@ The workspace keeps the current Interactive Story layout:
   project-list filters, search, and sorting. Opening a project link directly
   uses **Projects** as the return destination. **Playtest** opens the real
   Runtime; the chat toggle and **Export** follow it.
-- **Export game** downloads a build that players can play in a browser. The
-  playable web ZIP includes `start-game.bat` for Windows: double-click it to
-  start a local server and open the game in the default browser.
-  **Export project** downloads the editable project: its source files without
+- In **Project settings → Export**, choose **Web playtest (ZIP)** and export
+  the selected format. Share the entire archive, not just `index.html`.
+  On Windows, extract it and double-click `start-game.bat` to open the story
+  in the default browser without the editor. Videos, playback controls and
+  interactive branches are included. Unconnected exits remain unconnected.
+- **Export project** downloads the editable project: its source files without
   `node_modules/` or hidden folders such as `.data/` and `.ohmygame/`, with
   each Library asset copied to `assets/library/` and `graph.json` pointing at
   the copy. Copied filenames avoid collisions between letter case variants
@@ -596,8 +598,13 @@ always returns to **Play**.
   the end opposite its configured direction. In the swipe preset, set the normal
   and pressed button images separately from the rail and draggable handle images.
   Removing a rail or handle image and applying the change restores that layer’s
-  built-in appearance. Floating swipe buttons move the button itself and hide the rail
-  and handle.
+  built-in appearance. The horizontal Industrial preset scales its three images
+  together. It starts with an empty groove. The red fill follows the handle in
+  both directions. Releasing short of the opposite end resets the handle,
+  clears the fill, and takes the incorrect exit. Releasing at the opposite end
+  takes the correct exit. **Play without input** does not suppress a connected
+  incorrect swipe exit. Floating swipe buttons move
+  the button itself and hide the rail and handle.
   Expanding hint and each navigation action remain distinct.
 - **Apply appearance to same button type** copies the selected button’s saved
   appearance across the project. Options with a declared signal match other
@@ -608,10 +615,13 @@ always returns to **Play**.
   change can be undone in one step.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's
-  background video plays and appears when the video ends. Its normal image
+  background video plays and stays visible when the video ends, even if a
+  previously configured time window has expired. Its normal image
   sets the button's aspect ratio; the pressed image and text use the same
-  frame. The incoming branch Exit must allow Back (`push`) so the button can
-  return to the previous Scene.
+  frame. For a video Scene with no outgoing connections, Back automatically
+  remembers the choice that led there, even on a normal connection. It returns
+  to that moment and holds the video and its options until another choice is
+  made. Other Scenes still need **Allow Back** (`push`) on the incoming Exit.
 - **Guides** adds persistent horizontal or vertical alignment lines over the
   preview. Drag a line to position it; drag it past the matching stage edge to
   remove it, or clear all guides. The lock toggle prevents guide movement.
@@ -636,6 +646,17 @@ here" and the Agent sees the frame they mean. Times count from the start of
 the video file. A new Mark replaces the moment in the chat, and the track
 shows where it is. Arrow keys on the focused track step a second, or a tenth
 with Shift.
+
+**Select** and **Move** reveal timed controls so they can be edited. Scrubbing
+the timeline shows only the controls active at that frame, without closing
+the selection panel. Click the scene to resume editing. During playback a
+button and all its layers appear at the start time and hide at the end time.
+Leave a choice's **Hide at** fields blank or set them to **0:00** to clear
+its deadline. It remains clickable from its start time through the last frame
+and after playback ends. Each choice has its own deadline. **Wait for input** does not
+pause on an open-ended choice while other controls in the same step still
+have scheduled appearances or deadlines. Seeking across a deadline
+does not count as a missed swipe. Re-entering its time window resets the swipe.
 
 The timeline points at moments; it changes no files. Changing the video
 itself, such as cutting it, is media work outside the Scene. It is editor
@@ -701,12 +722,15 @@ from the Code view.
   warmer, like lamp light on old paper").
 - Changing the style updates every Scene that uses it.
 
-The default Project Style looks like an interactive film: black bars, a
-vignette, and film grain over the background, dialogue as subtitles, answers
-as dark bars across the screen, a ring for timed presses, and pulsing dots
-for hotspots. Sizes follow the screen width (`cqw`), so a Scene looks the
+The default Project Style shows background images and videos without a
+decorative overlay. It displays dialogue as subtitles, answers as dark bars
+across the screen, a ring for timed presses, and pulsing dots for hotspots.
+Sizes follow the screen width (`cqw`), so a Scene looks the
 same at any size. Until the author sets a background, each Template shows a
-placeholder picture chosen by a class on its `.backdrop`.
+placeholder picture chosen by a class on its `.backdrop`. When a background
+is assigned, the placeholder stays off during loading. On a scene change,
+the player keeps the old scene until the new image or first video frame is
+ready, the media fails, or three seconds elapse.
 
 Project Style is how two different screens, such as the Ash Club menu and
 archive, stay recognizably part of one game.
@@ -1058,5 +1082,5 @@ An export that needs a disk file fetches it on demand.
 
 A video definition may specify an optional `browserPreviewAssetId` for a
 compatible Library rendition (for example H.264 for an HEVC source). The
-editor cover, workbench and browser playtest load that copy; the underlying
-source and editable or packaged exports retain the original media.
+editor cover, workbench, browser playtest and Web playtest ZIP use that copy;
+the underlying source and other exports retain the original media.

@@ -263,6 +263,16 @@ it("keeps the pause menu accessible with Escape while its settings are open", as
   )!;
   expect(init.pauseMenuEnabled).toBe(true);
 
+  // A paused playhead must not leave the whole runtime frozen after Escape.
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", {
+      data: {
+        kind: "putenggame:playable:media-state",
+        instanceId: init.instanceId,
+        state: { currentTime: 5, duration: 30, paused: true },
+      },
+    }));
+  });
   await act(async () =>
     window.dispatchEvent(
       new KeyboardEvent("keydown", {

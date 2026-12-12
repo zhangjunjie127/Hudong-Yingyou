@@ -121,12 +121,14 @@ export type PlayableMediaCommand =
       barLayer?: "bottom" | "top";
       asset: PlayableAssetTransfer;
     }
-  | { command: "seek"; time: number };
+  | { command: "seek"; time: number; previewTiming?: boolean };
 
 export interface PlayableMediaState {
   currentTime: number;
   duration: number;
   paused: boolean;
+  /** Back restored a choice that must remain on screen until reselected. */
+  awaitingChoice?: boolean;
   /** Asset behind the current Scene, when it is a declared video backdrop. */
   backdropAssetId?: string;
 }
@@ -989,6 +991,8 @@ export function isPlayableHostMessage(
           typeof value.command.asset.contentType === "string" &&
           value.command.asset.bytes instanceof ArrayBuffer) ||
         (value.command.command === "seek" &&
+          (value.command.previewTiming === undefined ||
+            typeof value.command.previewTiming === "boolean") &&
           typeof value.command.time === "number" &&
           Number.isFinite(value.command.time) &&
           value.command.time >= 0))
@@ -1207,6 +1211,8 @@ export function isPlayableFrameMessage(
       typeof value.state.duration === "number" &&
       Number.isFinite(value.state.duration) &&
       typeof value.state.paused === "boolean" &&
+        (value.state.awaitingChoice === undefined ||
+          typeof value.state.awaitingChoice === "boolean") &&
       (value.state.backdropAssetId === undefined ||
         typeof value.state.backdropAssetId === "string")
     );

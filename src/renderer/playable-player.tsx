@@ -70,7 +70,7 @@ export interface NodePlayerProps {
   onLoadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
   /** Authoring preview options; omit from the exported Player. */
   preview?: PlayablePreviewOptions;
-  /** Shows playback controls in the exported player. */
+  /** Shows the current Scene's video timeline in Playtest and exported games. */
   showPlaybackControls?: boolean;
   /** Enables the player-owned pause menu in Playtest and exported games. */
   showPauseMenu?: boolean;
@@ -199,7 +199,6 @@ export function NodePlayer({
   const [selectedPauseMenuItem, setSelectedPauseMenuItem] = useState(0);
   const [gameExited, setGameExited] = useState(false);
   const pauseMenuOpenRef = useRef(false);
-  const pauseMenuResumeAfterClose = useRef(true);
   const pauseMenuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [gameSettingsSaveStatus, setGameSettingsSaveStatus] = useState<
     "idle" | "saving" | "saved" | "error"
@@ -227,8 +226,8 @@ export function NodePlayer({
     duration: 0,
     paused: true,
   });
-  const [playbackControlsVisible, setPlaybackControlsVisible] = useState(true);
-  const playbackControlsTimer = useRef<number | undefined>(undefined);
+  const playbackControls = useRef<HTMLDivElement>(null);
+  const hasTimeline = showPlaybackControls && mediaState.duration > 0;
   const [vrButtons, setVrButtons] = useState<PlayableVrButton[]>([]);
   const vrRequestId = useRef("");
   const clipboardSequence = useRef(0);
@@ -250,15 +249,6 @@ export function NodePlayer({
       // Browser storage can be unavailable in a restricted context.
     }
   }, [saveKey, storage]);
-  const revealPlaybackControls = () => {
-    if (!showPlaybackControls) return;
-    setPlaybackControlsVisible(true);
-    if (playbackControlsTimer.current !== undefined)
-      window.clearTimeout(playbackControlsTimer.current);
-    playbackControlsTimer.current = mediaState.paused
-      ? undefined
-      : window.setTimeout(() => setPlaybackControlsVisible(false), 2500);
-  };
 
   const sendSettingsAction = (
     action: "save" | "reset" | "discard" | "pause" | "resume",
@@ -320,15 +310,14 @@ export function NodePlayer({
   const openPauseMenu = () => {
     if (!showPauseMenu || gameExited || gameSettingsOpen) return;
     setSelectedPauseMenuItem(0);
-    pauseMenuResumeAfterClose.current =
-      mediaState.duration === 0 || !mediaState.paused;
     setPauseMenuOpen(true);
     sendSettingsAction("pause");
   };
 
   const closePauseMenu = () => {
     setPauseMenuOpen(false);
-    if (pauseMenuResumeAfterClose.current) sendSettingsAction("resume");
+    // Unfreeze the scene. The sandbox resumes only videos the menu itself paused.
+    sendSettingsAction("resume");
   };
 
   const exitGame = () => {
@@ -410,29 +399,6 @@ export function NodePlayer({
     selectedPauseMenuItem,
     showPauseMenu,
   ]);
-
-  useEffect(
-    () => () => {
-      if (playbackControlsTimer.current !== undefined)
-        window.clearTimeout(playbackControlsTimer.current);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (playbackControlsTimer.current !== undefined)
-      window.clearTimeout(playbackControlsTimer.current);
-    playbackControlsTimer.current = undefined;
-    if (!showPlaybackControls) return;
-    if (mediaState.paused) {
-      setPlaybackControlsVisible(true);
-    } else if (playbackControlsVisible) {
-      playbackControlsTimer.current = window.setTimeout(
-        () => setPlaybackControlsVisible(false),
-        2500,
-      );
-    }
-  }, [mediaState.paused, playbackControlsVisible, showPlaybackControls]);
 
   useEffect(() => {
     const receive = (event: MessageEvent<unknown>) => {
@@ -613,7 +579,6 @@ export function NodePlayer({
           setVrButtons(message.buttons);
       } else if (message.kind === "putenggame:playable:activity") {
         onActivity?.();
-        revealPlaybackControls();
       } else if (message.kind === "putenggame:playable:pick-cancelled") {
         onPickCancel?.();
       } else {
@@ -647,8 +612,6 @@ export function NodePlayer({
     saveKey,
     settingsKey,
     storage,
-    showPlaybackControls,
-    mediaState.paused,
   ]);
 
   useEffect(() => {
@@ -1002,19 +965,21 @@ export function NodePlayer({
   useLayoutEffect(() => {
     const container = player.current;
     if (!container) return;
+    const controls = playbackControls.current;
     const update = () =>
       setScale(
         Math.min(
           container.clientWidth / width,
-          container.clientHeight / height,
+          Math.max(0, container.clientHeight - (controls?.offsetHeight ?? 0)) / height,
           resolutionLimit(resolution, displayModeValue, width, height),
         ),
       );
     update();
     const observer = new ResizeObserver(update);
     observer.observe(container);
+    if (controls) observer.observe(controls);
     return () => observer.disconnect();
-  }, [width, height, resolution, displayModeValue]);
+  }, [width, height, resolution, displayModeValue, hasTimeline]);
 
   const stageStyle: CSSProperties =
     scale === undefined
@@ -1042,8 +1007,6 @@ export function NodePlayer({
       data-resolution={resolution}
       tabIndex={-1}
       onClick={() => setContextMenu(undefined)}
-      onPointerMove={revealPlaybackControls}
-      onPointerDown={revealPlaybackControls}
     >
       {gameSettingsOpen ? (
         <PlayableGameSettingsOverlay
@@ -1259,67 +1222,80 @@ export function NodePlayer({
           </div>
         </div>
       ) : null}
-      {showPlaybackControls && mediaState.duration > 0 ? (
+      {hasTimeline ? (
         <div
-          className={`published-player-controls${playbackControlsVisible ? " is-visible" : ""}`}
+          ref={playbackControls}
+          className="published-player-controls"
           role="group"
-          aria-label={translateText("Published video timeline", readLanguage())}
-          onPointerMove={revealPlaybackControls}
-          onPointerDown={revealPlaybackControls}
+          aria-label={t("playableWorkbench.videoTimeline")}
+          inert={pauseMenuOpen || gameSettingsOpen || gameExited}
         >
-          <button
-            type="button"
-            aria-label={translateText(
-              mediaState.paused
-                ? "Play video"
-                : "Pause video",
-              readLanguage(),
-            )}
-            title={translateText(
-              mediaState.paused
-                ? "Play video"
-                : "Pause video",
-              readLanguage(),
-            )}
-            onClick={() =>
+          <VideoTimeline
+            key={`${instanceId}:${currentNodeId}:${mediaState.backdropAssetId ?? ""}`}
+            state={mediaState}
+            send={(command) =>
               iframe.current?.contentWindow?.postMessage(
-                {
-                  kind: "putenggame:playable:media-command",
-                  instanceId,
-                  command: { command: mediaState.paused ? "play" : "pause" },
-                },
-                "*",
-              )
-            }
-          >
-            {mediaState.paused ? <Play size={18} /> : <Pause size={18} />}
-          </button>
-          <time>{formatPlayerTime(mediaState.currentTime)}</time>
-          <input
-            type="range"
-            min="0"
-            max={mediaState.duration}
-            step="0.01"
-            value={Math.min(
-              Math.max(0, mediaState.currentTime),
-              mediaState.duration,
-            )}
-            aria-label={translateText("Video progress", readLanguage())}
-            onChange={(event) =>
-              iframe.current?.contentWindow?.postMessage(
-                {
-                  kind: "putenggame:playable:media-command",
-                  instanceId,
-                  command: { command: "seek", time: Number(event.target.value) },
-                },
+                { kind: "putenggame:playable:media-command", instanceId, command },
                 "*",
               )
             }
           />
-          <time>{formatPlayerTime(mediaState.duration)}</time>
         </div>
       ) : null}
     </main>
+  );
+}
+
+function VideoTimeline({ state, send }: {
+  state: PlayableMediaState;
+  send: (command: PlayableMediaCommand) => void;
+}) {
+  // Keep the thumb independent of incoming timeupdates. Only the final
+  // position should affect timed buttons or trigger the end of a Scene.
+  const [scrubTime, setScrubTime] = useState<number>();
+  const currentTime = Math.min(state.duration, Math.max(0, scrubTime ?? state.currentTime));
+  const label = state.paused ? t("publishedPlayer.play") : t("publishedPlayer.pause");
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        disabled={state.awaitingChoice}
+        onClick={() => send({ command: state.paused ? "play" : "pause" })}
+      >
+        {state.paused ? <Play size={18} /> : <Pause size={18} />}
+      </button>
+      <time>{formatPlayerTime(currentTime)}</time>
+      <input
+        type="range"
+        min="0"
+        max={state.duration}
+        step="any"
+        value={currentTime}
+        disabled={state.awaitingChoice}
+        aria-label={t("publishedPlayer.videoProgress")}
+        aria-valuetext={`${formatPlayerTime(currentTime)} / ${formatPlayerTime(state.duration)}`}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          setScrubTime(currentTime);
+        }}
+        onChange={(event) => {
+          const time = event.currentTarget.valueAsNumber;
+          if (scrubTime === undefined) send({ command: "seek", time });
+          else setScrubTime(time);
+        }}
+        onPointerUp={(event) => {
+          if (!event.isPrimary || scrubTime === undefined) return;
+          send({ command: "seek", time: event.currentTarget.valueAsNumber });
+          setScrubTime(undefined);
+        }}
+        onPointerCancel={() => setScrubTime(undefined)}
+        onLostPointerCapture={() => setScrubTime(undefined)}
+      />
+      <time>{formatPlayerTime(state.duration)}</time>
+    </>
   );
 }
 

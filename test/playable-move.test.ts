@@ -305,27 +305,28 @@ describe("setPlayableElementTiming", () => {
     );
   });
 
-  it("clears disappearance time while keeping appearance time", () => {
+  it.each([undefined, 0])("clears disappearance time (%s) while keeping appearance time", (end) => {
     expect(
       setPlayableElementTiming(
         '<button class="choice rise" style="--delay: 5s; --putenggame-appear-at: 5s; --putenggame-disappear-at: 9s">Next</button>',
         { line: 1, column: 1 },
         "button",
         5,
+        end,
       ),
     ).toBe(
       '<button class="choice rise" style="--delay: 5s; --putenggame-appear-at: 5s">Next</button>',
     );
   });
 
-  it("rejects a disappearance time at or before appearance", () => {
+  it.each([-1, 4, 5])("rejects a nonzero disappearance time at or before appearance (%s)", (end) => {
     expect(
       setPlayableElementTiming(
         "<button>Next</button>",
         { line: 1, column: 1 },
         "button",
         5,
-        5,
+        end,
       ),
     ).toBeUndefined();
   });

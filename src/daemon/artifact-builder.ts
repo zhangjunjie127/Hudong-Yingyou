@@ -11,7 +11,7 @@ import { PLUGIN_ARCHIVE_ALLOWED_HIDDEN_DIRECTORIES } from "../shared/plugins.js"
 import type { AssetLibrary } from "./asset-library.js";
 import { buildPlayableProject, nodeGraphSignature, validatePlayableProject } from "./playable-project.js";
 import { isCompiledNodeGraph } from "../shared/playable-compiled.js";
-import type { NodeGraph } from "../shared/playable-nodes.js";
+import { playableBrowserAssetSource, type NodeGraph } from "../shared/playable-nodes.js";
 import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
 import { isPublishedNodeManifest, PLAYTEST_SCOPE_PREFIX, type PublishedNodeAsset, type PublishedNodeManifest } from "../shared/playable-publish.js";
 import { isNodeGraph } from "../shared/playable-graph-validation.js";
@@ -66,6 +66,12 @@ interface StoryZipEntry {
   file: string;
   size: number;
   mode: number;
+}
+
+interface StorySnapshotOptions {
+  mediaLoading?: "scene";
+  previewUnconnected?: true;
+  useBrowserAssets?: true;
 }
 
 type MediaDigestResult = { digest: Buffer; size: number };
@@ -144,16 +150,14 @@ export class ArtifactBuilder {
 
   private async prepareStorySnapshot(
     project: ProjectState,
-    mediaLoading?: "scene",
-    previewUnconnected?: true,
+    options: StorySnapshotOptions = {},
   ): Promise<string> {
     const tempRoot = await this.ensureExportTempRoot();
     return prepareInteractiveStory(
       project,
       this.library,
       this.playerDirectory,
-      mediaLoading,
-      previewUnconnected,
+      options,
       tempRoot,
       this.cachedFileDigest,
     );
@@ -196,10 +200,21 @@ export class ArtifactBuilder {
     if (windowsBundle && format !== "douyin-mini-app") {
       throw new ArtifactBuildError("A Windows container requires Douyin mini program export.");
     }
-    const directory = await this.makeTempDirectory("puteng-game-project-export-");
+    const directory = format === "web-playtest"
+      ? await this.prepareStorySnapshot(project, { mediaLoading: "scene", previewUnconnected: true, useBrowserAssets: true })
+      : await this.makeTempDirectory("puteng-game-project-export-");
     try {
       let assetCount = 0;
-      if (format === "editable") {
+      if (format === "web-playtest") {
+        await addPlayableWindowsLauncher(directory);
+        await writeFile(
+          path.join(directory, "README.txt"),
+          "\uFEFFWindows 网页试玩：完整解压 ZIP，双击 start-game.bat，浏览器会自动打开。无需安装编辑器。\r\n" +
+          "请保留整个文件夹，不要直接双击 index.html。本包用于试玩，尚未连线的出口不会跳转。\r\n\r\n" +
+          "Windows: Extract the entire ZIP and double-click start-game.bat to play in your browser. No editor is required.\r\n" +
+          "Keep the folder intact. Do not open index.html directly. Unconnected exits in this playtest have no destination.\r\n",
+        );
+      } else if (format === "editable") {
         await writeEditableInteractiveStoryProject(directory, project, this.library);
       } else if (format === "tomato-handoff") {
         await writeTomatoInteractiveDramaHandoff(directory, project, this.library);
@@ -263,7 +278,7 @@ export class ArtifactBuilder {
 
   /** The exact web/ directory shipped in a Douyin export. Its caller owns the snapshot. */
   prepareDouyinPlayer(project: ProjectState, previewUnconnected?: true): Promise<string> {
-    return this.prepareStorySnapshot(project, "scene", previewUnconnected);
+    return this.prepareStorySnapshot(project, { mediaLoading: "scene", previewUnconnected });
   }
 
   async buildInteractiveStoryPlatformWeb(
@@ -531,22 +546,21 @@ async function prepareInteractiveStory(
   project: ProjectState,
   library?: AssetLibrary,
   playerDirectory?: string,
-  mediaLoading?: "scene",
-  previewUnconnected?: true,
+  options: StorySnapshotOptions = {},
   tempRoot = tmpdir(),
   cachedDigest?: MediaDigestLookup,
 ): Promise<string> {
   if (!library || !playerDirectory) throw new ArtifactBuildError("The exported Player is not available.");
   await assertNodePlayerBuilt(playerDirectory);
-  const validation = await validatePlayableProject(project.workspacePath, "export", { previewUnconnected })
+  const validation = await validatePlayableProject(project.workspacePath, "export", { previewUnconnected: options.previewUnconnected })
     .catch((cause: unknown) => { throw new ArtifactBuildError(cause instanceof Error ? cause.message : String(cause)); });
   if (validation.missing) throw new ArtifactBuildError("This project has no graph.json.");
   if (!validation.ok || !validation.definition) {
     const first = validation.issues[0]!;
-    const onlyMissingRoutes = mediaLoading === "scene" && validation.issues.every((issue) => issue.code === "unconnected-signal");
+    const onlyMissingRoutes = options.mediaLoading === "scene" && validation.issues.every((issue) => issue.code === "unconnected-signal");
     throw new ArtifactBuildError(`${first.path}: ${first.message}`, 409, onlyMissingRoutes ? "export_unconnected_exits" : undefined);
   }
-  return preparePlayableProject(project, validation.definition, library, playerDirectory, undefined, mediaLoading, tempRoot, cachedDigest);
+  return preparePlayableProject(project, validation.definition, library, playerDirectory, undefined, options, tempRoot, cachedDigest);
 }
 
 async function addPlayableWindowsLauncher(directory: string): Promise<void> {
@@ -697,13 +711,16 @@ async function preparePlayableProject(
   library: AssetLibrary,
   playerDirectory: string,
   scope = `published:${project.id}`,
-  mediaLoading?: "scene",
+  { mediaLoading, useBrowserAssets }: StorySnapshotOptions = {},
   tempRoot = tmpdir(),
   cachedDigest?: MediaDigestLookup,
 ): Promise<string> {
   if (Object.values(definition.graph.assets).some(asset => asset.browserPreviewAssetId)) {
     const graph = structuredClone(definition.graph);
-    for (const asset of Object.values(graph.assets)) delete asset.browserPreviewAssetId;
+    for (const asset of Object.values(graph.assets)) {
+      if (useBrowserAssets) asset.source = playableBrowserAssetSource(asset);
+      delete asset.browserPreviewAssetId;
+    }
     definition = { ...definition, graph, graphSignature: nodeGraphSignature(graph) };
   }
   const output = await mkdtemp(path.join(tempRoot, "ohmygame-playable-build-"));

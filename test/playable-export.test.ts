@@ -139,6 +139,54 @@ describe("Interactive Story export", () => {
     );
   });
 
+  it("streams a standalone web playtest with browser media, a launcher and the original branches", async () => {
+    const workspace = await temporary("web-playtest-workspace-");
+    const library = new AssetLibrary(await temporary("web-playtest-library-"));
+    await library.load();
+    const original = await library.add("original.mp4", Buffer.from("master"));
+    const preview = await library.add("browser.mp4", Buffer.from("browser video"));
+    await library.add("unrelated.mp4", Buffer.from("unrelated"));
+    const graph = createNodeGraphFixture();
+    delete graph.assets.theme;
+    graph.assets.movie = {
+      type: "video",
+      source: { kind: "library", assetId: original.id },
+      browserPreviewAssetId: preview.id,
+    };
+    graph.nodes.find((node) => node.id === "lobby")!.assets = ["movie"];
+    graph.nodes[0]!.signals.push({ id: "unfinished", label: "Unfinished" });
+    await writePlayableFixtureWorkspace(workspace, graph);
+    await writeFile(path.join(workspace, "notes.txt"), "private notes");
+    const builder = new ArtifactBuilder(library, await playerFixture());
+    const archive = await builder.prepareStoryDownload(project(workspace), "web-playtest");
+    try {
+      const { stream, size } = archive.open();
+      const bytes = await buffer(stream);
+      expect(bytes.length).toBe(size);
+      const files = await unzip(bytes);
+      expect(files.get("index.html")?.toString()).toBe("Exported Player");
+      expect(files.has("playable-sandbox.html")).toBe(true);
+      expect(files.has("assets/playable-sandbox.js")).toBe(true);
+      expect(files.get("README.txt")?.toString()).toContain("start-game.bat");
+      expect(files.get("start-game.bat")?.toString()).toContain("start-game-server.ps1");
+      expect(files.get("start-game-server.ps1")?.toString()).toContain("http://127.0.0.1:");
+      const manifest = JSON.parse(files.get("manifest.json")!.toString());
+      const definition = JSON.parse(files.get("playable.json")!.toString());
+      expect(manifest).toMatchObject({ mediaLoading: "scene", scope: "published:playable-project" });
+      expect(definition.graph.edges).toEqual(graph.edges);
+      expect(definition.graph.nodes[0].signals).toEqual(graph.nodes[0]!.signals);
+      expect(definition.graph.assets.movie.browserPreviewAssetId).toBeUndefined();
+      expect(files.get(manifest.assets.movie.path.slice(2))?.toString()).toBe("browser video");
+      expect(files.get(manifest.assets.background.path.slice(2))?.toString()).toBe("fixture");
+      expect([...files.keys()].filter((file) => file.endsWith(".mp4"))).toHaveLength(1);
+      expect([...files.keys()].some((file) => /^(graph\.json|notes\.txt|nodes\/|miniapp\/|\.data\/)/.test(file))).toBe(false);
+    } finally { await archive.dispose(); }
+    expect(JSON.parse(await readFile(path.join(workspace, "graph.json"), "utf8"))).toEqual(graph);
+    await expect(builder.prepareDouyinPlayer(project(workspace))).rejects.toMatchObject({ code: "export_unconnected_exits" });
+    await rm(path.join(workspace, graph.nodes[0]!.source.html));
+    await expect(builder.prepareStoryDownload(project(workspace), "web-playtest")).rejects.toThrow(/not found|missing|exist/i);
+  });
+
   it("supports large playable ZIP exports", async () => {
     const workspace = await temporary("putenggame-playable-export-workspace-");
     const player = await playerFixture();

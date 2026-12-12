@@ -181,6 +181,7 @@ const PLAYABLE_MOTION_RESUME_EVENT = "putenggame:motion-resume";
 const PLAYABLE_MOTION_SUCCESS_EVENT = "putenggame:motion-success";
 export const PLAYABLE_MOTION_TIMING_UPDATE_EVENT =
   "putenggame:motion-timing-update";
+export const PLAYABLE_MOTION_WINDOW_EVENT = "putenggame:motion-window";
 export const PLAYABLE_MOTION_HOLDING_ATTRIBUTE =
   "data-putenggame-motion-holding";
 const PLAYABLE_MULTI_CLICK_GAP_MS = 600;
@@ -1159,14 +1160,8 @@ export function mountPlayableMotionElement(
           context,
           ringAssetUrl,
           barAssetUrl,
-          swipeAssetUrl ??
-            (config.buttonTheme === "industrial"
-              ? INDUSTRIAL_BUTTON_ART.swipeRail
-              : undefined),
-          swipeThumbAssetUrl ??
-            (config.buttonTheme === "industrial"
-              ? INDUSTRIAL_BUTTON_ART.swipeThumb
-              : undefined),
+          swipeAssetUrl,
+          swipeThumbAssetUrl,
         ),
       );
   }
@@ -2381,14 +2376,15 @@ function isTwoWaySwipe(config: PlayableMotionConfig, element: HTMLElement): bool
     config.interaction === "swipe-any" && element.hasAttribute("data-putenggame-story-tree-generated"));
 }
 
-function swipeThumbStartPosition(
-  direction: string,
-  vertical: boolean,
-  twoWay: boolean,
-): number {
-  if (twoWay) return vertical ? 50 : 12;
-  return direction === "swipe-left" || direction === "swipe-up" ? 88 : 12;
-}
+// The 1026 x 71 rail includes a glow beyond the contained 1017 x 58 base.
+// A 114px thumb fits at either end with its center 6% into the rail.
+const INDUSTRIAL_SWIPE_RAIL_STYLE = {
+  left: "50%",
+  top: "50%",
+  transform: "translate(-50%, -50%)",
+  width: "min(calc(100cqw * 1026 / 1017), calc(100cqh * 1026 / 58))",
+  aspectRatio: "1026 / 71",
+} as const;
 
 function wrapButtonLabel(button: HTMLElement): HTMLSpanElement | undefined {
   const textNodes = Array.from(button.childNodes).filter(
@@ -2514,6 +2510,10 @@ function mountMotion(
       // A missing optional swipe thumb image leaves the thumb transparent.
     }
   }
+  if (config.kind === "swipe-button" && config.buttonTheme === "industrial") {
+    resolvedSwipeAssetUrl ??= INDUSTRIAL_BUTTON_ART.swipeRail;
+    resolvedSwipeThumbAssetUrl ??= INDUSTRIAL_BUTTON_ART.swipeThumb;
+  }
   const previousPosition = element.style.position;
   const previousCursor = element.style.cursor;
   const previousTouchAction = element.style.touchAction;
@@ -2548,6 +2548,23 @@ function mountMotion(
     config.kind === "swipe-button" &&
     (config.swipeStyle === "floating" ||
       (!config.swipeStyle && config.buttonShape === "circle"));
+  const swipeDirection =
+    config.interaction === "swipe-right" ||
+    config.interaction === "swipe-up" ||
+    config.interaction === "swipe-down"
+      ? config.interaction
+      : "swipe-left";
+  const verticalSwipe =
+    swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
+  const twoWaySwipe = isTwoWaySwipe(config, element);
+  const industrialSwipe = config.kind === "swipe-button" &&
+    config.buttonTheme === "industrial" && !floatingSwipe && !verticalSwipe;
+  const industrialTrack = industrialSwipe && !hasButtonBaseAsset;
+  const swipeInset = industrialTrack ? 6 : 12;
+  const swipeStartPosition = twoWaySwipe
+    ? verticalSwipe ? 50 : swipeInset
+    : swipeDirection === "swipe-left" || swipeDirection === "swipe-up"
+      ? 100 - swipeInset : swipeInset;
   const previousRingShape =
     config.kind === "progress-ring" && !mountedButtonFrames.has(element)
       ? {
@@ -2612,6 +2629,7 @@ function mountMotion(
   let ring: SVGCircleElement | undefined;
   let ringImage: HTMLImageElement | undefined;
   let ringMaskPath: SVGPathElement | undefined;
+  let swipeFill: HTMLSpanElement | undefined;
   if (
     config.kind === "progress-ring" ||
     circularCountdown ||
@@ -2738,45 +2756,43 @@ function mountMotion(
       track.append(svg);
     }
   } else if (config.kind === "swipe-button") {
-    const swipeDirection =
-      config.interaction === "swipe-right" ||
-      config.interaction === "swipe-up" ||
-      config.interaction === "swipe-down"
-        ? config.interaction
-        : "swipe-left";
-    const verticalSwipe =
-      swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
-    const twoWaySwipe = isTwoWaySwipe(config, element);
-    const startPosition = swipeThumbStartPosition(
-      swipeDirection, verticalSwipe, twoWaySwipe,
-    );
+    if (industrialTrack) track.style.containerType = "size";
     const rail = element.ownerDocument.createElement("span");
     rail.dataset.putenggameSwipeRail = "";
+    const railBackground = resolvedSwipeAssetUrl
+      ? `center / 100% 100% no-repeat url("${resolvedSwipeAssetUrl}")`
+      : "color-mix(in srgb, currentColor 12%, transparent)";
     Object.assign(rail.style, {
       position: "absolute",
-      inset: verticalSwipe ? "4% 12%" : "12% 4%",
+      ...(industrialTrack
+        ? INDUSTRIAL_SWIPE_RAIL_STYLE
+        : { inset: verticalSwipe ? "4% 12%" : "12% 4%" }),
       display: "flex",
       alignItems: "center",
       justifyContent: "flex-end",
       borderRadius: resolvedSwipeAssetUrl ? "0" : "999px",
-      background: resolvedSwipeAssetUrl
-        ? `center / 100% 100% no-repeat url("${resolvedSwipeAssetUrl}")`
-        : "color-mix(in srgb, currentColor 12%, transparent)",
+      background: industrialSwipe ? "transparent" : railBackground,
       boxSizing: "border-box",
       overflow: "visible",
-      visibility: floatingSwipe ? "hidden" : "visible",
+      visibility: floatingSwipe ? "hidden" : "inherit",
     });
+    if (industrialSwipe) {
+      // The base already contains the empty groove. Clip only the red artwork, not the handle.
+      swipeFill = element.ownerDocument.createElement("span");
+      swipeFill.dataset.putenggameSwipeFill = "";
+      Object.assign(swipeFill.style, {
+        position: "absolute",
+        inset: "0",
+        background: railBackground,
+      });
+      rail.append(swipeFill);
+    }
     const thumb = element.ownerDocument.createElement("span");
     thumb.dataset.putenggameSwipeThumb = "";
     Object.assign(thumb.style, {
       position: "absolute",
-      left: verticalSwipe
-        ? "50%"
-        : `${startPosition}%`,
-      top: verticalSwipe
-        ? `${startPosition}%`
-        : "50%",
-      width: "22%",
+      [verticalSwipe ? "left" : "top"]: "50%",
+      width: industrialTrack ? `${114 / 1026 * 100}%` : "22%",
       aspectRatio: "1",
       display: "grid",
       placeItems: "center",
@@ -2789,7 +2805,7 @@ function mountMotion(
       transform: "translate(-50%, -50%)",
       transition: "left 140ms ease-out, top 140ms ease-out",
       boxSizing: "border-box",
-      visibility: floatingSwipe ? "hidden" : "visible",
+      visibility: floatingSwipe ? "hidden" : "inherit",
     });
     rail.append(thumb);
     track.append(rail);
@@ -2873,8 +2889,14 @@ function mountMotion(
       context.navigation.inScene?.(element.getAttribute("data-signal") ?? "") &&
       (!config.timeoutSignal || !context.navigation.connected(config.timeoutSignal))
     ) && Boolean(element.closest("[data-putenggame-awaiting-input]"));
-  const hiddenByTiming = () => element.hasAttribute("data-playable-timing-hidden") || element.hasAttribute("data-playable-step-hidden");
-  let pausedAt = waitsForInput()
+  const hiddenByTiming = () =>
+    element.hasAttribute("data-playable-timing-hidden") ||
+    element.hasAttribute("data-playable-step-hidden") ||
+    context.root.host.hasAttribute("data-playable-editing") ||
+    (config.kind === "swipe-button" &&
+      context.root.host.hasAttribute("data-playable-timing-paused") &&
+      Boolean(element.style.getPropertyValue("--putenggame-disappear-at")));
+  let pausedAt = waitsForInput() || hiddenByTiming()
     ? view.performance.now()
     : undefined;
   let holding = false;
@@ -2906,20 +2928,22 @@ function mountMotion(
     config.kind === "swipe-button"
       ? track.querySelector<HTMLElement>("[data-putenggame-swipe-rail]")
       : undefined;
-  const swipeDirection =
-    config.interaction === "swipe-right" ||
-    config.interaction === "swipe-up" ||
-    config.interaction === "swipe-down"
-      ? config.interaction
-      : "swipe-left";
-  const verticalSwipe =
-    swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
-  const twoWaySwipe = isTwoWaySwipe(config, element);
   const swipePositionProperty = verticalSwipe ? "top" : "left";
-  const swipeStartPosition = swipeThumbStartPosition(
-    swipeDirection, verticalSwipe, twoWaySwipe,
-  );
   let swipeStartPositionValue = swipeStartPosition;
+  let swipeAtEnd = false;
+  const setSwipePosition = (position: number) => {
+    if (!swipeThumb) return;
+    swipeThumb.style[swipePositionProperty] = `${position}%`;
+    if (!swipeFill) return;
+    const fromRight = swipeStartPosition > 50;
+    // Include the inset under the handle only after it leaves the starting end.
+    const remaining = fromRight ? position : 100 - position;
+    const clipped = position === swipeStartPosition ? 100 : remaining <= swipeInset ? 0 : remaining;
+    swipeFill.style.clipPath = fromRight
+      ? `inset(0 0 0 ${clipped}%)`
+      : `inset(0 ${clipped}% 0 0)`;
+  };
+  setSwipePosition(swipeStartPosition);
   const floatingBaseLeft = previousLeft || computedStyle.left || "50%";
   const floatingBaseTop = previousTop || computedStyle.top || "50%";
   let floatingOffsetX = 0;
@@ -3041,6 +3065,7 @@ function mountMotion(
   const finish = () => {
     if (finished) return;
     finished = true;
+    if (industrialSwipe) setSwipePosition(swipeStartPosition);
     setHolding(false);
     if (config.mode === "visual") emit(config.signal);
     else if (config.timeoutSignal && context.navigation.connected(config.timeoutSignal))
@@ -3051,6 +3076,7 @@ function mountMotion(
   const fail = () => {
     if (finished) return;
     finished = true;
+    if (industrialSwipe) setSwipePosition(swipeStartPosition);
     setHolding(false);
     if (config.timeoutSignal && context.navigation.connected(config.timeoutSignal))
       void context.navigation.fail(config.timeoutSignal).catch(() => {});
@@ -3076,6 +3102,7 @@ function mountMotion(
     }
   };
   const tick = (now: number) => {
+    if (finished) return;
     if ((waitsForInput() && !holding) || hiddenByTiming()) {
       pausedAt ??= now;
       frame = view.requestAnimationFrame(tick);
@@ -3278,15 +3305,13 @@ function mountMotion(
           : nextY,
       );
     }
-    const railRect = swipeRail?.getBoundingClientRect();
-    const railSize = verticalSwipe ? railRect?.height ?? 0 : railRect?.width ?? 0;
-    const progress = Math.min(
-      1,
-      distance / (config.interaction === "swipe-any" ? swipeTravelDistance() : 40),
-    );
     if (swipeThumb) {
-      const movement =
-        railSize > 0 ? (distance / railSize) * 100 : progress * 76;
+      const railRect = swipeRail?.getBoundingClientRect();
+      const railSize = verticalSwipe ? railRect?.height ?? 0 : railRect?.width ?? 0;
+      const movement = railSize > 0
+        ? (distance / railSize) * 100
+        : Math.min(1, distance / (config.interaction === "swipe-any" ? swipeTravelDistance() : 40)) *
+          (100 - 2 * swipeInset);
       const sign = twoWaySwipe
         ? (verticalSwipe ? dy : dx) >= 0
           ? 1
@@ -3294,10 +3319,17 @@ function mountMotion(
         : swipeDirection === "swipe-right" || swipeDirection === "swipe-down"
           ? 1
           : -1;
-      swipeThumb.style[swipePositionProperty] = `${Math.min(
-        88,
-        Math.max(12, swipeStartPositionValue + sign * movement),
-      )}%`;
+      let position = Math.min(
+        100 - swipeInset,
+        Math.max(swipeInset, swipeStartPositionValue + sign * movement),
+      );
+      if (industrialSwipe) {
+        const target = 100 - swipeStartPosition;
+        // Pointer coordinates may round to a whole CSS pixel on release.
+        swipeAtEnd = distance > 0 && Math.abs(position - target) <= (railSize > 0 ? 100 / railSize : 0);
+        if (swipeAtEnd) position = target;
+      }
+      setSwipePosition(position);
     }
   };
   const pointerUp = (event: PointerEvent) => {
@@ -3331,16 +3363,11 @@ function mountMotion(
         ? Math.abs(dy)
         : Math.abs(dx)
       : Math.hypot(dx, dy);
-    const reachedEndpoint =
-      canComplete &&
-      swipeDistance >=
-        (floatingSwipe
+    const reachedEndpoint = canComplete && (industrialSwipe
+      ? swipeAtEnd
+      : swipeDistance >= (floatingSwipe
           ? endpoint?.distance ?? 40
-          : twoWaySwipe
-            ? swipeTravelDistance()
-            : expected === "swipe-any"
-              ? swipeTravelDistance()
-              : 40);
+          : twoWaySwipe || expected === "swipe-any" ? swipeTravelDistance() : 40));
     if (reachedEndpoint) {
       succeed();
     } else {
@@ -3349,6 +3376,8 @@ function mountMotion(
     floatingPointerStartCenter = undefined;
   };
   const pointerCancel = () => {
+    if (industrialSwipe && pointerStart && !finished)
+      setSwipePosition(swipeStartPosition);
     if (floatingSwipe)
       setFloatingSwipeOffset(
         floatingPointerStartOffsetX,
@@ -3358,6 +3387,26 @@ function mountMotion(
     pointerPressedAt = undefined;
     floatingPointerStartCenter = undefined;
   };
+  const onSwipeWindow = () => {
+    // The video can reach the deadline before the last timeout frame.
+    if (element.hasAttribute("data-playable-timing-hidden")) {
+      finish();
+      return;
+    }
+    // Seeking back into the window starts a fresh attempt, even after success.
+    view.cancelAnimationFrame(frame);
+    pointerCancel();
+    finished = false;
+    swipeAtEnd = false;
+    if (floatingSwipe) setFloatingSwipeOffset(0, 0);
+    setSwipePosition(swipeStartPosition);
+    if (config.disappearAfterSwipe) element.style.visibility = previousVisibility;
+    started = view.performance.now();
+    pausedAt = waitsForInput() || hiddenByTiming() ? started : undefined;
+    frame = view.requestAnimationFrame(tick);
+  };
+  if (config.kind === "swipe-button" && config.mode === "interactive")
+    element.addEventListener(PLAYABLE_MOTION_WINDOW_EVENT, onSwipeWindow);
   const click = (event: Event) => {
     if (config.mode !== "interactive" || config.kind === "hold-charge") return;
     if (dispatchingSuccessClick) return;
@@ -3433,6 +3482,7 @@ function mountMotion(
 
   return () => {
     view.cancelAnimationFrame(frame);
+    element.removeEventListener(PLAYABLE_MOTION_WINDOW_EVENT, onSwipeWindow);
     setHolding(false);
     element.removeEventListener("click", click, true);
     element.removeEventListener("dblclick", doubleClick, true);

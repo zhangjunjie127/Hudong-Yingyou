@@ -151,6 +151,10 @@ The canvas keeps the current editor's mature interactions: Add Scene menu,
 context menu, selection, alignment guides, copy and paste, zoom controls,
 and fit view.
 
+Select one or more Scenes, then press Ctrl+C and Ctrl+V (Command+C and
+Command+V on macOS). You can paste immediately: the canvas waits for the
+selected Scenes' files and copies connections within the selection.
+
 Connecting can happen two ways, and both produce the same edges:
 
 - drag from an Exit port to a Scene;

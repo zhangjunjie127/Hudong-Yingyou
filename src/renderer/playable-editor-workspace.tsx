@@ -9,6 +9,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -349,8 +350,12 @@ export function PlayableEditorWorkspace({
   const elementClipboardSequence = useRef(0);
   const [canvasContextMenu, setCanvasContextMenu] =
     useState<CanvasContextMenuState>();
-  const [copiedSelection, setCopiedSelection] =
-    useState<CopiedPlayableSelection>();
+  const canvasCopy = useRef<Promise<CopiedPlayableSelection | undefined>>(undefined);
+  const [canPaste, setCanPaste] = useState(false);
+  const insertCopy = useRef(insertNodeCopy);
+  useLayoutEffect(() => {
+    insertCopy.current = insertNodeCopy;
+  });
   const [presets, setPresets] = useState<PlayablePresetSummary[]>([]);
   const contentVersion = useMemo(
     () => ({ projectId, workspaceRevision, codeRevision }),
@@ -619,7 +624,8 @@ export function PlayableEditorWorkspace({
     canvas.current = null;
     resetHistory();
     setCanvasContextMenu(undefined);
-    setCopiedSelection(undefined);
+    canvasCopy.current = undefined;
+    setCanPaste(false);
     void Promise.all([
       getNodeCodebase(projectId),
       listPlayablePresets().catch(() => ({
@@ -640,6 +646,7 @@ export function PlayableEditorWorkspace({
       });
     return () => {
       disposed = true;
+      canvasCopy.current = undefined;
     };
   }, [projectId, workspaceRevision]);
 
@@ -1065,7 +1072,7 @@ export function PlayableEditorWorkspace({
             if (action === "copy") {
               if (!nodes.some((node) => node.selected)) return false;
               event.preventDefault();
-              void copySelection();
+              copySelection();
               return true;
             }
             event.preventDefault();
@@ -1087,7 +1094,7 @@ export function PlayableEditorWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     codebase,
-    copiedSelection,
+    writing,
     nodes,
     projectSettingsOpen,
     openedNodeId,
@@ -2642,7 +2649,7 @@ export function PlayableEditorWorkspace({
     );
   }
 
-  async function copySelection(nodeId?: string): Promise<void> {
+  function copySelection(nodeId?: string): void {
     const selected = nodes.filter((node) => node.selected);
     const sourceNodes = selected.length
       ? selected
@@ -2650,43 +2657,47 @@ export function PlayableEditorWorkspace({
         ? nodes.filter((node) => node.id === nodeId)
         : [];
     if (!sourceNodes.length) return;
-    try {
-      const sources = Object.fromEntries(
-        await Promise.all(
-          sourceNodes.map(
-            async (flowNode) =>
-              [
-                flowNode.id,
-                await readNodeSources(projectId, flowNode.data.node),
-              ] as const,
-          ),
-        ),
-      );
+    // Ctrl+V can arrive before any of the selected Scenes' files have loaded.
+    // Publish the pending copy immediately, not the previous clipboard value.
+    const request: Promise<CopiedPlayableSelection | undefined> = Promise.all(
+      sourceNodes.map(async ({ id, data }) =>
+        [id, await readNodeSources(projectId, data.node)] as const,
+      ),
+    ).then((sources) => {
+      if (canvasCopy.current !== request) return undefined;
       const value = createPlayableClipboard(
         sourceNodes.map((node) => ({ ...node, selected: true })),
         edges,
-        sources,
+        Object.fromEntries(sources),
       );
-      setCopiedSelection(value);
-      void navigator.clipboard
-        ?.writeText(JSON.stringify(value))
-        .catch(() => {});
-    } catch (cause) {
-      setNotice(errorMessage(cause));
-    }
+      void navigator.clipboard?.writeText(JSON.stringify(value)).catch(() => {});
+      return value;
+    }).catch((cause) => {
+      if (canvasCopy.current === request) {
+        setCanPaste(false);
+        setNotice(errorMessage(cause));
+      }
+      return undefined;
+    });
+    canvasCopy.current = request;
+    setCanPaste(true);
   }
 
   async function pasteSelectionAt(position: {
     x: number;
     y: number;
   }): Promise<void> {
-    let copy = copiedSelection;
-    if (!copy) {
-      const text = await navigator.clipboard?.readText().catch(() => "");
-      copy = text ? parsePlayableClipboard(text) : undefined;
-      if (copy) setCopiedSelection(copy);
+    const request = canvasCopy.current;
+    const copy = request
+      ? await request
+      : parsePlayableClipboard(await navigator.clipboard?.readText().catch(() => "") ?? "");
+    if (!copy || canvasCopy.current !== request) return;
+    if (!request) {
+      canvasCopy.current = Promise.resolve(copy);
+      setCanPaste(true);
     }
-    if (copy) await insertNodeCopy(copy, position);
+    // Selection and layout may have changed while the files were loading.
+    await insertCopy.current(copy, position);
   }
 
   /** A paste is a real copy: every source file gets a new Node ID path. */
@@ -2694,7 +2705,7 @@ export function PlayableEditorWorkspace({
     copy: CopiedPlayableSelection,
     position: { x: number; y: number },
   ): Promise<void> {
-    if (!graphMeta || !codebase || writing) return;
+    if (!graphMeta || !codebase || writing || openedNodeId || phase !== "ready") return;
     setWriting(true);
     try {
       commitPendingHistory();
@@ -3168,7 +3179,7 @@ export function PlayableEditorWorkspace({
               presets={presets}
               canUndo={canUndo}
               canRedo={canRedo}
-              canPaste={Boolean(copiedSelection) && !writing}
+              canPaste={canPaste && !writing}
               busy={writing}
               isEntry={
                 canvasContextMenu.nodeId === codebase?.graph.entryNodeId
@@ -3196,7 +3207,7 @@ export function PlayableEditorWorkspace({
                   openNode(canvasContextMenu.nodeId);
               }}
               onCopy={() => {
-                void copySelection(canvasContextMenu.nodeId);
+                copySelection(canvasContextMenu.nodeId);
               }}
               onDuplicate={() => {
                 if (canvasContextMenu.nodeId)

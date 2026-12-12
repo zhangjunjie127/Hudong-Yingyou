@@ -1,6 +1,6 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CanvasAssetCatalogEntry, UnavailableCanvasAsset } from "../shared/canvas-assets.js";
-import { apiUrl, getLibraryAsset, getWorkspaceAsset } from "./api.js";
+import { apiUrl, getWorkspaceAsset } from "./api.js";
 import { t } from "./i18n.js";
 
 export interface LocalCanvasAsset { projectId: string; path: string; name: string; revision: number; error?: string }
@@ -45,18 +45,18 @@ export function useWorkspaceAssetUrl(
       setState({ key: resourceKey, url: apiUrl(`/library/assets/${encodeURIComponent(libraryAssetId)}/content`), loading: false, error: local?.error });
       return;
     }
-    let disposed = false;
+    const controller = new AbortController();
     let objectUrl: string | undefined;
     setState({ key: resourceKey, loading: true, error: local?.error });
-    void (libraryAssetId ? getLibraryAsset(libraryAssetId) : getWorkspaceAsset(projectId!, filePath)).then((blob) => {
-      if (disposed) return;
+    void getWorkspaceAsset(projectId!, filePath, controller.signal).then((blob) => {
+      if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
       setState({ key: resourceKey, url: objectUrl, loading: false });
     }).catch((cause) => {
-      if (!disposed) setState({ key: resourceKey, error: local?.error ?? errorMessage(cause), loading: false });
+      if (!controller.signal.aborted) setState({ key: resourceKey, error: local?.error ?? errorMessage(cause), loading: false });
     });
     return () => {
-      disposed = true;
+      controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [projectId, filePath, revision, libraryAssetId, local?.error, resourceKey, attempt]);

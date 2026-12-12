@@ -1,7 +1,8 @@
-import type { NodeGraph } from "./playable-nodes.js";
+import type { NodeGraph, PlayableNode } from "./playable-nodes.js";
 import { playableHtmlStartTags } from "./playable-source-locations.js";
-import { setPlayableElementStyles } from "./playable-move.js";
+import { PLAYABLE_TEXT_SIZE, setPlayableElementStyles } from "./playable-move.js";
 import {
+  isPlayableMenuButtonAction,
   PLAYABLE_MOTION_ATTRIBUTES,
   setPlayableElementAttributes,
 } from "./playable-motion.js";
@@ -12,6 +13,7 @@ import {
 
 const BUTTON_STYLE_PROPERTIES = [
   "background",
+  "background-color",
   "border",
   "border-radius",
   "box-shadow",
@@ -20,6 +22,7 @@ const BUTTON_STYLE_PROPERTIES = [
   "font",
   "font-family",
   "font-size",
+  PLAYABLE_TEXT_SIZE,
   "font-weight",
   "font-style",
   "font-variant",
@@ -37,6 +40,8 @@ const BUTTON_STYLE_PROPERTIES = [
 ] as const;
 
 const BUTTON_APPEARANCE_ATTRIBUTES = [
+  "data-putenggame-system-art",
+  "data-putenggame-system-art-opaque",
   PLAYABLE_MOTION_ATTRIBUTES.buttonShape,
   PLAYABLE_MOTION_ATTRIBUTES.buttonTheme,
   PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
@@ -58,11 +63,17 @@ export interface AppliedButtonAppearance extends ButtonAppearanceSummary {
   before: Record<string, string>;
 }
 
-/**
- * Copies only presentation from the selected button to buttons of the same
- * type in other scenes. A connected signal makes a button an option; all
- * other buttons are treated as click buttons.
- */
+function buttonAppearanceGroup(node: PlayableNode, attributes: Record<string, string>) {
+  // Continue loads a save directly, unlike Start and Story map which emit signals.
+  const action = attributes[PLAYABLE_MOTION_ATTRIBUTES.buttonAction];
+  if (isPlayableMenuButtonAction(action)) return "menu";
+  const signal = attributes["data-signal"];
+  return signal && node.signals.some((candidate) => candidate.id === signal)
+    ? "option"
+    : "click";
+}
+
+/** Copies presentation only, keeping each target's action, position and exits. */
 export function applyPlayableButtonAppearance(
   graph: NodeGraph,
   sourceNodeId: string,
@@ -99,13 +110,9 @@ export function applyPlayableButtonAppearance(
     return undefined;
 
   const selectedAttributes = readAttributes(selectedTag.tag);
-  const selectedSignal = selectedAttributes["data-signal"];
-  const optionType = Boolean(
-    selectedSignal &&
-      sourceNode.signals.some((signal) => signal.id === selectedSignal),
-  );
+  const group = buttonAppearanceGroup(sourceNode, selectedAttributes);
   const selectedStyle = readStyle(selectedAttributes.style ?? "");
-  const baseAttributes: readonly string[] = [...BUTTON_APPEARANCE_ATTRIBUTES, "data-putenggame-system-art"];
+  const baseAttributes = BUTTON_APPEARANCE_ATTRIBUTES;
   const swipeAttributes = [PLAYABLE_MOTION_ATTRIBUTES.swipeAsset, PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset];
   const baseArt = [PLAYABLE_MOTION_ATTRIBUTES.asset, PLAYABLE_MOTION_ATTRIBUTES.pressedAsset];
   const sources: Record<string, string> = {};
@@ -120,13 +127,7 @@ export function applyPlayableButtonAppearance(
     const targets = [...playableHtmlStartTags(original)]
       .filter(({ tag }) => /^button(?:\s|\/?>)/i.test(tag.slice(1)))
       .filter(({ open }) => node.id !== sourceNodeId || open !== selectedOffset)
-      .filter(({ tag }) => {
-        const signal = readAttributes(tag)["data-signal"];
-        const isOption = Boolean(
-          signal && node.signals.some((candidate) => candidate.id === signal),
-        );
-        return isOption === optionType;
-      })
+      .filter(({ tag }) => buttonAppearanceGroup(node, readAttributes(tag)) === group)
       .map(({ open, tag }) => ({
         attributes: readAttributes(tag),
         line: original.slice(0, open).split("\n").length,

@@ -2823,6 +2823,7 @@ const zhCN: typeof en = {
     fontAccessError: "无法读取字体，请检查目录权限后重试",
     fontSize: "字号",
     selectFontSize: "选择字号",
+    defaultFontSize: "默认字号",
     videoTimeline: "视频时间轴",
     videoProgress: "视频进度",
     play: "播放",

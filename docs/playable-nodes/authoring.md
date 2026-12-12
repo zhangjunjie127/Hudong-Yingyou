@@ -122,6 +122,10 @@ Each Scene card shows:
 - an issue marker when the Scene fails to build, emits an undeclared Signal,
   or has an Exit that goes nowhere.
 
+Video cards load only while visible. Hover over a card to play its muted
+preview. Opening a Scene stops the canvas videos so they do not compete
+with the Workbench for bandwidth.
+
 The canvas shows only Scenes. A top bar shown on several Scenes adds its
 Exits to each of those Scene cards; there is no separate card for it.
 
@@ -472,11 +476,16 @@ points at, edits, or draws on the preview to say what to change.
 
 When you choose a local background video, the editor saves it in the Library
 and uses the selected file to update the preview without downloading it back.
+When opening a Scene or picking a saved Library video, the Workbench can
+start standard H.264/AAC MP4 backgrounds from byte ranges and fetch more as
+you watch or seek. The tools and background controls don't wait for the whole
+file. Browsers or files that cannot use this path fall back to file playback.
 Videos of 16 MiB or more upload in parts. The background control shows confirmed
 progress; a transient failure retries the affected part while the page stays open.
 After a page reload, choose the file again if its upload did not finish.
 
-Opening the Workbench builds the selected Scene and its imports. An unfinished
+Opening the Workbench builds the selected Scene and its imports. Its preview
+reuses the built-in button images already loaded by the editor. An unfinished
 script in another Scene does not block that preview. Moving cards, panning, or
 zooming the canvas saves the layout without rebuilding Scenes. The canvas still
 checks the Story for errors after content changes, and Playtest and export
@@ -578,6 +587,10 @@ always returns to **Play**.
   image. For a selected button, **Restore default** removes its normal and
   pressed image references while preserving its other settings and Library
   assets; the action can be undone.
+- **Apply appearance to matching buttons** treats New Game, Continue, and
+  Story map as one menu group, separate from choices, ordinary clicks, and
+  Back. Continue reads a save directly and does not need an Exit. Without a
+  save, its text turns gray while its artwork stays at full opacity.
 - **Button motion library** adds gentle floating, breathing glow, hover lift,
   success-check and error-shake click feedback, and a click-to-toggle selected
   highlight. Success-check and error-shake are explicit visual reactions on the
@@ -1026,9 +1039,22 @@ This gives both "update everywhere" and "keep this one" without a pinning
 system.
 
 
-In the scene editor, button text accepts explicit line breaks. Preset buttons
-grow to fit their text, with no automatic wrapping. Drag the side handles to
-resize an element horizontally or vertically; corner handles resize both axes.
+In the scene editor, use **Select** to pick a title, paragraph, subtitle text
+element, or button. **Font size** changes just that element and saves the
+change immediately. **Default size** restores its original styling. Only an
+explicit **Apply button appearance** copies the size to matching buttons.
+Text embedded in video or image pixels is not a selectable scene element.
+
+Button text accepts explicit line breaks. Image presets keep the artwork's
+dimensions when the label changes. On the built-in Industrial option image,
+labels start just after the double chevrons and stay vertically centered,
+including while pressed. The Industrial click prompt uses separate circular
+idle and pressed images. Only the corner frame pulses, even when a Scene
+waits for input. Activating the button removes the frame, not its label.
+When a scene waits for input, the built-in
+button entrance finishes so its controls are visible while playback is paused.
+Drag the side handles to resize an element horizontally or vertically;
+corner handles resize both axes.
 The overall scale control retains the element's proportions. Use Ctrl+Z (or
 Command+Z on macOS) to undo Scene edits, and Ctrl+Y or Ctrl+Shift+Z (or
 Command+Shift+Z) to redo them. Text fields retain their normal typing undo.

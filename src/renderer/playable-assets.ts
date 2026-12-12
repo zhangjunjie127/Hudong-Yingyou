@@ -1,5 +1,5 @@
 import { playableBrowserAssetSource, type NodeGraph, type PlayableAssetSource } from "../shared/playable-nodes.js";
-import { getLibraryAsset, getWorkspaceAsset } from "./api.js";
+import { ApiError, getLibraryAsset, getWorkspaceAsset } from "./api.js";
 
 /**
  * Loads every Asset the graph declares, keyed by Asset ID. A cache keyed by
@@ -30,6 +30,7 @@ export async function loadPlayableAssets(
       return [id, blob] as const;
     } catch (cause) {
       signal?.throwIfAborted();
+      if (cause instanceof ApiError && cause.code === "runtime_unavailable") throw cause;
       throw new Error(`Could not load Asset "${id}": ${cause instanceof Error ? cause.message : String(cause)}`);
     }
   });

@@ -159,6 +159,60 @@ export function removeOrphanedPlayableButtonSignals(
   return next;
 }
 
+export function repairPlayableSwipeOutcomeSignals(
+  graph: NodeGraph,
+  nodeId: string,
+  html: string,
+): NodeGraph {
+  const node = graph.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) return graph;
+  const swipeOutcomeSignals = new Map<string, string>();
+  for (const match of html.matchAll(/<[^>]*>/g)) {
+    const tag = match[0];
+    const motionKind = tag.match(
+      /\bdata-putenggame-motion\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    if ((motionKind?.[1] ?? motionKind?.[2] ?? motionKind?.[3]) !== "swipe-button")
+      continue;
+    const successMatch = tag.match(
+      /\bdata-signal\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    const failureMatch = tag.match(
+      /\bdata-putenggame-motion-timeout\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+    );
+    const successSignal =
+      successMatch?.[1] ?? successMatch?.[2] ?? successMatch?.[3];
+    const failureSignal =
+      failureMatch?.[1] ?? failureMatch?.[2] ?? failureMatch?.[3];
+    if (successSignal) swipeOutcomeSignals.set(successSignal, "正确");
+    if (failureSignal) swipeOutcomeSignals.set(failureSignal, "错误");
+  }
+  const existingSignals = new Set(node.signals.map((signal) => signal.id));
+  const missingSignals = [...swipeOutcomeSignals]
+    .filter(([id]) => !existingSignals.has(id))
+    .map(([id, label]) => ({ id, label }));
+  const needsRoleRepair = node.signals.some(
+    (signal) =>
+      swipeOutcomeSignals.has(signal.id) && signal.role === "interaction",
+  );
+  if (!missingSignals.length && !needsRoleRepair)
+    return graph;
+  const next = structuredClone(graph);
+  next.nodes.find((candidate) => candidate.id === nodeId)!.signals = [
+    ...node.signals.map((signal) => {
+      if (
+        !swipeOutcomeSignals.has(signal.id) ||
+        signal.role !== "interaction"
+      )
+        return signal;
+      const { role: _role, ...routeSignal } = signal;
+      return routeSignal;
+    }),
+    ...missingSignals,
+  ];
+  return next;
+}
+
 export function setPlayableSignalLabel(
   graph: NodeGraph,
   nodeId: string,

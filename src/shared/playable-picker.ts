@@ -32,6 +32,8 @@ export interface PlayablePickResult {
   transformOriginX?: number;
   transformOriginY?: number;
   fontFamily?: string;
+  /** Undefined for containers/media; empty for text using its original size. */
+  fontSize?: string;
   tag: string;
   /** The element shows media: an image, a video, or a `data-media` slot for one. */
   media?: true;

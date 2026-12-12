@@ -1,5 +1,5 @@
 import { observeWorkspaceVersion, workspaceVersion } from "../src/renderer/workspace-version.js";
-import { request } from "../src/renderer/api.js";
+import { getPlayableNodePreview, request } from "../src/renderer/api.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { approvePlan, cancelPlan, compactConversation, createConversation, createLibraryImage, createProject, deleteWorkspaceEntry, deleteLibraryAsset, deleteProject, duplicateProject, forceDeleteLibraryAsset, getConversation, getConversationCapabilities, getConversationContextUsage, getHomeComposerCapabilities, getLibraryAsset, getOpenAIEndpointSettings, getNodeCodebase, getProjectCover, getWorkspaceAsset, getWorkspaceFile, inspectPluginSource, installPlugin, listLibraryAssetReferences, listLibraryAssets, listModels, listPlugins, listProjects, listWorkspaceFiles, readPlugin, readPluginSkill, refinePlan, removePendingPrompt, renameWorkspaceEntry, renameConversation, renameLibraryAsset, renameProject, reviseLastPrompt, sendPrompt, setConversationModel, setConversationReasoning, setProjectCover, steerPendingPrompt, subscribeToProject, uninstallPlugin, updateAgentDefaults, updateOpenAIEndpointSettings, updateNodeCodebase, updatePluginSettings, updateProjectRunSettings, updateProjectStartupDirectory, uploadLibraryAsset, getCheckpointChanges, getCheckpointFile, getUnfinishedChanges, getUnfinishedRestore, restoreCheckpoint, restoreUnfinished, undoCheckpoint, reapplyCheckpoint } from "../src/renderer/api.js";
 import { readPluginIconImage, updatePluginDraftIcon, cancelToolJob, getProjectCoverState, listToolJobs, setProjectCoverMode, retryToolJob, startToolJob, prepareDouyinWindowsDownload, prepareStoryDownload } from "../src/renderer/api.js";
@@ -7,7 +7,77 @@ import { translatePlayableScreenplay, writePlayableScreenplaySection } from "../
 import type { RuntimeEvent } from "../src/shared/contracts.js";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("Scene preview connection recovery", () => {
+  const disconnected = () => new Response("", { status: 500, headers: { "Content-Type": "text/plain" } });
+
+  it("recovers the preview, source and assets after a local service restart", async () => {
+    vi.useFakeTimers();
+    installWindow();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(disconnected())
+      .mockResolvedValueOnce(disconnected())
+      .mockResolvedValueOnce(Response.json({ available: true }))
+      .mockResolvedValueOnce(disconnected())
+      .mockResolvedValueOnce(Response.json({ content: "menu" }))
+      .mockResolvedValueOnce(disconnected())
+      .mockResolvedValueOnce(new Response("image"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("background"));
+    vi.stubGlobal("fetch", fetchMock);
+    const signal = new AbortController().signal;
+    const check = (async () => {
+      expect(await getPlayableNodePreview("project", "main-menu", signal)).toEqual({ available: true });
+      expect(await getWorkspaceFile("project", "nodes/main-menu/index.html", signal)).toEqual({ content: "menu" });
+      expect(await (await getLibraryAsset("menu", signal)).text()).toBe("image");
+      expect(await (await getWorkspaceAsset("project", "background.jpg", signal)).text()).toBe("background");
+    })();
+    await Promise.all([check, vi.advanceTimersByTimeAsync(20_000)]);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
+  });
+
+  it("stops retrying when the user leaves the Scene", async () => {
+    vi.useFakeTimers();
+    installWindow();
+    const fetchMock = vi.fn(disconnected);
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    const check = expect(getPlayableNodePreview("project", "main-menu", controller.signal))
+      .rejects.toMatchObject({ name: "AbortError" });
+    setTimeout(() => controller.abort(), 100);
+    await Promise.all([check, vi.advanceTimersByTimeAsync(20_000)]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("limits retries during a persistent outage and reports a connection error", async () => {
+    vi.useFakeTimers();
+    installWindow();
+    const fetchMock = vi.fn(disconnected);
+    vi.stubGlobal("fetch", fetchMock);
+    const check = expect(getPlayableNodePreview("project", "main-menu"))
+      .rejects.toMatchObject({ code: "runtime_unavailable" });
+    await Promise.all([check, vi.advanceTimersByTimeAsync(20_000)]);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(7);
+  });
+
+  it("does not replay edits, background scans or genuine Scene errors", async () => {
+    installWindow();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ message: "Invalid Scene" }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ message: "Not found" }, { status: 404 }))
+      .mockResolvedValueOnce(disconnected())
+      .mockResolvedValueOnce(disconnected());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getPlayableNodePreview("project", "main-menu")).rejects.toThrow("Invalid Scene");
+    await expect(getLibraryAsset("missing", new AbortController().signal)).rejects.toThrow("Not found");
+    await expect(getWorkspaceFile("project", "nodes/start/index.html")).rejects.toMatchObject({ status: 500 });
+    await expect(request("/projects/project/playable/codebase", { method: "PUT" })).rejects.toMatchObject({ status: 500 });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe("renderer event stream", () => {

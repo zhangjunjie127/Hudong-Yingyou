@@ -9,6 +9,7 @@ import {
 import {
   parsePlayableRotation,
   parsePlayableTranslate,
+  PLAYABLE_TEXT_SIZE,
   playableCenteredScaleFactor,
   playableTransformOriginCorrection,
   roundRotation,
@@ -50,6 +51,7 @@ import {
   circularHoldChargeAssetFrame,
   playableButtonAssetScales,
   playableElementRuntimeScale,
+  restoreCopiedButtonFrame,
   updatePlayableButtonLabelScale,
 } from "./playable-motion.js";
 import { PLAYABLE_SOURCE_ATTRIBUTE } from "./playable-source-locations.js";
@@ -82,7 +84,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     copy: () => void;
     paste: () => Promise<void>;
   };
-  #mediaListener?: (state: PlayableMediaState) => void;
+  #mediaListener?: (state: PlayableMediaState, video?: HTMLVideoElement) => void;
   #vrButtonIds = new WeakMap<HTMLButtonElement, string>();
   #nextVrButtonId = 0;
   #mediaBindings = new WeakSet<HTMLVideoElement>();
@@ -106,6 +108,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   #globalFontFamily?: string;
   #globalFontFamilyOverridden = false;
   #playerPaused = false;
+  #authoringMode = false;
 
   constructor(
     document: Document,
@@ -142,10 +145,16 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   }
 
   setMediaStateListener(
-    listener: ((state: PlayableMediaState) => void) | undefined,
+    listener: ((state: PlayableMediaState, video?: HTMLVideoElement) => void) | undefined,
   ): void {
     this.#mediaListener = listener;
     this.#syncMedia();
+  }
+
+  setAuthoringMode(enabled: boolean): void {
+    if (this.#authoringMode === enabled) return;
+    this.#authoringMode = enabled;
+    this.#updateTimedVisibility();
   }
 
   setPlayerPaused(paused: boolean): void {
@@ -1614,10 +1623,12 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       const copies: PlayableElementCopy[] = copiedElements.map(
         ({ element, pick }) => {
           const clone = element.cloneNode(true) as HTMLElement;
+          restoreCopiedButtonFrame(element, clone);
           for (const runtimeElement of clone.querySelectorAll<HTMLElement>(
             [
               "[data-putenggame-button-asset-image]",
               "[data-putenggame-button-pressed-image]",
+              "[data-putenggame-industrial-prompt]",
               "[data-putenggame-motion-ui]",
               "[data-putenggame-motion-progress-preview]",
               "[data-putenggame-motion-bar-preview]",
@@ -1635,17 +1646,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           ))
             label.replaceWith(...Array.from(label.childNodes));
           clone.removeAttribute(PLAYABLE_MOTION_HOLDING_ATTRIBUTE);
-          if (clone.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset)) {
-            const { x, y } = playableButtonAssetScales(clone);
-            const [scaleX, scaleY] = parseScaleAxes(clone.style.scale);
-            const baseScaleX = scaleX / (x / 100);
-            const baseScaleY = scaleY / (y / 100);
-            clone.style.scale =
-              Math.abs(baseScaleX - 1) < 0.0001 &&
-              Math.abs(baseScaleY - 1) < 0.0001
-                ? ""
-                : `${baseScaleX} ${baseScaleY}`;
-          }
+          if (clone.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset))
+            clone.style.scale = authoredButtonScale(element);
           const subtree = [
             clone,
             ...Array.from(clone.querySelectorAll<HTMLElement>("*")),
@@ -2111,10 +2113,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     for (const [type, listener] of listeners)
       view.addEventListener(type, listener, { capture: true });
     this.#projectRoot.addEventListener("pointerleave", leavePreview);
+    this.#projectRoot.addEventListener("putenggame:button-sized", placeSelected);
     this.#picking = {
       copy: copySelected,
       paste: pasteCopied,
-      refresh: placeSelected,
+      refresh: () => {
+        if (editing) place(selectedBox(editing.element));
+        else placeSelected();
+      },
       delete: (pick) => {
         const key = selectionKey(pick, pick.part);
         const current = selectedElements.find(
@@ -2135,6 +2141,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         for (const [type, listener] of listeners)
           view.removeEventListener(type, listener, { capture: true });
         this.#projectRoot.removeEventListener("pointerleave", leavePreview);
+        this.#projectRoot.removeEventListener("putenggame:button-sized", placeSelected);
         outline.remove();
         for (const target of selectionOutlines.values()) target.remove();
         selectionOutlines.clear();
@@ -2145,12 +2152,14 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         this.#projectRoot.style.cursor = previousCursor;
       },
     };
+    this.#updateTimedVisibility();
   }
 
   stopPicking(): void {
     const picking = this.#picking;
     this.#picking = undefined;
     picking?.stop();
+    this.#updateTimedVisibility();
   }
 
   get isPicking(): boolean {
@@ -2237,7 +2246,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
 
   updateTextStyle(command: PlayableTextStyleCommand): void {
     const { pick, property, value } = command;
-    if (!pick.source || !value.trim()) return;
+    if (!pick.source || (!value.trim() && property !== "fontSize")) return;
     const surface = [
       ...this.#nodeLayer.querySelectorAll<HTMLElement>(
         "[data-playable-surface]",
@@ -2254,7 +2263,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       )
         return;
       if (property === "fontFamily") element.style.fontFamily = value;
-      else element.style.fontSize = value;
+      else if (value) element.style.setProperty(PLAYABLE_TEXT_SIZE, value);
+      else element.style.removeProperty(PLAYABLE_TEXT_SIZE);
+      this.#picking?.refresh();
     } catch {
       return;
     }
@@ -2340,7 +2351,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       this.#motionAssetUrls.delete(progressImagePreviewUrl);
     }
     progressPreview?.remove();
+    // Cleanup restores the scale at mount time, before any live resize edits.
+    const buttonScale = element.tagName === "BUTTON" ? authoredButtonScale(element) : undefined;
     this.#motionCleanups.get(element)?.();
+    if (buttonScale !== undefined) element.style.scale = buttonScale;
     if (command.applyButtonPreset && element.tagName.toLowerCase() === "button") {
       if (
         command.config?.buttonTheme === "system" ||
@@ -2522,22 +2536,44 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     const root = host.attachShadow({ mode: "open" });
     const style = this.#document.createElement("style");
     style.textContent = `${surface.css}
-/* Button text grows to its contents; only explicit line breaks wrap it. */
+[style*="${PLAYABLE_TEXT_SIZE}:"] {
+  font-size: var(${PLAYABLE_TEXT_SIZE}) !important;
+}
 [data-putenggame-button-preset] {
-  white-space: pre !important;
-  overflow: visible !important;
-  overflow-wrap: normal !important;
+  white-space: pre-wrap;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 [data-putenggame-button-preset]:not([data-putenggame-button-shape="circle"]):not([data-putenggame-motion-feedback="ripple-hint"]):not([data-putenggame-button-action="back"]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: max-content !important;
-  height: max-content !important;
-  min-width: max(14cqw, var(--putenggame-button-art-min-width, 0px)) !important;
-  min-height: 2.8125cqw !important;
-  max-width: none;
-  padding: 0.5625cqw 2cqw !important;
+  flex: none;
+}
+[data-putenggame-button-label] {
+  min-width: 0;
+  max-width: 86%;
+}
+[data-putenggame-button-preset][data-playable-industrial-frame],
+[data-putenggame-button-preset][data-playable-industrial-frame] > small {
+  letter-spacing: 0;
+  text-align: center;
+}
+/* The idle 230 x 115 PNG includes a drop shadow. Its visible rim is
+   centered at (118, 53.5); the pressed image has symmetric margins. */
+[data-playable-industrial-frame] > :is([data-putenggame-button-label], small) {
+  position: relative;
+  top: -0.04em;
+}
+[data-playable-industrial-frame="default"] > :is([data-putenggame-button-label], small) {
+  left: 1.3%;
+  top: calc(-3.48% - 0.04em);
+}
+/* Existing projects may dim the entire disabled action in their own CSS. */
+[data-putenggame-button-preset][data-putenggame-button-action="continue"][aria-disabled="true"] {
+  opacity: 1 !important;
+  color: #92979d !important;
+  cursor: default;
 }
 [data-playable-timing-hidden] {
   visibility: hidden !important;
@@ -2785,7 +2821,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           this.#bindButtonPreset(element, nodeContext),
         );
       for (const element of root.querySelectorAll<HTMLElement>(
-        `button[data-signal], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
+        `button[data-signal], button[data-putenggame-button-preset], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
       )) {
         this.#motionContexts.set(element, nodeContext);
         const cleanup = mountPlayableMotionElement(element, nodeContext);
@@ -2815,7 +2851,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           settingsVideo?.removeEventListener("seeked", updatePlayerSettings);
           subtitle.remove();
           for (const element of root.querySelectorAll<HTMLElement>(
-            `button[data-signal], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
+            `button[data-signal], button[data-putenggame-button-preset], [${PLAYABLE_MOTION_ATTRIBUTES.kind}], [${PLAYABLE_MOTION_ATTRIBUTES.asset}], [${PLAYABLE_MOTION_ATTRIBUTES.pressedAsset}]`,
           )) {
             this.#motionCleanups.get(element)?.();
             this.#motionContexts.delete(element);
@@ -2874,9 +2910,10 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   #pauseSurface(host: HTMLElement, root: ShadowRoot): void {
     const view = this.#document.defaultView!;
     const now = view.performance.now();
+    const stage = this.#stage(root);
     if (!this.#surfacePausedAt.has(host)) {
       this.#surfacePausedAt.set(host, now);
-      this.#stage(root)?.dispatchEvent(
+      stage?.dispatchEvent(
         new view.CustomEvent("putenggame:motion-pause", {
           bubbles: true,
           detail: now,
@@ -2884,8 +2921,29 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       );
     }
     const paused = this.#pausedAnimations.get(host) ?? [];
+    const waiting = stage?.hasAttribute("data-putenggame-awaiting-input");
     for (const animation of root.getAnimations()) {
       if (animation.playState !== "running") continue;
+      const target = (animation.effect as KeyframeEffect | null)?.target;
+      // Waiting freezes the scene, not the cue asking the player to click.
+      if (waiting && target?.hasAttribute("data-putenggame-industrial-prompt")) continue;
+      // A control must not wait for its own click on the transparent first frame.
+      if (
+        waiting &&
+        "animationName" in animation &&
+        (animation.animationName === "rise" || animation.animationName === "rise-up")
+      ) {
+        const control = 'button, [data-signal], [data-putenggame-motion-mode="interactive"]';
+        if (
+          target?.matches(".rise") &&
+          (target.matches(control) || target.querySelector(control)) &&
+          animation.playbackRate !== 0 &&
+          animation.effect?.getComputedTiming().endTime !== Infinity
+        ) {
+          animation.finish();
+          continue;
+        }
+      }
       animation.pause();
       paused.push(animation);
     }
@@ -3078,7 +3136,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           element.style.getPropertyValue("--putenggame-disappear-at") ||
           style.getPropertyValue("--putenggame-disappear-at");
         const disappearAt = parseOptionalTimingSeconds(rawDisappearAt);
-        if (!video && !isWaiting) {
+        if (!this.#authoringMode && !video && !isWaiting) {
           const startedAt = this.#surfaceStartedAt.get(surface) ?? now;
           if (appearAt > currentTime)
             nextFallbackAt = Math.min(
@@ -3100,7 +3158,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
                   currentTime >= video.duration - 0.05)),
           );
         const hidden =
-          (element.hasAttribute(
+          !this.#authoringMode &&
+          ((element.hasAttribute(
             PLAYABLE_MOTION_ATTRIBUTES.showAfterVideoEnd,
           ) &&
             !videoEnded) ||
@@ -3108,7 +3167,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           (disappearAt !== undefined &&
             currentTime >= disappearAt &&
             !element.hasAttribute(PLAYABLE_MOTION_HOLDING_ATTRIBUTE)) ||
-          (disappearAt !== undefined && disappearAt <= appearAt);
+          (disappearAt !== undefined && disappearAt <= appearAt));
         element.toggleAttribute("data-playable-timing-hidden", hidden);
       }
     }
@@ -3137,7 +3196,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       duration: Number.isFinite(video.duration) ? video.duration : 0,
       paused: video.paused,
       ...(backdrop?.dataset.asset ? { backdropAssetId: backdrop.dataset.asset } : {}),
-    });
+    }, video);
   }
 }
 
@@ -3152,7 +3211,7 @@ function buttonImageDataUrl(
       ) ??
       [...button.querySelectorAll<HTMLImageElement>("img")].find(
         (candidate) =>
-          !candidate.closest("[data-putenggame-button-pressed-image]"),
+          !candidate.closest("[data-putenggame-button-pressed-image], [data-putenggame-industrial-prompt]"),
       );
   if (!image?.complete || !image.naturalWidth || !image.naturalHeight) return;
   try {
@@ -3732,6 +3791,7 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
     buttonSourceText = original.join("").replace(/\r\n?/g, "\n").trim();
   }
   const computed = element.ownerDocument.defaultView?.getComputedStyle(element);
+  const fontSize = element.style.getPropertyValue(PLAYABLE_TEXT_SIZE).trim();
   const fontFamily = computed?.fontFamily
     .split(",")[0]
     ?.trim()
@@ -3770,6 +3830,9 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
         transformOriginX: origin.x,
         transformOriginY: origin.y,
         ...(fontFamily ? { fontFamily } : {}),
+        ...(buttonText !== undefined || isFrameText(element) || element.matches('[role="button"]')
+          ? { fontSize: fontSize.endsWith("px") ? fontSize : "" }
+          : {}),
       }
     : undefined;
 }
@@ -3974,6 +4037,18 @@ function overridesTransform(element: Element): boolean {
           "transform" in frame || "scale" in frame || "rotate" in frame,
       );
   });
+}
+
+function authoredButtonScale(element: HTMLElement): string {
+  if (!element.querySelector("[data-putenggame-button-asset-image]"))
+    return element.style.scale;
+  const { x, y } = playableButtonAssetScales(element);
+  const [scaleX, scaleY] = parseScaleAxes(element.style.scale);
+  const baseX = scaleX / (x / 100);
+  const baseY = scaleY / (y / 100);
+  return Math.abs(baseX - 1) < 0.0001 && Math.abs(baseY - 1) < 0.0001
+    ? ""
+    : `${baseX} ${baseY}`;
 }
 
 function parseScaleAxes(value: string): [number, number] {

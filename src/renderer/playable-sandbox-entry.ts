@@ -7,6 +7,7 @@ import {
   type PlayablePreviewShortcut,
 } from "../shared/playable-player-protocol.js";
 import { NodeRuntime } from "../shared/playable-runtime.js";
+import { installFrameButtonArt } from "../shared/playable-button-art.js";
 import {
   createPlayableSettingsService,
   type PlayableSettingsService,
@@ -17,6 +18,7 @@ import {
   type PlayableSaveStore,
 } from "../shared/playable-runtime.js";
 import { DocumentPlayableSurfaceHost } from "../shared/playable-sandbox.js";
+import { createFrameVideo } from "./playable-frame-video.js";
 import { translateSandboxTextNodes } from "./playable-sandbox-language.js";
 
 let session: SandboxSession | undefined;
@@ -302,12 +304,14 @@ async function startSession(
 ): Promise<void> {
   await disposeSession();
   const assetUrls: Record<string, string> = {};
+  let stream: ReturnType<typeof createFrameVideo> | undefined;
   const pendingAssets = new Map<
     string,
     { resolve: () => void; reject: (error: Error) => void }
   >();
   let nextAssetRequest = 0;
   try {
+    if (message.buttonArt) installFrameButtonArt(message.buttonArt);
     for (const [id, asset] of Object.entries(message.assets)) {
       assetUrls[id] = URL.createObjectURL(
         asset.blob.type === asset.contentType
@@ -315,12 +319,22 @@ async function startSession(
           : new Blob([asset.blob], { type: asset.contentType }),
       );
     }
+    if (message.videoStream && message.preview) {
+      const { id, port } = message.videoStream;
+      stream = createFrameVideo(port, () => post({
+        kind: "putenggame:playable:error",
+        instanceId: message.instanceId,
+        error: `Could not load Asset "${id}".`,
+      }));
+      assetUrls[id] = stream.url;
+    }
     const saveStore = new ParentSaveStore(message.instanceId, message.save);
     const settingsStore = new ParentSettingsStore(
       message.instanceId,
       message.settings,
     );
     const host = new DocumentPlayableSurfaceHost(document);
+    host.setAuthoringMode(message.preview !== undefined);
     host.setGlobalFontFamily(message.definition.graph.globalFontFamily);
     const ensureAssets = (assetIds: readonly string[]) => {
       const missing = [...new Set(assetIds)].filter((id) => !assetUrls[id]);
@@ -355,13 +369,14 @@ async function startSession(
           error: errorMessage(error),
         }),
     });
-    host.setMediaStateListener((state) =>
+    host.setMediaStateListener((state, video) => {
+      if (video) stream?.attach(video);
       post({
         kind: "putenggame:playable:media-state",
         instanceId: message.instanceId,
         state,
-      }),
-    );
+      });
+    });
     const disposeLanguage = installSandboxLanguage();
     session = {
       instanceId: message.instanceId,
@@ -373,6 +388,7 @@ async function startSession(
       settingsStore,
       assetUrls,
       pendingAssets,
+      stream,
       disposeLanguage,
     };
     await runtime.start();
@@ -380,6 +396,7 @@ async function startSession(
     postSnapshot(message.instanceId);
   } catch (cause) {
     if (!session) {
+      stream?.dispose();
       for (const url of Object.values(assetUrls)) URL.revokeObjectURL(url);
     }
     post({
@@ -454,6 +471,7 @@ async function disposeSession(): Promise<void> {
   const current = session;
   session = undefined;
   if (!current) return;
+  current.stream?.dispose();
   current.saveStore.dispose();
   current.settingsStore.dispose();
   for (const pending of current.pendingAssets.values())
@@ -582,6 +600,7 @@ class ParentSettingsStore {
 }
 
 interface SandboxSession {
+  stream?: ReturnType<typeof createFrameVideo>;
   instanceId: string;
   preview: boolean;
   pauseMenuEnabled: boolean;

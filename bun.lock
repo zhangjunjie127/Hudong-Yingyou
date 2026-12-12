@@ -16,6 +16,7 @@
         "fastify": "^5.12.5",
         "jiti": "2.7.0",
         "jsonc-parser": "3.3.1",
+        "mp4box": "2.6.0",
         "nodemailer": "10.2.1",
         "pi-mcp-adapter": "2.27.0",
         "sharp": "^0.35.5",
@@ -1099,6 +1100,8 @@
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
 
     "mkdirp": ["mkdirp@0.5.6", "", { "dependencies": { "minimist": "^1.2.6" }, "bin": { "mkdirp": "bin/cmd.js" } }, "sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw=="],
+
+    "mp4box": ["mp4box@2.6.0", "", {}, "sha512-qsq+0GXcZfbrDpG6CrSsooha4R9+lMBnYGaaIjKgD/7dSddyERe9Q2FaGceXFvGfRLuAJkFrbI6MOZZInAVpGQ=="],
 
     "ms": ["ms@2.1.3", "", {}, ""],
 

@@ -17534,6 +17534,12 @@ button {
   color: #fff;
 }
 
+.playable-node-button-preview[data-industrial-option] {
+  padding: 0 !important;
+  grid-template-columns: min(100%, calc(36px * 766 / 134));
+  justify-content: center;
+}
+
 .playable-node-button-preview > img {
   position: absolute;
   z-index: -1;
@@ -17545,6 +17551,8 @@ button {
 }
 
 .playable-node-button-preview > span {
+  position: relative;
+  z-index: 2;
   display: -webkit-box;
   width: 100%;
   min-width: 0;
@@ -17559,24 +17567,7 @@ button {
 }
 
 .playable-node-button-preview-prompt {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
   animation: playable-industrial-prompt-pulse 900ms ease-in-out infinite alternate;
-}
-
-.playable-node-button-preview-prompt img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.playable-node-button-preview > span:not(.playable-node-button-preview-prompt) {
-  position: relative;
-  z-index: 2;
 }
 
 @keyframes playable-industrial-prompt-pulse {
@@ -17584,7 +17575,8 @@ button {
   to { opacity: 1; }
 }
 
-.playable-node-button-preview.is-ancient > span {
+.playable-node-button-preview.is-ancient > span,
+.playable-node-button-preview[data-industrial-option] > span {
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
@@ -19022,7 +19014,8 @@ button {
 .playable-preview-motion-shared-exits small {
   line-height: 1.4;
 }
-.playable-preview-motion-library > label {
+.playable-preview-motion-library > label,
+.playable-preview-selected-element-scale > label {
   display: grid;
   grid-template-columns: 100px minmax(0, 1fr);
   align-items: center;

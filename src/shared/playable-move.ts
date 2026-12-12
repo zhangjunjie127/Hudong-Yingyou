@@ -225,7 +225,11 @@ export function setPlayableElementTranslate(
   return `${html.slice(0, afterName)} style="${text}"${html.slice(afterName)}`;
 }
 
+/** The local override leaves the author's font shorthand and responsive sizes intact. */
+export const PLAYABLE_TEXT_SIZE = "--putenggame-text-size";
+
 export type PlayableElementStyleProperty =
+  | typeof PLAYABLE_TEXT_SIZE
   | "font-family"
   | "font"
   | "font-size"

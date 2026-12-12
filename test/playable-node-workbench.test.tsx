@@ -3289,6 +3289,57 @@ it("removes button background-image sizing controls and keeps element scaling", 
   expect(container.querySelector(".playable-preview-element-scale")).not.toBeNull();
 });
 
+it("sizes only the selected text, independently of button scaling", async () => {
+  const onFontSize = vi.fn();
+  const select = async (tag: string, text: string, fontSize?: string) => {
+    const pick = {
+      nodeId: "start", source: "nodes/start/index.html:1:1",
+      cssPath: tag, tag, text, fontSize,
+      box: { x: 0, y: 0, width: 180, height: 48 },
+    };
+    await act(async () =>
+      root.render(
+        <PreviewToolbar
+          tool="select"
+          disabled={false}
+          picks={1}
+          motionSelection={pick}
+          motionSignals={[]}
+          mediaState={{ currentTime: 0, duration: 30, paused: true }}
+          onMediaCommand={vi.fn()}
+          onDeleteSelected={vi.fn()}
+          onInteractionTiming={vi.fn()}
+          onApplyMotion={vi.fn(async () => {})}
+          onFontSize={onFontSize}
+          onTool={vi.fn()}
+        />,
+      ),
+    );
+    return pick;
+  };
+  const size = () => container.querySelector<HTMLSelectElement>('select[aria-label="选择字号"]');
+  const button = await select("button", "Continue", "");
+  expect(size()?.value).toBe("");
+  await act(async () => {
+    size()!.value = "32px";
+    size()!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onFontSize).toHaveBeenCalledExactlyOnceWith(button, "32px");
+  const title = await select("h1", "Title", "42px");
+  expect(size()?.value).toBe("42px");
+  await act(async () => {
+    size()!.value = "";
+    size()!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onFontSize).toHaveBeenLastCalledWith(title, "");
+  await select("p", "Subtitle", "20px");
+  expect(size()?.value).toBe("20px");
+  await select("img", "");
+  expect(size()).toBeNull();
+  await select("main", "All text inside the scene");
+  expect(size()).toBeNull();
+});
+
 it("keeps the selected element's proportional scale visible and commits it", async () => {
   const pick = {
     nodeId: "start",

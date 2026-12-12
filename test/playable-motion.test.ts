@@ -18,6 +18,7 @@ import {
   playableElementRuntimeScale,
   playableElementTransformScale,
   removePlayableSignalAttributes,
+  restoreCopiedButtonFrame,
   stripRemovedButtonEffectAttributesFromHtml,
   playableSystemButtonArt,
   setPlayableElementAttributes,
@@ -103,14 +104,17 @@ it("uses the approved ancient art for button states without replacing custom ima
   button.dispatchEvent(new Event("pointerdown"));
   expect(button.style.backgroundImage).toContain(ANCIENT_BUTTON_ART.pressed);
   button.textContent = "First\nSecond";
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await vi.waitFor(() => expect(button.style.width).toBe("512px"));
+  expect(button.style.height).toBe("88px");
   expect(button.style.backgroundSize).toBe("contain");
-  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toContain("lh");
-  expect(button.style.borderImageSource).toBe("");
+  expect(button.style.borderImageSlice).not.toContain("fill");
   button.textContent = "Next";
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toBe("");
+  expect(button.style.width).toBe("512px");
+  expect(button.style.height).toBe("88px");
   cleanup();
+  expect(button.style.width).toBe("");
+  expect(button.style.height).toBe("");
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "custom");
   const cleanupCustom = mountPlayableMotionElement(button, context);
   expect(button.querySelector("[data-putenggame-button-asset-image] img")?.getAttribute("src"))
@@ -141,19 +145,20 @@ it("uses three independent system button states and preserves custom artwork", a
   expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.click.default);
   expect(button.style.backgroundSize).toBe("contain");
   button.textContent = "First\nSecond";
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(button.style.aspectRatio).toBe("auto");
-  expect(button.style.borderImageSlice).toContain("fill");
+  await vi.waitFor(() => expect(button.style.width).toBe("512px"));
+  expect(button.style.height).toBe("136px");
+  expect(button.style.borderImageSlice).not.toContain("fill");
   button.dispatchEvent(new Event("pointerenter"));
-  expect(button.style.borderImageSource.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
+  expect(button.style.backgroundImage.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
   button.dispatchEvent(new Event("pointerdown"));
-  expect(button.style.borderImageSource.includes(SYSTEM_BUTTON_ART.click.pressed)).toBe(true);
+  expect(button.style.backgroundImage.includes(SYSTEM_BUTTON_ART.click.pressed)).toBe(true);
   button.dispatchEvent(new Event("pointerup"));
-  expect(button.style.borderImageSource.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
+  expect(button.style.backgroundImage.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
   button.textContent = "Next";
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(button.style.backgroundImage.includes(SYSTEM_BUTTON_ART.click.focus)).toBe(true);
-  expect(button.style.borderImageSource).toBe("");
+  expect(button.style.width).toBe("512px");
+  expect(button.style.height).toBe("136px");
   cleanup();
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "custom");
   const cleanupCustom = mountPlayableMotionElement(button, context);
@@ -161,6 +166,21 @@ it("uses three independent system button states and preserves custom artwork", a
   expect(button.querySelector("[data-putenggame-button-asset-image] img")?.getAttribute("src"))
     .toBe("data:image/png;base64,custom");
   cleanupCustom();
+});
+
+it("keeps an opaque backing color beneath opted-in system button artwork", () => {
+  const button = document.createElement("button");
+  button.dataset.putenggameSystemArt = "";
+  button.dataset.putenggameSystemArtOpaque = "";
+  button.dataset.putenggameButtonAction = "continue";
+  button.dataset.putenggameButtonTheme = "system";
+  button.style.backgroundColor = "rgb(24, 42, 61)";
+
+  const cleanup = mountPlayableMotionElement(button, {} as never);
+
+  expect(button.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.continue.default);
+  expect(button.style.backgroundColor).toBe("rgb(24, 42, 61)");
+  cleanup();
 });
 
 it("does not show a hover state on system swipe-button presets", () => {
@@ -214,8 +234,20 @@ it("uses industrial click, option and prompt layers", () => {
   expect(playableSystemButtonArt(button)?.pressed).toBe(
     INDUSTRIAL_BUTTON_ART.clickPressed,
   );
+  const unmountClick = mountPlayableMotionElement(button, {} as never);
+  expect(button.style.backgroundImage).toContain(INDUSTRIAL_BUTTON_ART.clickDefault);
+  button.dispatchEvent(new Event("pointerdown"));
+  expect(button.style.backgroundImage).toContain(INDUSTRIAL_BUTTON_ART.clickPressed);
+  button.dispatchEvent(new Event("pointerup"));
+  expect(button.style.backgroundImage).toContain(INDUSTRIAL_BUTTON_ART.clickDefault);
+  unmountClick();
 
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonVariant, "prompt");
+  const prompt = playableSystemButtonArt(button)!;
+  expect(prompt.default === INDUSTRIAL_BUTTON_ART.promptIndicator).toBe(true);
+  expect(prompt.focus === prompt.default).toBe(true);
+  expect(prompt.pressed === INDUSTRIAL_BUTTON_ART.promptPressed).toBe(true);
+  expect(prompt.pressed).not.toBe(prompt.default);
   button.setAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.feedback,
     "idle-pulse-hover-press",
@@ -234,14 +266,74 @@ it("uses industrial click, option and prompt layers", () => {
       connected: () => true,
     },
   });
-  const promptLayer = button.querySelector<HTMLElement>(
+  const promptLayer = button.querySelector<HTMLImageElement>(
     "[data-putenggame-industrial-prompt]",
   );
-  expect(promptLayer?.querySelectorAll("img")).toHaveLength(2);
+  expect(button.querySelectorAll("img")).toHaveLength(1);
+  expect(promptLayer?.src === INDUSTRIAL_BUTTON_ART.promptFrame).toBe(true);
+  expect(button.style.backgroundImage.includes(INDUSTRIAL_BUTTON_ART.promptIndicator)).toBe(true);
+  button.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+  expect(button.contains(promptLayer)).toBe(true);
   button.dispatchEvent(new Event("pointerdown"));
+  expect(button.style.backgroundImage.includes(INDUSTRIAL_BUTTON_ART.promptPressed)).toBe(true);
+  button.dispatchEvent(new Event("pointerup"));
+  expect(button.style.backgroundImage.includes(INDUSTRIAL_BUTTON_ART.promptIndicator)).toBe(true);
   expect(
     button.querySelector("[data-putenggame-industrial-prompt]"),
   ).toBeNull();
+  cleanup();
+});
+
+it("keeps the shared industrial artwork on non-click presets", () => {
+  const art = INDUSTRIAL_BUTTON_ART;
+  expect(art.sharedDefault).not.toBe(art.clickDefault);
+  expect(art.sharedPressed).not.toBe(art.clickPressed);
+  for (const [attribute, value] of [
+    [PLAYABLE_MOTION_ATTRIBUTES.kind, "hold-charge"],
+    [PLAYABLE_MOTION_ATTRIBUTES.buttonAction, "continue"],
+    [PLAYABLE_MOTION_ATTRIBUTES.interaction, "multi-click"],
+    [PLAYABLE_MOTION_ATTRIBUTES.feedback, "ripple-hint"],
+    [PLAYABLE_MOTION_ATTRIBUTES.feedback, "idle-pulse-hover-press"],
+  ] as const) {
+    const button = document.createElement("button");
+    button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, "industrial");
+    button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "button-feedback");
+    button.setAttribute(attribute, value);
+    expect(playableSystemButtonArt(button)).toEqual({
+      default: art.sharedDefault,
+      focus: art.sharedDefault,
+      pressed: art.sharedPressed,
+    });
+  }
+});
+
+it.each([
+  ["button-feedback", undefined, 327, 124],
+  ["button-feedback", "option", 766, 134],
+  ["button-feedback", "prompt", 274, 275],
+  ["swipe-button", undefined, 1017, 58],
+] as const)("keeps the industrial %s %s frame independent of its text", async (kind, variant, width, height) => {
+  const button = document.createElement("button");
+  button.setAttribute("data-putenggame-button-preset", "");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, "industrial");
+  button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, kind);
+  if (variant) button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonVariant, variant);
+  button.style.scale = "0.7";
+  button.textContent = "Next";
+  const cleanup = mountPlayableMotionElement(button, {} as never);
+  await vi.waitFor(() => expect(button.style.width).toBe(`${width}px`));
+  expect(button.style.height).toBe(`${height}px`);
+  button.textContent = "A longer text\nwith explicit line breaks";
+  button.dispatchEvent(new Event("pointerdown"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(button.style.width).toBe(`${width}px`);
+  expect(button.style.height).toBe(`${height}px`);
+  expect(button.style.scale).toBe("0.7");
+  const copy = button.cloneNode(true) as HTMLElement;
+  restoreCopiedButtonFrame(button, copy);
+  expect(copy.style.width).toBe("");
+  expect(copy.style.height).toBe("");
+  expect(copy.style.scale).toBe("0.7");
   cleanup();
 });
 
@@ -317,6 +409,18 @@ it.each(PLAYABLE_BUTTON_THEMES)(
     ).toContain(`${PLAYABLE_MOTION_ATTRIBUTES.buttonTheme}="${buttonTheme}"`);
   },
 );
+
+it("reads the applied theme of a menu template before it has custom motion", () => {
+  const resume = document.createElement("button");
+  resume.setAttribute("data-putenggame-button-preset", "");
+  resume.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction, "continue");
+  resume.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme, "industrial");
+  expect(parsePlayableMotionConfig(resume)).toMatchObject({
+    kind: "button-feedback",
+    mode: "visual",
+    buttonTheme: "industrial",
+  });
+});
 
 it("rejects unknown button appearance themes", () => {
   const button = document.createElement("button");
@@ -1033,6 +1137,9 @@ it("fits replacement images without changing the button frame's border geometry"
   )!;
   expect(image.src).toContain("/assets/replacement.png");
   expect(image.style.objectFit).toBe("contain");
+  Object.defineProperty(image, "naturalWidth", { value: 540 });
+  Object.defineProperty(image, "naturalHeight", { value: 144 });
+  image.dispatchEvent(new Event("load"));
   expect(image.style.transform).toBe("");
   expect(button.style.scale).toBe("1.5 0.8");
   expect(button.style.backgroundImage).toBe("none");
@@ -1689,7 +1796,7 @@ it("drains countdown bars left to right and fills charge bars left to right", ()
   vi.restoreAllMocks();
 });
 
-it("renders a circular hold-charge button with a growing ring and no bar", () => {
+it("keeps the custom base intact under a circular hold-charge ring", () => {
   const frames: FrameRequestCallback[] = [];
   vi.spyOn(window.performance, "now").mockReturnValue(100);
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
@@ -1729,8 +1836,13 @@ it("renders a circular hold-charge button with a growing ring and no bar", () =>
   expect(ring).not.toBeNull();
   expect(ring.style.visibility).toBe("hidden");
   expect(button.querySelector("[data-putenggame-motion-fill]")).toBeNull();
-  expect(button.style.width).toBe("5em");
-  expect(button.style.height).toBe("5em");
+  const base = button.querySelector<HTMLImageElement>("[data-putenggame-button-asset-image] img")!;
+  Object.defineProperty(base, "naturalWidth", { value: 300 });
+  Object.defineProperty(base, "naturalHeight", { value: 140 });
+  base.dispatchEvent(new Event("load"));
+  expect(button.style.width).toBe("300px");
+  expect(button.style.height).toBe("140px");
+  expect(button.style.borderRadius).toBe("0px");
 
   button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   frames.pop()!(2100);
@@ -1739,8 +1851,8 @@ it("renders a circular hold-charge button with a growing ring and no bar", () =>
   ).toBeCloseTo((2 * Math.PI * 44) / 2);
   expect(ring.style.visibility).toBe("visible");
   expect(button.style.transform).toBe("translate(-50%, -50%)");
-  expect(button.style.width).toBe("5em");
-  expect(button.style.height).toBe("5em");
+  expect(button.style.width).toBe("300px");
+  expect(button.style.height).toBe("140px");
 
   button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
   expect(ring.style.visibility).toBe("hidden");
@@ -3704,7 +3816,7 @@ it("preserves explicit button line breaks in saved markup", () => {
     .toContain(">First line\nSecond line</button>");
 });
 
-it("allows a custom image button to grow for multiline text", async () => {
+it("keeps a replacement at its intrinsic size across multiline text edits and remounts", async () => {
   const button = document.createElement("button");
   button.textContent = "First";
   button.setAttribute("data-putenggame-button-preset", "");
@@ -3723,16 +3835,26 @@ it("allows a custom image button to grow for multiline text", async () => {
   expect(button.style.aspectRatio).toBe("600 / 100");
   button.querySelector<HTMLElement>("[data-putenggame-button-label]")!.textContent = "First\nSecond";
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(button.style.aspectRatio).toBe("auto");
-  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toContain("12lh");
+  expect(button.style.width).toBe("600px");
+  expect(button.style.height).toBe("100px");
+  expect(button.style.aspectRatio).toBe("600 / 100");
   cleanup();
-  expect(button.style.getPropertyValue("--putenggame-button-art-min-width")).toBe("");
+  const cleanupNext = mountPlayableMotionElement(button, {} as never, "/replacement.png");
+  const next = button.querySelector<HTMLImageElement>("img")!;
+  Object.defineProperty(next, "naturalWidth", { value: 76 });
+  Object.defineProperty(next, "naturalHeight", { value: 92 });
+  next.dispatchEvent(new Event("load"));
+  image.dispatchEvent(new Event("load"));
+  expect(button.style.width).toBe("76px");
+  expect(button.style.height).toBe("92px");
+  cleanupNext();
 });
 
 it("matches the return-button frame to its normal-state image ratio", () => {
   const button = document.createElement("button");
   button.style.width = "14cqw";
   button.style.height = "auto";
+  const originalWidth = button.style.width;
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction, "back");
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset, "return-normal");
   button.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind, "button-feedback");
@@ -3771,7 +3893,11 @@ it("matches the return-button frame to its normal-state image ratio", () => {
   image.dispatchEvent(new Event("load"));
 
   expect(button.style.aspectRatio).toBe("240 / 80");
+  expect(button.style.width).toBe("240px");
+  expect(button.style.height).toBe("80px");
   cleanup();
+  expect(button.style.width).toBe(originalWidth);
+  expect(button.style.height).toBe("auto");
 });
 
 it("inserts the bouncing click preset as a rectangular control", () => {

@@ -482,6 +482,26 @@ describe("pick protocol messages", () => {
     expect(isPlayableHostMessage({ ...init, preview: "report" })).toBe(false);
   });
 
+  it("keeps the Scene video stream separate from the walkthrough render port", () => {
+    const init = {
+      kind: "putenggame:playable:init",
+      instanceId: "a",
+      definition: {},
+      assets: {},
+      preview: { policy: "report" },
+    };
+    const { port1, port2 } = new MessageChannel();
+    const videoStream = { id: "clip", port: port1 };
+    try {
+      expect(isPlayableHostMessage({ ...init, videoStream })).toBe(true);
+      expect(isPlayableHostMessage({ ...init, demoPort: port2 })).toBe(true);
+      expect(isPlayableHostMessage({ ...init, videoStream, demoPort: port2 })).toBe(false);
+    } finally {
+      port1.close();
+      port2.close();
+    }
+  });
+
 });
 
 describe("DocumentPlayableSurfaceHost click selection", () => {

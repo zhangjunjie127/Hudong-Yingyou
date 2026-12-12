@@ -57,6 +57,22 @@ function PlayableNodeCard({ id, data, selected }: NodeProps<PlayableFlowNode>) {
   } = data;
   const displayTitle = playableNodeTitle(node.title);
   const removedFromTree = storyTreeStatus !== undefined;
+  const stage = useRef<HTMLDivElement>(null);
+  const isVideo = coverAsset?.type === "video";
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!isVideo || !stage.current) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    // Opening the workbench hides the canvas without unmounting its cards.
+    const observer = new IntersectionObserver((entries) => {
+      setVisible(entries.at(-1)?.isIntersecting ?? false);
+    });
+    observer.observe(stage.current);
+    return () => observer.disconnect();
+  }, [isVideo]);
   return (
     <div
       className={`story-node story-media-node story-presentation-node-card playable-node-card${selected ? " is-selected" : ""}${unconnected ? " is-canvas-unconnected" : ""}${removedFromTree ? ` is-story-tree-removed is-story-tree-${storyTreeStatus}` : ""}`}
@@ -124,13 +140,18 @@ function PlayableNodeCard({ id, data, selected }: NodeProps<PlayableFlowNode>) {
         </div>
       </div>
       <div
+        ref={stage}
         data-alignment-frame
         className={`story-media-stage playable-node-stage${failed ? " is-failed" : ""}`}
+        onMouseEnter={(event) => {
+          void event.currentTarget.querySelector("video")?.play().catch(() => {});
+        }}
+        onMouseLeave={(event) => event.currentTarget.querySelector("video")?.pause()}
       >
         <PlayableNodePicture
           projectId={canvas?.projectId}
           displayTitle={displayTitle}
-          coverAsset={coverAsset}
+          coverAsset={isVideo && !visible ? undefined : coverAsset}
         />
         {issues.length ? (
           <p className="playable-node-issue" role="alert">
@@ -183,13 +204,23 @@ function PlayableNodePicture({
     0,
     source?.kind === "library" ? source.assetId : undefined,
   );
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !cover.url) return;
+    element.src = cover.url;
+    return () => {
+      // Pausing alone can leave a large Range response downloading.
+      element.removeAttribute("src");
+      element.load();
+    };
+  }, [cover.url, coverAsset?.type]);
   if (cover.url && coverAsset?.type === "video") {
     return (
       <video
         className="playable-node-picture is-asset"
-        src={cover.url}
+        ref={video}
         muted
-        autoPlay
         loop
         playsInline
         preload="metadata"

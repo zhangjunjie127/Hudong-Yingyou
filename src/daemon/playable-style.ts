@@ -1,14 +1,11 @@
-import { createHash } from "node:crypto";
+import { DEFAULT_BACKDROP_OVERLAY } from "../shared/playable-backdrop.js";
 
 // Match only the unmodified v1-v5 overlay, never an author's own ::after rule.
-const LEGACY_BACKDROP_OVERLAY_SHA256 = "81a0c6a8020b2e9ce78002317693f73db617db54fcabd002df310d6413647cbc";
-
 export function removeLegacyBackdropOverlay(css: string): string {
   return css
-    .replace(/^\.backdrop::after\s*\{[^{}]*\}/gm, (rule) => {
-      const hash = createHash("sha256").update(rule.replaceAll("\r\n", "\n")).digest("hex");
-      return hash === LEGACY_BACKDROP_OVERLAY_SHA256 ? "" : rule;
-    })
+    .replace(/^\.backdrop::after\s*\{[^{}]*\}/gm, (rule) =>
+      rule.replaceAll("\r\n", "\n") === DEFAULT_BACKDROP_OVERLAY ? "" : rule,
+    )
     .replace(/ A vignette and film grain sit over every\r?\n   background\./, "");
 }
 

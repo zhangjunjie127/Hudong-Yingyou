@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getNodeRuntime, listProjectActivity, playableSandboxUrl } from "./api.js";
 import { createMemoryStorage, NodePlayer } from "./playable-player.js";
 import { PlaytestOverlay, playtestSaveKey, takePlaytestStart, usePlaytestStartRequests, type PlaytestStart } from "./playable-playtest.js";
+import { DEFAULT_BACKDROP_OVERLAY } from "../shared/playable-backdrop.js";
 import { PlayableStateHistory, playableDebugRecord } from "../shared/playable-debug.js";
 import { playableNodeContext, playableNodeReferences } from "../shared/playable-chat-context.js";
 import { loadPlayableAssets } from "./playable-assets.js";
@@ -199,9 +200,21 @@ export function PlaytestPage({ projectId, conversationId: initialConversationId 
   );
 }
 
+// The compiler reflows gradients. Only skip the original template rule, never
+// an author's own ::after, and leave the workspace and exported player intact.
+const defaultOverlay = DEFAULT_BACKDROP_OVERLAY.replace(/\s+/g, "");
+function playtestCss(css: string): string {
+  return css.replace(/^\.backdrop::after\s*\{[^{}]*\}/gm, (rule) =>
+    rule.replace(/\s+/g, "") === defaultOverlay ? "" : rule,
+  );
+}
+
 async function loadDefinition(projectId: string): Promise<{ definition: NodePlayerDefinition; assets: Record<string, Blob> }> {
   const result = await getNodeRuntime(projectId);
   if (!result.available) throw new Error(t("sceneWorkbench.noScenes"));
+  for (const scene of Object.values(result.definition.compiled.nodes)) {
+    scene.css = playtestCss(scene.css);
+  }
   const assets = await loadPlayableAssets(projectId, result.definition.graph);
   return { definition: result.definition, assets };
 }

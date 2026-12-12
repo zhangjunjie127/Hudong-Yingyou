@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { playableButtonArt } from "../src/shared/playable-button-art.js";
 import type {
   NodePlayerDefinition,
   PlayableAppearanceTimingCommand,
@@ -72,7 +73,7 @@ const command: PlayableAppearanceTimingCommand = {
 };
 
 it("delivers a new button while restoring media after preview reinitialization", async () => {
-  const props = { definition, assets: {}, saveKey: "preview", frameUrl: "about:blank", storage, preview };
+  const props = { definition, assets: {}, saveKey: "preview", frameUrl: "about:blank", storage, preview, frameButtonArt: playableButtonArt() };
   await act(async () => root.render(<NodePlayer {...props} />));
   const iframe = container.querySelector("iframe")!;
   const messages: any[] = [];
@@ -84,7 +85,9 @@ it("delivers a new button while restoring media after preview reinitialization",
     iframe.dispatchEvent(new Event("load"));
     await Promise.resolve();
   });
-  const firstId = messages.find((m) => m.kind === "putenggame:playable:init").instanceId;
+  const first = messages.find((m) => m.kind === "putenggame:playable:init");
+  expect(first.buttonArt).toBe(props.frameButtonArt);
+  const firstId = first.instanceId;
   await act(async () => window.dispatchEvent(new MessageEvent("message", {
     data: { kind: "putenggame:playable:snapshot", instanceId: firstId, snapshot: {} },
   })));
@@ -101,6 +104,7 @@ it("delivers a new button while restoring media after preview reinitialization",
     await Promise.resolve();
   });
   const init = messages.filter((m) => m.kind === "putenggame:playable:init").at(-1);
+  expect(init.buttonArt).toBeUndefined();
   const afterInit = messages.length;
   await act(async () => window.dispatchEvent(new MessageEvent("message", {
     data: { kind: "putenggame:playable:snapshot", instanceId: init.instanceId, snapshot: {} },

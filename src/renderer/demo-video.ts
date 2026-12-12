@@ -109,6 +109,7 @@ function previewLayer(definition: NodePlayerDefinition, segment: DemoSegment, as
     frame.contentWindow?.postMessage({
       kind: "putenggame:playable:init", instanceId: crypto.randomUUID(), definition,
       preview: { policy: "report", startNodeId: segment.node.id },
+      demoPort: channel.port2,
       assets: Object.fromEntries(Object.entries(assets).map(([id, blob]) => [id, { blob, contentType: blob.type }])),
     } satisfies PlayableHostMessage, "*", [channel.port2]);
   };

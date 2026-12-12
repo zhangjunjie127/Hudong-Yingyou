@@ -139,6 +139,10 @@ Each Scene card shows:
 - an issue marker when the Scene fails to build, emits an undeclared Signal,
   or has an Exit that goes nowhere.
 
+Video cards load only while visible. Hover over a card to play its muted
+preview. Opening a Scene stops the canvas videos so they do not compete
+with the Workbench for bandwidth.
+
 The canvas shows only Scenes. A top bar shown on several Scenes adds its
 Exits to each of those Scene cards; there is no separate card for it.
 
@@ -489,11 +493,16 @@ points at, edits, or draws on the preview to say what to change.
 
 When you choose a local background video, the editor saves it in the Library
 and uses the selected file to update the preview without downloading it back.
+When opening a Scene or picking a saved Library video, the Workbench can
+start standard H.264/AAC MP4 backgrounds from byte ranges and fetch more as
+you watch or seek. The tools and background controls don't wait for the whole
+file. Browsers or files that cannot use this path fall back to file playback.
 Videos of 16 MiB or more upload in parts. The background control shows confirmed
 progress; a transient failure retries the affected part while the page stays open.
 After a page reload, choose the file again if its upload did not finish.
 
-Opening the Workbench builds the selected Scene and its imports. An unfinished
+Opening the Workbench builds the selected Scene and its imports. Its preview
+reuses the built-in button images already loaded by the editor. An unfinished
 script in another Scene does not block that preview. Moving cards, panning, or
 zooming the canvas saves the layout without rebuilding Scenes. The canvas still
 checks the Story for errors after content changes, and Playtest and export
@@ -738,7 +747,9 @@ from the Code view.
 - Changing the style updates every Scene that uses it.
 
 The default Project Style shows background images and videos without a
-decorative overlay. It displays dialogue as subtitles, answers as dark bars
+decorative overlay. Previews, Playtest and exports also remove the original
+vignette and film grain in older projects, preserving custom background effects.
+The style displays dialogue as subtitles, answers as dark bars
 across the screen, a ring for timed presses, and pulsing dots for hotspots.
 Sizes follow the screen width (`cqw`), so a Scene looks the
 same at any size. Until the author sets a background, each Template shows a

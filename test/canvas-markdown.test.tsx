@@ -64,6 +64,7 @@ describe("canvas Markdown media lifecycle", () => {
     expect(api.getWorkspaceAsset).toHaveBeenCalledExactlyOnceWith(
       "project-1",
       "canvas/assets/concept.png",
+      expect.any(AbortSignal),
     );
     expect(revokeObjectURL).not.toHaveBeenCalled();
   });
@@ -81,6 +82,20 @@ describe("canvas Markdown media lifecycle", () => {
     expect(revokeObjectURL).not.toHaveBeenCalled();
   });
 
+  it("cancels a pending asset download when its preview disappears", async () => {
+    vi.mocked(api.getWorkspaceAsset).mockImplementationOnce(
+      (_project, _path, signal) => new Promise((_resolve, reject) => {
+        signal!.addEventListener("abort", () => reject(signal!.reason));
+      }),
+    );
+    await renderCanvas();
+    const signal = vi.mocked(api.getWorkspaceAsset).mock.calls[0]![2];
+    expect(signal?.aborted).toBe(false);
+    await renderCanvas({ ...canvasDocument, markdown: "No media" });
+    expect(signal?.aborted).toBe(true);
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
   it("loads a changed image source and releases its previous URL", async () => {
     await renderCanvas();
     await renderCanvas({
@@ -90,6 +105,7 @@ describe("canvas Markdown media lifecycle", () => {
     expect(api.getWorkspaceAsset).toHaveBeenLastCalledWith(
       "project-1",
       "canvas/assets/revised.png",
+      expect.any(AbortSignal),
     );
     expect(api.getWorkspaceAsset).toHaveBeenCalledTimes(2);
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
@@ -115,11 +131,13 @@ describe("canvas Markdown media lifecycle", () => {
       1,
       "project-1",
       "canvas/documents/rules/concept.png",
+      expect.any(AbortSignal),
     );
     expect(api.getWorkspaceAsset).toHaveBeenNthCalledWith(
       2,
       "project-2",
       "canvas/documents/revised/concept.png",
+      expect.any(AbortSignal),
     );
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       "blob:preview-2",
@@ -223,10 +241,12 @@ describe("Markdown component updates", () => {
     expect(api.getWorkspaceAsset).toHaveBeenCalledWith(
       "project-1",
       "canvas/assets/concept.png",
+      expect.any(AbortSignal),
     );
     expect(api.getWorkspaceAsset).toHaveBeenCalledWith(
       "project-2",
       "canvas/assets/concept.png",
+      expect.any(AbortSignal),
     );
     expect(container.querySelectorAll("img")).toHaveLength(2);
   });

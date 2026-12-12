@@ -17,7 +17,7 @@ export function PlayableVrViewer({
   onActivate,
   onPress,
 }: {
-  video?: Blob;
+  video?: Blob | string;
   currentTime: number;
   buttons: readonly PlayableVrButton[];
   viewport: { width: number; height: number };
@@ -175,7 +175,7 @@ interface VrWorld {
 }
 
 async function createVrWorld(
-  blob: Blob,
+  blob: Blob | string,
   currentTime: number,
   buttons: readonly PlayableVrButton[],
   viewport: { width: number; height: number },
@@ -183,9 +183,9 @@ async function createVrWorld(
   onPress: (buttonId: string, phase: "start" | "end") => void,
 ): Promise<VrWorld> {
   const video = document.createElement("video");
-  const objectUrl = URL.createObjectURL(blob);
-  video.src = objectUrl;
+  const objectUrl = typeof blob === "string" ? blob : URL.createObjectURL(blob);
   video.crossOrigin = "anonymous";
+  video.src = objectUrl;
   video.loop = true;
   video.muted = true;
   video.playsInline = true;
@@ -596,5 +596,5 @@ async function endVrWorld(world: VrWorld | undefined): Promise<void> {
   world.video.pause();
   world.video.removeAttribute("src");
   world.video.load();
-  URL.revokeObjectURL(world.objectUrl);
+  if (world.objectUrl.startsWith("blob:")) URL.revokeObjectURL(world.objectUrl);
 }

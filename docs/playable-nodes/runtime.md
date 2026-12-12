@@ -371,6 +371,12 @@ Player host (editor, Playtest, or exported Player)
 - The Runtime lives inside the sandbox and talks to the host only by
   messages: initialization with the compiled definition and asset bytes, save
   requests, snapshots, and diagnostics.
+- In the Scene Workbench, a declared Library video backdrop may receive a
+  dedicated MessagePort instead of an initial Blob. The editor reads the MP4
+  index and remuxes requested samples into Media Source segments. The frame
+  can request playback positions for this one asset; the host retains the
+  authenticated URL and any private storage redirect. Replacing the session
+  cancels pending reads. Local uploads and exported players retain file playback.
 - Each surface gets its own `ShadowRoot`, so markup and CSS are scoped.
 - Each mount imports the node's compiled module from a fresh blob URL, so
   module-level variables start fresh on every mount.

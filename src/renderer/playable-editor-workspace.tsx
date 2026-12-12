@@ -486,6 +486,7 @@ export function PlayableEditorWorkspace({
 
   // Whether the open Scene has a background the editor can set, and whether it shows anything yet.
   const [backdrop, setBackdrop] = useState<"missing" | "set">();
+  const [affectionConfig, setAffectionConfig] = useState<PlayableAffectionConfig>();
   const [noInputMode, setNoInputMode] = useState<
     PlayableNoInputMode | undefined
   >();
@@ -493,6 +494,7 @@ export function PlayableEditorWorkspace({
   const [sceneRetry, setSceneRetry] = useState(0);
   useEffect(() => {
     setBackdrop(undefined);
+    setAffectionConfig(undefined);
     setNoInputMode(undefined);
   }, [projectId, openedHtml, openedNode?.id, workspaceRevision]);
 
@@ -502,15 +504,12 @@ export function PlayableEditorWorkspace({
     void getWorkspaceFile(projectId, openedHtml, controller.signal).then(
       (file) => {
         if (!controller.signal.aborted) {
-          setBackdrop(
-            file.content !== undefined && !file.truncated
-              ? playableBackdrop(file.content)
-              : undefined,
-          );
           const html =
             file.content !== undefined && !file.truncated
               ? file.content
               : undefined;
+          setBackdrop(html !== undefined ? playableBackdrop(html) : undefined);
+          setAffectionConfig(html ? readPlayableAffectionConfig(html) : undefined);
           const current = latestCodebase.current;
           const currentNode = current?.graph.nodes.find(
             (node) => node.id === openedNode?.id,
@@ -550,7 +549,9 @@ export function PlayableEditorWorkspace({
           setNoInputMode(html ? playableNoInputMode(html) : undefined);
         }
       },
-      () => undefined,
+      () => {
+        if (!controller.signal.aborted) setAffectionConfig(undefined);
+      },
     );
     return () => controller.abort();
   }, [projectId, openedHtml, openedNode?.id, workspaceRevision, codeRevision, sceneRetry]);
@@ -2396,7 +2397,9 @@ export function PlayableEditorWorkspace({
 
   /** Removes a selected element from the source surface HTML. */
   async function writeDelete(edit: PlayableDeleteEdit): Promise<boolean> {
-    const graph = codebase?.graph;
+    // One multi-selection reuses this callback for every element. Start each
+    // removal from the previous save, or it can bring back a deleted Exit.
+    const graph = latestCodebase.current?.graph;
     const location = edit.pick.source
       ? parsePlayableSourceLocation(edit.pick.source)
       : undefined;
@@ -3333,6 +3336,7 @@ export function PlayableEditorWorkspace({
           onWriteMove={(move) => trackSceneWrite(writeMove(move))}
           onWriteTransform={(edit) => trackSceneWrite(writeTransform(edit))}
           onWriteDelete={(edit) => trackSceneWrite(writeDelete(edit))}
+          affectionConfig={affectionConfig}
           onWriteAffection={(config) =>
             writeAffectionConfig(openedNode.id, config)
           }

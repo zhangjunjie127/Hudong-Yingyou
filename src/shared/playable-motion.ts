@@ -10,9 +10,7 @@ import {
 } from "./playable-source-locations.js";
 import type { PlayableSourceLocation } from "./playable-text-edit.js";
 import type { PlayableNodeContext } from "./playable-nodes.js";
-import { SYSTEM_BUTTON_ART, SYSTEM_BUTTON_PROGRESS } from "./system-button-art.generated.js";
-import { ANCIENT_BUTTON_ART } from "./ancient-button-art.generated.js";
-import { INDUSTRIAL_BUTTON_ART } from "./industrial-button-art.generated.js";
+import { playableButtonArt } from "./playable-button-art.js";
 
 export type PlayableMotionKind =
   | "countdown"
@@ -1061,7 +1059,7 @@ export function mountPlayableMotionElement(
       ),
     );
   }
-  const industrialPrompt = art?.default === INDUSTRIAL_BUTTON_ART.promptIndicator || isIndustrialPrompt(config);
+  const industrialPrompt = art?.default === playableButtonArt().industrial.promptIndicator || isIndustrialPrompt(config);
   if (industrialPrompt)
     cleanups.push(mountIndustrialPromptLayer(element));
   const holdChargePrompt = config?.kind === "hold-charge";
@@ -1181,7 +1179,7 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     const variant = element.getAttribute(
       PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
     );
-    const art = INDUSTRIAL_BUTTON_ART;
+    const art = playableButtonArt().industrial;
     if (kind === "swipe-button")
       return { default: art.swipeBase, focus: art.swipeBase, pressed: art.swipeBase };
     if (variant === "option")
@@ -1214,7 +1212,7 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
   if (theme === "ancient")
     return /url\s*\(/i.test(element.style.backgroundImage)
       ? undefined
-      : ANCIENT_BUTTON_ART;
+      : playableButtonArt().ancient;
   if (theme && theme !== "system" && !legacyTheme) return undefined;
   const defaultStyle = element.ownerDocument.createElement("button").style;
   defaultStyle.background = PLAYABLE_BUTTON_PRESET_STYLE.background;
@@ -1235,7 +1233,7 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
       : kind === "countdown" || kind === "hold-charge"
         ? kind
         : kind === "swipe-button" ? "swipe" : "click";
-  return SYSTEM_BUTTON_ART[name];
+  return playableButtonArt().system[name];
 }
 
 function mountIndustrialPromptLayer(element: HTMLElement): () => void {
@@ -1247,7 +1245,7 @@ function mountIndustrialPromptLayer(element: HTMLElement): () => void {
   frame.setAttribute("aria-hidden", "true");
   frame.alt = "";
   frame.draggable = false;
-  frame.src = INDUSTRIAL_BUTTON_ART.promptFrame;
+  frame.src = playableButtonArt().industrial.promptFrame;
   Object.assign(frame.style, INDUSTRIAL_PROMPT_FRAME_STYLE);
   element.append(frame);
   const animation = frame.animate?.(
@@ -1339,8 +1337,8 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
   const existingLabel = element.querySelector<HTMLElement>("[data-putenggame-button-label]");
   const label = existingLabel ?? wrapButtonLabel(element);
   const previousTransform = label?.style.transform ?? "";
-  const industrialOption = source === INDUSTRIAL_BUTTON_ART.optionDefault;
-  const industrialPrompt = source === INDUSTRIAL_BUTTON_ART.promptIndicator;
+  const industrialOption = source === playableButtonArt().industrial.optionDefault;
+  const industrialPrompt = source === playableButtonArt().industrial.promptIndicator;
   const previousLayout = industrialOption && existingLabel ? {
     marginLeft: existingLabel.style.marginLeft,
     marginRight: existingLabel.style.marginRight,
@@ -1415,7 +1413,7 @@ function mountSystemButtonArt(
   disableHover = false,
 ): () => void {
   const ancient = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient";
-  const industrialFrame = art.default === INDUSTRIAL_BUTTON_ART.sharedDefault;
+  const industrialFrame = art.default === playableButtonArt().industrial.sharedDefault;
   const previous = {
     background: element.style.background,
     backgroundColor: element.style.backgroundColor,
@@ -2513,8 +2511,8 @@ function mountMotion(
     }
   }
   if (config.kind === "swipe-button" && config.buttonTheme === "industrial") {
-    resolvedSwipeAssetUrl ??= INDUSTRIAL_BUTTON_ART.swipeRail;
-    resolvedSwipeThumbAssetUrl ??= INDUSTRIAL_BUTTON_ART.swipeThumb;
+    resolvedSwipeAssetUrl ??= playableButtonArt().industrial.swipeRail;
+    resolvedSwipeThumbAssetUrl ??= playableButtonArt().industrial.swipeThumb;
   }
   const previousPosition = element.style.position;
   const previousCursor = element.style.cursor;
@@ -2827,7 +2825,7 @@ function mountMotion(
       height: config.kind === "countdown" ? "8%" : "0.18em",
       borderRadius: "999px",
       background: systemProgress
-        ? `center / 100% 100% no-repeat url("${SYSTEM_BUTTON_PROGRESS.track}")`
+        ? `center / 100% 100% no-repeat url("${playableButtonArt().progress.track}")`
         : resolvedBarAssetUrl
         ? "transparent"
         : "color-mix(in srgb, currentColor 28%, transparent)",
@@ -2840,7 +2838,7 @@ function mountMotion(
       width: "100%",
       height: "100%",
       background: systemProgress
-        ? `center / 100% 100% no-repeat url("${SYSTEM_BUTTON_PROGRESS.fill}")`
+        ? `center / 100% 100% no-repeat url("${playableButtonArt().progress.fill}")`
         : resolvedBarAssetUrl ? "transparent" : "currentColor",
       transformOrigin: fillsFromLeft ? "left center" : "right center",
       transform: `scaleX(${fillsFromLeft ? 0 : 1})`,

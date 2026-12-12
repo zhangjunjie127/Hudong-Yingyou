@@ -3,6 +3,7 @@ import path from "node:path";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEFAULT_BACKDROP_OVERLAY } from "../src/shared/playable-backdrop.js";
 import type { NodePlayerDefinition } from "../src/shared/playable-player-protocol.js";
 import type { NodeRuntimeSnapshot } from "../src/shared/playable-runtime.js";
 import type { ProjectShell } from "../src/renderer/project-shell.js";
@@ -13,6 +14,7 @@ const listProjectActivity = vi.fn(async () => ({
   activity: [] as { projectId: string; status: "running" | "cancelling" }[],
   names: [],
 }));
+let previewCss: string[];
 let chat: NonNullable<Parameters<typeof ProjectShell>[0]["playtest"]>;
 
 vi.doMock(path.resolve("src/renderer/api.ts"), async (original) => ({
@@ -42,6 +44,7 @@ vi.doMock(path.resolve("src/renderer/playable-player.tsx"), () => ({
     onSnapshot: (value: NodeRuntimeSnapshot) => void;
     onDiagnostic: (message: string) => void;
   }) => {
+    previewCss = Object.values(definition.compiled.nodes).map((scene) => scene.css);
     const [node, setNode] = useState("menu");
     useEffect(() => {
       onSnapshot({
@@ -94,10 +97,33 @@ beforeEach(() => {
     .mockResolvedValue({ activity: [], names: [] });
 });
 
+it("removes only the built-in film effect from all scenes in the Playtest window", async () => {
+  const stock = DEFAULT_BACKDROP_OVERLAY.replace("ellipse at center,", "ellipse at center,\n  ");
+  const custom = stock.replace("transparent 45%", "transparent 70%");
+  const caption = ".caption { color: white; }";
+  getNodeRuntime.mockResolvedValue({
+    available: true,
+    definition: {
+      graph: createNodeGraphFixture(),
+      compiled: {
+        nodes: {
+          menu: { css: `${stock}\n${caption}` },
+          lobby: { css: `${stock}\n${custom}` },
+        },
+      },
+    },
+  });
+  await act(async () =>
+    root.render(<PlaytestPage projectId="project" conversationId="conversation" />),
+  );
+  await settle();
+  expect(previewCss.map((css) => css.trim())).toEqual([caption, custom]);
+});
+
 it("does not reload while another conversation is changing the project", async () => {
   getNodeRuntime.mockResolvedValue({
     available: true,
-    definition: { graph: createNodeGraphFixture() },
+    definition: { graph: createNodeGraphFixture(), compiled: { nodes: {} } },
   });
   await act(async () =>
     root.render(
@@ -121,7 +147,7 @@ it("does not reload while another conversation is changing the project", async (
 it("puts a playtest error into the adjacent conversation as a draft", async () => {
   getNodeRuntime.mockResolvedValue({
     available: true,
-    definition: { graph: createNodeGraphFixture() },
+    definition: { graph: createNodeGraphFixture(), compiled: { nodes: {} } },
   });
   await act(async () =>
     root.render(
@@ -144,10 +170,10 @@ afterEach(async () => {
 it("keeps the running scene through rotation and failed updates, then loads changes without clearing the save", async () => {
   const graph = createNodeGraphFixture();
   graph.viewport = { width: 390, height: 844 };
-  const first = { available: true, definition: { graph } };
+  const first = { available: true, definition: { graph, compiled: { nodes: {} } } };
   const next = {
     available: true,
-    definition: { graph: { ...graph, title: "Updated story" } },
+    definition: { graph: { ...graph, title: "Updated story" }, compiled: { nodes: {} } },
   };
   getNodeRuntime
     .mockResolvedValueOnce(first)

@@ -53,6 +53,7 @@ import type {
   PlayableMove,
   PlayablePreviewOptions,
   PlayableTextEdit,
+  PlayableTextStyleCommand,
   PlayableTransformEdit,
 } from "../shared/playable-player-protocol.js";
 import type {
@@ -78,6 +79,7 @@ import {
   type PlayableProjectValidationIssue,
 } from "../shared/playable-editor.js";
 import {
+  ApiError,
   getLibraryAsset,
   getPlayableNodePreview,
   listLibrarySourceFolders,
@@ -106,6 +108,7 @@ import { isTextEntry, undoShortcut } from "./editor-canvas.js";
 import { PlayableAffectionDialog } from "./playable-affection-dialog.js";
 import type { PlayableAffectionConfig } from "../shared/playable-affection.js";
 import {
+  isIndustrialPrompt,
   type PlayableMotionConfig,
   type PlayableMotionKind,
 } from "../shared/playable-motion.js";
@@ -130,6 +133,10 @@ const TOAST_LIMIT = 3;
 const TOAST_MS = 3500;
 const TOAST_LONG_MS = 6000;
 const PICK_LIMIT = 8;
+const FONT_SIZES = [
+  8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28,
+  30, 32, 34, 36, 38, 40, 42, 44, 48, 52, 56, 60, 64, 72, 80, 96, 112, 128,
+].map((size) => `${size}px`);
 const NODE_PREVIEW_PAUSE_MENU_ITEMS = ["continue", "story-map", "exit"] as const;
 
 interface OpenFilePickerHandle {
@@ -164,6 +171,7 @@ export interface PreviewRuntime {
   loadAssets?: (assetIds: readonly string[]) => Promise<Record<string, Blob>>;
   refreshToken?: number;
   error?: string;
+  disconnected?: boolean;
 }
 
 /**
@@ -197,12 +205,14 @@ export function PlayableNodeWorkbench({
   graph,
   issues,
   revision,
+  onRetryPreview,
   onClose,
   onOpenNode,
   onRename,
   onAskAgent,
   onSendToAgent,
   onWriteText,
+  onWriteFontSize,
   onWriteElementCopies,
   onHistoryCommand,
   elementClipboardCommand,
@@ -240,6 +250,7 @@ export function PlayableNodeWorkbench({
   issues: readonly PlayableProjectValidationIssue[];
   /** Changes whenever the project's files were saved, so the preview reloads. */
   revision: number;
+  onRetryPreview: () => void;
   onClose: () => void;
   onOpenNode: (nodeId: string) => void;
   onRename: (title: string) => void;
@@ -247,7 +258,7 @@ export function PlayableNodeWorkbench({
   onSendToAgent?: (text: string, contexts: PromptContext[]) => Promise<boolean>;
   /** Writes a text edit back to surface HTML; resolves false when it cannot be made in place. */
   onWriteText: (edit: PlayableTextEdit) => Promise<boolean>;
-  /** Adds a positioned text element and returns its source location. */
+  onWriteFontSize: (pick: PlayablePickResult, value: string) => Promise<boolean>;
   /** Persists copied preview elements and returns each new source location. */
   onWriteElementCopies: (
     copies: PlayableElementCopy[],
@@ -257,7 +268,6 @@ export function PlayableNodeWorkbench({
   ) => Promise<boolean | void> | undefined;
   elementClipboardCommand?: PlayableElementClipboardCommand;
   onElementClipboardCommandApplied?: (sequence: number) => void;
-  /** Writes a font property back to the selected text element. */
   /** Writes a non-video element's appearance delay back to its source element. */
   onWriteInteractionTimings: (
     edits: PlayableInteractionTimingEdit[],
@@ -385,6 +395,8 @@ export function PlayableNodeWorkbench({
   const [appearanceTimingCommand, setAppearanceTimingCommand] =
     useState<PlayableAppearanceTimingCommand>();
   const appearanceTimingSequence = useRef(0);
+  const [textStyleCommand, setTextStyleCommand] = useState<PlayableTextStyleCommand>();
+  const textStyleSequence = useRef(0);
   const [motionCommand, setMotionCommand] = useState<PlayableMotionCommand>();
   const [motionRingAsset, setMotionRingAsset] = useState<{
     id: string;
@@ -467,6 +479,7 @@ export function PlayableNodeWorkbench({
     setMedia([]);
     setMediaState({ currentTime: 0, duration: 0, paused: true });
     setMediaCommand(undefined);
+    setTextStyleCommand(undefined);
     setMotionCommand(undefined);
     setMotionRingAsset(undefined);
     setMotionBarAsset(undefined);
@@ -623,6 +636,30 @@ export function PlayableNodeWorkbench({
     },
     [onAskAgent, onSendToAgent, showToast],
   );
+
+  const changeFontSize = (pick: PlayablePickResult, value: string) => {
+    if (!pick.source || value === (pick.fontSize ?? "")) return;
+    const key = playablePickKey(pick);
+    setTextStyleCommand({
+      sequence: ++textStyleSequence.current, pick, property: "fontSize", value,
+    });
+    setPicks((current) => current.map((item) =>
+      playablePickKey(item) === key ? { ...item, fontSize: value } : item,
+    ));
+    moveWriteQueue.current = moveWriteQueue.current.then(async () => {
+      const releaseRefreshSkip = reserveRuntimeRefreshSkip();
+      try {
+        if (await onWriteFontSize(pick, value)) return;
+        throw new Error(t("playableWorkbench.errorSaveTextFont"));
+      } catch (cause) {
+        releaseRefreshSkip();
+        showToast({ tone: "error", text: errorMessage(cause) });
+        setPicks([]);
+        setInteractionSelections([]);
+        setHistoryRefresh((current) => current + 1);
+      }
+    });
+  };
 
   const onTextEdit = useCallback(
     (edit: PlayableTextEdit) => {
@@ -855,6 +892,18 @@ export function PlayableNodeWorkbench({
                 buttonAssetScaleY,
               }
             : pick;
+        // A preset switch drops the old images, but explicit replacements
+        // chosen for the new prompt below still take precedence.
+        if (applyButtonPreset && pick.tag === "button" &&
+          isIndustrialPrompt(config) && !isIndustrialPrompt(pick.motion)) {
+          appliedPick = {
+            ...appliedPick,
+            buttonAssetId: undefined,
+            buttonPressedAssetId: undefined,
+            buttonAssetScaleX: undefined,
+            buttonAssetScaleY: undefined,
+          };
+        }
         let normalAssetTransfer:
           | { contentType: string; bytes: ArrayBuffer }
           | undefined;
@@ -2026,6 +2075,7 @@ export function PlayableNodeWorkbench({
             picks={picks.length}
             interactionSelection={interactionSelection}
             motionSelection={picks.at(-1)}
+            onFontSize={changeFontSize}
             onPreviewElementScale={previewElementScale}
             onCommitElementScale={commitElementScale}
             motionRingAssetId={
@@ -2087,7 +2137,10 @@ export function PlayableNodeWorkbench({
             onDeleteSelected={deleteSelected}
             onInteractionTiming={onInteractionTiming}
             onApplyMotion={onApplyMotion}
-            onApplyButtonAppearance={onApplyButtonAppearance}
+            onApplyButtonAppearance={async (pick) => {
+              await moveWriteQueue.current;
+              return onApplyButtonAppearance(pick);
+            }}
             onAddButtonPreset={addButtonPreset}
             onCreateSharedAnswerSignals={createSharedAnswerOutputs}
             onDeleteSharedAnswerSignals={deleteSharedAnswerOutputs}
@@ -2136,6 +2189,10 @@ export function PlayableNodeWorkbench({
           <PreviewToasts
             errors={errors}
             toasts={toasts}
+            onRetry={runtime.disconnected ? () => {
+              skipNextRuntimeRefresh.current = 0;
+              onRetryPreview();
+            } : undefined}
             onFix={() =>
               void askAgent(
                 fixErrorsRequest(node.title, errors),
@@ -2168,6 +2225,7 @@ export function PlayableNodeWorkbench({
           refreshToken={runtime.refreshToken}
           deleteCommand={deleteCommand}
           appearanceTimingCommand={appearanceTimingCommand}
+          textStyleCommand={textStyleCommand}
           motionCommand={motionCommand}
           onAppearanceTimingCommandApplied={(sequence) =>
             setAppearanceTimingCommand((current) =>
@@ -2378,6 +2436,7 @@ export function PreviewToolbar({
   onEditButtonLabel,
   buttonSignals = [],
   onPreviewElementScale,
+  onFontSize,
   onCommitElementScale,
   onPreviewMotionBarScale,
   onCommitButtonAssetScale,
@@ -2393,6 +2452,7 @@ export function PreviewToolbar({
   picks: number;
   interactionSelection?: PlayableInteractionSelection;
   motionSelection?: PlayablePickResult;
+  onFontSize?: (pick: PlayablePickResult, value: string) => void;
   motionRingAssetId?: string;
   motionBarAssetId?: string;
   motionSwipeAssetId?: string;
@@ -2806,6 +2866,24 @@ export function PreviewToolbar({
         >
           {scaleSelection.label}
         </div>
+        {onFontSize && motionSelection?.fontSize !== undefined &&
+        motionSelection.text?.trim() && !motionSelection.media ? (
+          <label>
+            <span>{t("playableWorkbench.fontSize")}</span>
+            <select
+              aria-label={t("playableWorkbench.selectFontSize")}
+              value={motionSelection.fontSize ?? ""}
+              disabled={disabled}
+              onChange={(event) => onFontSize(motionSelection, event.currentTarget.value)}
+            >
+              <option value="">{t("playableWorkbench.defaultFontSize")}</option>
+              {motionSelection.fontSize && !FONT_SIZES.includes(motionSelection.fontSize) ? (
+                <option value={motionSelection.fontSize}>{motionSelection.fontSize}</option>
+              ) : null}
+              {FONT_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+        ) : null}
         <section
           className="playable-preview-element-scale"
           aria-label={t("playableWorkbench.elementScale")}
@@ -5591,12 +5669,14 @@ const TOAST_ICONS: Record<PreviewToast["tone"], IconComponent> = {
 function PreviewToasts({
   errors,
   toasts,
+  onRetry,
   onFix,
   onOpenNode,
   onDismiss,
 }: {
   errors: readonly string[];
   toasts: readonly PreviewToast[];
+  onRetry?: () => void;
   onFix: () => void;
   onOpenNode: (nodeId: string) => void;
   onDismiss: (id: number) => void;
@@ -5616,9 +5696,13 @@ function PreviewToasts({
               ? t("sceneWorkbench.moreErrors", { count: errors.length - 1 })
               : ""}
           </span>
-          <button type="button" title={translateText("Ask the AI to fix this")} onClick={onFix}>
-            {translateText("Fix")}
-          </button>
+          {onRetry ? (
+            <button type="button" onClick={onRetry}>{t("common.retry")}</button>
+          ) : (
+            <button type="button" title={translateText("Ask the AI to fix this")} onClick={onFix}>
+              {translateText("Fix")}
+            </button>
+          )}
         </p>
       ) : null}
       {toasts.map((toast) => {
@@ -5766,6 +5850,7 @@ export function usePlayablePreviewRuntime(
     }
     const controller = new AbortController();
     const { signal } = controller;
+    setRuntime((current) => current?.disconnected ? { ...current, error: undefined, disconnected: false } : current);
     void getPlayableNodePreview(projectId, nodeId, signal)
       .then(async (result) => {
         if (signal.aborted) return;
@@ -5808,6 +5893,7 @@ export function usePlayablePreviewRuntime(
             projectId,
             nodeId,
             error: errorMessage(cause),
+            disconnected: cause instanceof ApiError && cause.code === "runtime_unavailable",
           }));
       });
     return () => controller.abort();

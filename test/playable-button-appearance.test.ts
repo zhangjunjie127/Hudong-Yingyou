@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { playablePreset } from "../src/daemon/playable-presets.js";
 import { applyPlayableButtonAppearance } from "../src/shared/playable-button-appearance.js";
 import type { NodeGraph } from "../src/shared/playable-nodes.js";
 
@@ -32,6 +33,55 @@ const graph: NodeGraph = {
 };
 
 describe("applyPlayableButtonAppearance", () => {
+  it.each(["new-game", "continue", "story-map"])(
+    "shares %s artwork across menu actions without changing exits, text or position",
+    (action) => {
+      const menu = playablePreset("main-menu")!;
+      const original = menu.source("Story").html;
+      const selected = `data-putenggame-button-action="${action}"`;
+      const html = original.replace(
+        selected,
+        `${selected} data-putenggame-button-theme="industrial" data-putenggame-system-art data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed"`,
+      );
+      const before = html.slice(0, html.lastIndexOf("<button", html.indexOf(selected)));
+      const lines = before.split("\n");
+      const other = [
+        '<button data-putenggame-button-action="continue" data-continue data-putenggame-system-art-opaque data-putenggame-system-art data-putenggame-button-theme="system" style="translate: 37cqw -0.67cqh; background-color: black">Resume</button>',
+        '<button data-signal="choice-b">Choice</button>',
+        "<button>Tap</button>",
+        '<button data-putenggame-button-action="back">Back</button>',
+      ];
+      const result = applyPlayableButtonAppearance(
+        {
+          ...graph,
+          nodes: [{ ...graph.nodes[0]!, signals: menu.signals }, graph.nodes[1]!],
+        },
+        "one",
+        "one.html",
+        `one.html:${lines.length}:${lines.at(-1)!.length + 1}`,
+        { "one.html": html, "two.html": other.join("\n") },
+      );
+
+      expect(result?.updatedButtons).toBe(3);
+      const first = result!.sources["one.html"]!;
+      expect(first.match(/data-putenggame-button-theme="industrial"/g)).toHaveLength(3);
+      expect(first).toContain('data-signal="start"');
+      expect(first).toContain('data-signal="story-map"');
+      expect(first).toContain("Continue <small>No save yet</small>");
+      const second = result!.sources["two.html"]!.split("\n");
+      expect(second.slice(1)).toEqual(other.slice(1));
+      expect(second[0]).toContain('data-putenggame-button-action="continue" data-continue');
+      expect(second[0]).not.toContain("data-signal");
+      expect(second[0]).toContain("translate: 37cqw -0.67cqh");
+      expect(second[0]).toContain('data-putenggame-button-theme="industrial"');
+      expect(second[0]).not.toContain("-opaque");
+      expect(second[0]).not.toContain("background-color");
+      expect(second[0]).toContain('data-putenggame-button-asset="normal"');
+      expect(second[0]).toContain('data-putenggame-button-pressed-asset="pressed"');
+      expect(result!.graph.nodes[1]!.assets).toEqual(["normal", "pressed"]);
+    },
+  );
+
   it("copies appearance to options while preserving text, exits, and click buttons", () => {
     const source = [
       '<main><button data-signal="choice-a" data-putenggame-button-theme="ancient"',

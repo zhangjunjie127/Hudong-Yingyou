@@ -2886,6 +2886,7 @@ const en = {
     fontAccessError: "Could not read fonts. Check folder permissions and try again.",
     fontSize: "Font size",
     selectFontSize: "Select a font size",
+    defaultFontSize: "Default size",
     videoTimeline: "Video timeline",
     videoProgress: "Video progress",
     play: "Play",

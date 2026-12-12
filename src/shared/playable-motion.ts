@@ -25,6 +25,12 @@ export type PlayableButtonAction =
   | "story-map"
   | "back";
 
+export function isPlayableMenuButtonAction(
+  action: string | null | undefined,
+): action is "new-game" | "continue" | "story-map" {
+  return action === "new-game" || action === "continue" || action === "story-map";
+}
+
 export type PlayableMotionMode = "interactive" | "visual";
 export type PlayableNoInputMode = "continue" | "wait";
 export type PlayableSwipeBehavior = "one-way" | "two-way";
@@ -189,6 +195,35 @@ export const PLAYABLE_BUTTON_PRESET_STYLE = {
   font: "inherit",
   cursor: "pointer",
 } as const;
+
+// The chevrons end at x=94 in the 766px idle image. Keep the same inset
+// when pressed (no chevrons) and when scaling down a multi-line label.
+const INDUSTRIAL_OPTION_INSET = 0.155;
+const INDUSTRIAL_OPTION_WIDTH = 0.785;
+export const INDUSTRIAL_OPTION_LABEL_STYLE = {
+  marginLeft: `${INDUSTRIAL_OPTION_INSET * 100}%`,
+  marginRight: "auto",
+  maxWidth: `${INDUSTRIAL_OPTION_WIDTH * 100}%`,
+  textAlign: "left",
+  transformOrigin: "left center",
+} as const;
+
+// Keep the 262 x 269 frame centered over the 274 x 275 button at any scale.
+export const INDUSTRIAL_PROMPT_FRAME_STYLE = {
+  position: "absolute",
+  inset: "0",
+  margin: "auto",
+  width: `${(262 / 274) * 100}%`,
+  height: `${(269 / 275) * 100}%`,
+  objectFit: "contain",
+  pointerEvents: "none",
+  zIndex: "1",
+} as const;
+
+export function isIndustrialPrompt(config?: PlayableMotionConfig): boolean {
+  return config?.buttonTheme === "industrial" && config.buttonVariant === "prompt";
+}
+
 /** Newly added buttons remain visible above earlier scene content. */
 export const PLAYABLE_BUTTON_PRESET_Z_INDEX = "2147483646";
 
@@ -329,9 +364,14 @@ export function playableButtonThemeStyle(
 export function parsePlayableMotionConfig(
   element: Pick<HTMLElement, "getAttribute">,
 ): PlayableMotionConfig | undefined {
-  const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
-  const mode = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.mode);
-  const duration = Number(
+  const authoredKind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
+  const buttonTheme = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme);
+  // A menu template can receive a theme via Apply Appearance before any motion is authored.
+  const themedMenu = authoredKind === null && buttonTheme !== null &&
+    isPlayableMenuButtonAction(element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction));
+  const kind = themedMenu ? "button-feedback" : authoredKind;
+  const mode = themedMenu ? "visual" : element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.mode);
+  const duration = themedMenu ? 0.1 : Number(
     element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.duration),
   );
   const timeoutDuration = Number(
@@ -363,14 +403,11 @@ export function parsePlayableMotionConfig(
   const ringRotation = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.ringRotation,
   );
-  const feedback = element.getAttribute(
+  const feedback = themedMenu ? "hover-press" : element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.feedback,
   );
   const buttonShape = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.buttonShape,
-  );
-  const buttonTheme = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.buttonTheme,
   );
   const buttonVariant = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
@@ -609,7 +646,7 @@ export function setPlayableElementAttributes(
     if (!/^data-[a-z0-9-]+$/.test(attribute)) return undefined;
     const escapedName = attribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const expression = new RegExp(
-      `\\s${escapedName}(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+))?`,
+      `\\s${escapedName}(?=[\\s=/>])(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+))?`,
       "i",
     );
     const existing = expression.exec(next);
@@ -915,6 +952,11 @@ export function replacePlayableSignalButtonText(
   return replacePlayableElementText(html, location, before, text.trim());
 }
 
+function isDisabledContinue(element: HTMLElement): boolean {
+  return element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) === "continue" &&
+    element.getAttribute("aria-disabled") === "true";
+}
+
 export function mountPlayableMotionElement(
   element: HTMLElement,
   context: PlayableNodeContext,
@@ -954,8 +996,19 @@ export function mountPlayableMotionElement(
     );
     cleanups.push(() => Object.assign(element.style, previousThemeStyle));
   }
-  const hasButtonAsset = Boolean(element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset));
-  if (config?.buttonShape && config.feedback !== "ripple-hint" && !(hasButtonAsset && config.kind === "button-feedback")) {
+  const assetId = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset);
+  const pressedAssetId = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset);
+  const art = playableSystemButtonArt(element);
+  const backgroundUrl = element.tagName === "BUTTON"
+    ? /^url\((["']?)(.*?)\1\)$/i.exec(element.style.backgroundImage)?.[2]
+    : undefined;
+  const hasArtwork = Boolean(art || assetId || pressedAssetId || backgroundUrl);
+  const preset = element.hasAttribute("data-putenggame-button-preset");
+  if (!hasArtwork && (config?.buttonShape || preset)) {
+    const original = buttonFrameStyle(element);
+    cleanups.push(() => Object.assign(element.style, original));
+  }
+  if (!hasArtwork && config?.buttonShape && config.feedback !== "ripple-hint") {
     Object.assign(
       element.style,
       config.buttonShape === "circle"
@@ -969,12 +1022,7 @@ export function mountPlayableMotionElement(
             aspectRatio: "1",
           }
         : {
-            width: element.hasAttribute("data-putenggame-button-preset")
-              ? element.style.width || "14cqw" : "",
-            height: element.hasAttribute("data-putenggame-button-preset")
-              ? element.style.height || "5cqh" : "",
-            minWidth: element.hasAttribute("data-putenggame-button-preset")
-              ? "0" : "14cqw",
+            minWidth: preset ? "0" : "14cqw",
             minHeight: "",
             padding: "0.5625cqw 2cqw",
             borderRadius: PLAYABLE_BUTTON_PRESET_STYLE.borderRadius,
@@ -983,7 +1031,7 @@ export function mountPlayableMotionElement(
     );
   }
   if (
-    element.hasAttribute("data-putenggame-button-preset") &&
+    !hasArtwork && preset &&
     config?.feedback !== "ripple-hint" &&
     element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) !== "back"
   ) {
@@ -998,29 +1046,24 @@ export function mountPlayableMotionElement(
     element.style.overflowWrap = "normal";
     element.style.whiteSpace = "pre";
   }
-  const assetId = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset);
-  const pressedAssetId = element.getAttribute(
-    PLAYABLE_MOTION_ATTRIBUTES.pressedAsset,
-  );
-  if (playableSystemButtonArt(element)) {
+  if (art) {
     cleanups.push(
       mountSystemButtonArt(
         element,
+        art,
         config?.kind === "swipe-button" ||
           config?.buttonTheme === "industrial",
       ),
     );
   }
-  if (
-    config?.buttonTheme === "industrial" &&
-    config.buttonVariant === "prompt"
-  )
+  const industrialPrompt = art?.default === playableButtonArt().industrial.promptIndicator || isIndustrialPrompt(config);
+  if (industrialPrompt)
     cleanups.push(mountIndustrialPromptLayer(element));
   const holdChargePrompt = config?.kind === "hold-charge";
   const idleClickPrompt =
     config?.kind === "button-feedback" &&
     config.feedback === "idle-pulse-hover-press" &&
-    !(config.buttonTheme === "industrial" && config.buttonVariant === "prompt");
+    !industrialPrompt;
   const floatingSwipePrompt =
     config?.kind === "swipe-button" &&
     (config.swipeStyle === "floating" ||
@@ -1044,7 +1087,15 @@ export function mountPlayableMotionElement(
       // An undeclared button asset should not prevent the scene from mounting.
     }
   }
-  if (config) {
+  if (hasArtwork) {
+    const frameImage = art?.default ??
+      element.querySelector<HTMLImageElement>("[data-putenggame-button-asset-image] img") ??
+      backgroundUrl ??
+      element.querySelector<HTMLImageElement>("[data-putenggame-button-pressed-image] img");
+    if (frameImage)
+      cleanups.push(mountButtonImageFrame(element, frameImage));
+  }
+  if (config && !isDisabledContinue(element)) {
     if (
       config.kind === "button-feedback" &&
       PLAYABLE_EXTENDED_BUTTON_FEEDBACKS.has(
@@ -1087,7 +1138,7 @@ export function mountPlayableMotionElement(
           false,
           false,
           false,
-          !hasButtonAsset,
+          !hasArtwork,
         ),
       );
     if (
@@ -1131,20 +1182,27 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     const variant = element.getAttribute(
       PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
     );
-    const defaultImage =
-      kind === "swipe-button"
-        ? playableButtonArt().industrial.swipeBase
-        : variant === "option"
-          ? playableButtonArt().industrial.optionDefault
-          : playableButtonArt().industrial.clickDefault;
-    const pressedImage =
-      variant === "option"
-        ? playableButtonArt().industrial.optionPressed
-        : playableButtonArt().industrial.clickPressed;
+    const art = playableButtonArt().industrial;
+    if (kind === "swipe-button")
+      return { default: art.swipeBase, focus: art.swipeBase, pressed: art.swipeBase };
+    if (variant === "option")
+      return { default: art.optionDefault, focus: art.optionDefault, pressed: art.optionPressed };
+    if (variant === "prompt")
+      return { default: art.promptIndicator, focus: art.promptIndicator, pressed: art.promptPressed };
+    const interaction = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.interaction);
+    const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
+    const plainClick =
+      kind === "button-feedback" &&
+      !variant &&
+      !element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) &&
+      (!interaction || interaction === "click") &&
+      feedback !== "ripple-hint" &&
+      feedback !== "idle-pulse-hover-press";
+    const defaultImage = plainClick ? art.clickDefault : art.sharedDefault;
     return {
       default: defaultImage,
       focus: defaultImage,
-      pressed: kind === "swipe-button" ? defaultImage : pressedImage,
+      pressed: plainClick ? art.clickPressed : art.sharedPressed,
     };
   }
   const legacyTheme = theme !== null && LEGACY_BUTTON_THEMES.has(theme);
@@ -1171,8 +1229,7 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
   const action = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
   const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
   const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
-  const name = action === "new-game" || action === "continue" ||
-    action === "story-map" || action === "back"
+  const name = isPlayableMenuButtonAction(action) || action === "back"
     ? action
     : feedback === "ripple-hint"
       ? "ripple"
@@ -1183,134 +1240,213 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
 }
 
 function mountIndustrialPromptLayer(element: HTMLElement): () => void {
-  const layer = element.ownerDocument.createElement("span");
-  layer.dataset.putenggameIndustrialPrompt = "";
-  Object.assign(layer.style, {
-    position: "absolute",
-    left: "50%",
-    top: "50%",
-    width: "min(76%, 14cqw)",
-    aspectRatio: "1",
-    transform: "translate(-50%, -50%)",
-    pointerEvents: "none",
-    zIndex: "1",
-  });
-  for (const source of [
-    playableButtonArt().industrial.promptIndicator,
-    playableButtonArt().industrial.promptFrame,
-  ]) {
-    const image = element.ownerDocument.createElement("img");
-    image.src = source;
-    image.alt = "";
-    image.draggable = false;
-    Object.assign(image.style, {
-      position: "absolute",
-      inset: "0",
-      width: "100%",
-      height: "100%",
-      objectFit: "contain",
-    });
-    layer.append(image);
-  }
-  element.append(layer);
-  const animation = layer.animate?.(
+  const previousPosition = element.style.position;
+  if (element.ownerDocument.defaultView?.getComputedStyle(element).position === "static")
+    element.style.position = "relative";
+  const frame = element.ownerDocument.createElement("img");
+  frame.dataset.putenggameIndustrialPrompt = "";
+  frame.setAttribute("aria-hidden", "true");
+  frame.alt = "";
+  frame.draggable = false;
+  frame.src = playableButtonArt().industrial.promptFrame;
+  Object.assign(frame.style, INDUSTRIAL_PROMPT_FRAME_STYLE);
+  element.append(frame);
+  const animation = frame.animate?.(
     [{ opacity: 0.25 }, { opacity: 1 }],
-    { duration: 900, iterations: Infinity, direction: "alternate" },
+    { duration: 900, iterations: Infinity, direction: "alternate", easing: "ease-in-out" },
   );
   if (animation) void animation.finished.catch(() => {});
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === " " || event.key === "Enter") stopPrompt();
+  };
   const stopPrompt = () => {
     animation?.cancel();
-    layer.remove();
-  };
-  element.addEventListener("pointerdown", stopPrompt, { once: true });
-  element.addEventListener("keydown", stopPrompt, { once: true });
-  return () => {
-    animation?.cancel();
-    layer.remove();
+    frame.remove();
     element.removeEventListener("pointerdown", stopPrompt);
-    element.removeEventListener("keydown", stopPrompt);
+    element.removeEventListener("click", stopPrompt);
+    element.removeEventListener("keydown", onKeyDown);
+  };
+  element.addEventListener("pointerdown", stopPrompt);
+  element.addEventListener("click", stopPrompt);
+  element.addEventListener("keydown", onKeyDown);
+  return () => {
+    stopPrompt();
+    element.style.position = previousPosition;
   };
 }
 
-const BUTTON_ART_MIN_WIDTH = "--putenggame-button-art-min-width";
+function buttonFrameStyle({ style }: HTMLElement) {
+  return {
+    width: style.width,
+    height: style.height,
+    minWidth: style.minWidth,
+    minHeight: style.minHeight,
+    maxWidth: style.maxWidth,
+    maxHeight: style.maxHeight,
+    padding: style.padding,
+    boxSizing: style.boxSizing,
+    borderRadius: style.borderRadius,
+    aspectRatio: style.aspectRatio,
+    contain: style.contain,
+    flex: style.flex,
+    whiteSpace: style.whiteSpace,
+    overflow: style.overflow,
+    overflowWrap: style.overflowWrap,
+    backgroundSize: style.backgroundSize,
+    backgroundPosition: style.backgroundPosition,
+    backgroundRepeat: style.backgroundRepeat,
+  };
+}
 
-function updateButtonArtMinWidth(element: HTMLElement, ratio: number, original: string): void {
-  const lines = (element.textContent ?? "").split("\n").length;
-  if (lines > 1 && element.hasAttribute("data-putenggame-button-preset")) {
-    // Keep non-resizable artwork at its original aspect ratio while fitting all lines.
-    const lineWidth = Number((ratio * lines).toFixed(4));
-    const paddingWidth = Number((ratio * 1.125).toFixed(4));
-    element.style.setProperty(BUTTON_ART_MIN_WIDTH, `calc(${lineWidth}lh + ${paddingWidth}cqw)`);
-  } else if (original) {
-    element.style.setProperty(BUTTON_ART_MIN_WIDTH, original);
-  } else {
-    element.style.removeProperty(BUTTON_ART_MIN_WIDTH);
+const mountedButtonFrames = new WeakMap<HTMLElement, ReturnType<typeof buttonFrameStyle>>();
+
+// A pasted button must not mistake the measured PNG size for an authored size.
+export function restoreCopiedButtonFrame(source: HTMLElement, copy: HTMLElement): void {
+  const frame = mountedButtonFrames.get(source);
+  if (frame) Object.assign(copy.style, frame);
+}
+
+// The player scales the whole project viewport. One image pixel is one layout
+// pixel here; user transforms and image scale controls remain separate.
+function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageElement): () => void {
+  const original = buttonFrameStyle(element);
+  mountedButtonFrames.set(element, original);
+  const image = typeof source === "string" ? element.ownerDocument.createElement("img") : source;
+  const legacyFrame =
+    (element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) === "back" &&
+      original.width === "14cqw" && original.height === "auto") ||
+    (element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback) === "ripple-hint" &&
+      original.width === "2.2cqw" && original.height === "1.2375cqw");
+  const fixed = (value: string) => !!value && !/^(auto|max-content|min-content|fit-content)$/.test(value);
+  const keepWidth = !legacyFrame && fixed(original.width);
+  const keepHeight = !legacyFrame && fixed(original.height);
+  Object.assign(element.style, {
+    boxSizing: "border-box",
+    contain: "size",
+    flex: "none",
+    minWidth: "0",
+    minHeight: "0",
+    maxWidth: "none",
+    maxHeight: "none",
+    padding: "0",
+    borderRadius: "0",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    overflow: "visible",
+    backgroundSize: "contain",
+    backgroundPosition: "center",
+    backgroundRepeat: "no-repeat",
+  });
+  const existingLabel = element.querySelector<HTMLElement>("[data-putenggame-button-label]");
+  const label = existingLabel ?? wrapButtonLabel(element);
+  const previousTransform = label?.style.transform ?? "";
+  const industrialOption = source === playableButtonArt().industrial.optionDefault;
+  const industrialPrompt = source === playableButtonArt().industrial.promptIndicator;
+  const previousLayout = industrialOption && existingLabel ? {
+    marginLeft: existingLabel.style.marginLeft,
+    marginRight: existingLabel.style.marginRight,
+    maxWidth: existingLabel.style.maxWidth,
+    textAlign: existingLabel.style.textAlign,
+    transformOrigin: existingLabel.style.transformOrigin,
+  } : undefined;
+  if (industrialOption && label)
+    Object.assign(label.style, INDUSTRIAL_OPTION_LABEL_STYLE);
+  const view = element.ownerDocument.defaultView;
+  // Only the label fits the frame. Its transform cannot feed back into layout.
+  const fitLabel = () => {
+    if (!label?.offsetHeight || !element.clientHeight) return;
+    const scale = playableButtonAssetScales(element);
+    let maxWidth = element.clientWidth * 0.86;
+    let maxHeight = element.clientHeight * 0.76;
+    if (industrialOption && image.naturalWidth && image.naturalHeight) {
+      // Follow the contained image, not empty space in a resized frame.
+      const fit = Math.min(element.clientWidth / image.naturalWidth, element.clientHeight / image.naturalHeight);
+      const width = image.naturalWidth * fit;
+      const gutter = (element.clientWidth - width) / 2;
+      maxWidth = width * INDUSTRIAL_OPTION_WIDTH;
+      maxHeight = image.naturalHeight * fit * 0.56;
+      label.style.marginLeft = gutter > 0
+        ? `${gutter + width * INDUSTRIAL_OPTION_INSET}px`
+        : INDUSTRIAL_OPTION_LABEL_STYLE.marginLeft;
+      label.style.maxWidth = gutter > 0 ? `${maxWidth}px` : INDUSTRIAL_OPTION_LABEL_STYLE.maxWidth;
+    }
+    // Fit the label's diagonal inside the dark center, clear of the bright ring.
+    const circleLimit = industrialPrompt
+      ? (Math.min(element.clientWidth, element.clientHeight) * 0.49) /
+        Math.hypot(label.offsetWidth, label.offsetHeight)
+      : 1;
+    const factor = Math.min(
+      1, circleLimit,
+      (maxHeight * scale.y) / (label.offsetHeight * 100),
+      (maxWidth * scale.x) / (label.offsetWidth * 100),
+    );
+    label.style.transform = factor < 1 ? `scale(${factor})` : previousTransform;
+  };
+  const observer = label && view?.ResizeObserver ? new view.ResizeObserver(fitLabel) : undefined;
+  if (label && observer) {
+    observer.observe(element);
+    observer.observe(label);
   }
+  const size = () => {
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (!width || !height) return;
+    element.style.aspectRatio = `${width} / ${height}`;
+    if (!keepWidth) element.style.width = keepHeight ? "auto" : `${width}px`;
+    if (!keepHeight) element.style.height = keepWidth ? "auto" : `${height}px`;
+    if (industrialOption || industrialPrompt) fitLabel();
+    if (view && element.isConnected)
+      element.dispatchEvent(new view.Event("putenggame:button-sized", { bubbles: true, composed: true }));
+  };
+  image.addEventListener("load", size);
+  if (typeof source === "string") image.src = source;
+  if (image.complete) size();
+  return () => {
+    image.removeEventListener("load", size);
+    observer?.disconnect();
+    if (existingLabel) Object.assign(existingLabel.style, previousLayout, { transform: previousTransform });
+    else unwrapButtonLabel(label);
+    mountedButtonFrames.delete(element);
+    Object.assign(element.style, original);
+  };
 }
 
 function mountSystemButtonArt(
   element: HTMLElement,
+  art: NonNullable<ReturnType<typeof playableSystemButtonArt>>,
   disableHover = false,
 ): () => void {
-  const art = playableSystemButtonArt(element)!;
   const ancient = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient";
+  const industrialFrame = art.default === playableButtonArt().industrial.sharedDefault;
   const previous = {
     background: element.style.background,
+    backgroundColor: element.style.backgroundColor,
     border: element.style.border,
     borderImage: element.style.borderImage,
-    artMinWidth: element.style.getPropertyValue(BUTTON_ART_MIN_WIDTH),
-    aspectRatio: element.style.aspectRatio,
     color: element.style.color,
   };
   let hovered = false;
   let pressed = false;
   let focused = false;
-  let multiline = false;
   const update = () => {
-    const state = pressed
+    const state = isDisabledContinue(element)
+      ? "default"
+      : pressed
       ? "pressed"
       : (!disableHover && hovered) || focused
         ? "focus"
         : "default";
-    const image = `url("${art[state]}")`;
-    if (multiline && !ancient) {
-      element.style.backgroundImage = "none";
-      element.style.borderImageSource = image;
-    } else {
-      element.style.borderImageSource = "";
-      element.style.backgroundImage = image;
-    }
+    element.style.backgroundImage = `url("${art[state]}")`;
+    if (industrialFrame)
+      element.dataset.playableIndustrialFrame = state === "pressed" ? "pressed" : "default";
   };
   Object.assign(element.style, {
     border: "0",
-    backgroundColor: "transparent",
-    backgroundSize: "contain",
-    backgroundRepeat: "no-repeat",
-    backgroundPosition: "center",
-    aspectRatio: ancient ? "512 / 88" : "512 / 136",
+    backgroundColor: element.hasAttribute("data-putenggame-system-art-opaque")
+      ? element.style.backgroundColor || "rgb(24, 42, 61)"
+      : "transparent",
+    borderImage: "none",
     color: ancient ? "#4b3828" : "#fff",
   });
-  const updateAspectRatio = () => {
-    multiline = (element.textContent ?? "").includes("\n");
-    element.style.aspectRatio = multiline ? "auto" : ancient ? "512 / 88" : "512 / 136";
-    // Stretch the middle of built-in artwork while keeping its corners intact.
-    // A contained background alone can leave multiline text outside the frame.
-    if (multiline && !ancient) {
-      element.style.borderStyle = "solid";
-      element.style.borderColor = "transparent";
-      element.style.borderWidth = "0.33cqw";
-      element.style.borderImageSlice = "12 fill";
-      element.style.borderImageWidth = "1";
-    } else {
-      element.style.border = "0";
-      element.style.borderImage = "";
-    }
-    if (ancient) updateButtonArtMinWidth(element, 512 / 88, previous.artMinWidth);
-    update();
-  };
-  const observer = new MutationObserver(updateAspectRatio);
-  observer.observe(element, { childList: true, characterData: true, subtree: true });
-  updateAspectRatio();
   const onEnter = () => { hovered = true; update(); };
   const onLeave = () => { hovered = false; pressed = false; update(); };
   const onDown = () => { pressed = true; update(); };
@@ -1336,7 +1472,6 @@ function mountSystemButtonArt(
   element.addEventListener("keyup", onKeyUp);
   update();
   return () => {
-    observer.disconnect();
     if (!disableHover) {
       element.removeEventListener("pointerenter", onEnter);
       element.removeEventListener("pointerleave", onLeave);
@@ -1348,10 +1483,8 @@ function mountSystemButtonArt(
     element.removeEventListener("blur", onBlur);
     element.removeEventListener("keydown", onKeyDown);
     element.removeEventListener("keyup", onKeyUp);
-    const { artMinWidth, ...previousStyle } = previous;
-    Object.assign(element.style, previousStyle);
-    if (artMinWidth) element.style.setProperty(BUTTON_ART_MIN_WIDTH, artMinWidth);
-    else element.style.removeProperty(BUTTON_ART_MIN_WIDTH);
+    if (industrialFrame) delete element.dataset.playableIndustrialFrame;
+    Object.assign(element.style, previous);
   };
 }
 
@@ -1403,10 +1536,8 @@ function mountPlayableButtonAsset(
   hasMotionFeedback = false,
 ): () => void {
   const view = element.ownerDocument.defaultView;
-  const previousArtMinWidth = element.style.getPropertyValue(BUTTON_ART_MIN_WIDTH);
   const previous = {
     background: element.style.background,
-    aspectRatio: element.style.aspectRatio,
     backgroundColor: element.style.backgroundColor,
     border: element.style.border,
     backgroundImage: element.style.backgroundImage,
@@ -1429,8 +1560,7 @@ function mountPlayableButtonAsset(
       position: "absolute",
       inset: "0",
       zIndex: "-1",
-      overflow: "hidden",
-      borderRadius: "inherit",
+      overflow: "visible",
       pointerEvents: "none",
       ...(pressedAssetUrl ? { visibility: "visible" } : {}),
     });
@@ -1460,24 +1590,6 @@ function mountPlayableButtonAsset(
     });
     layer?.append(image);
   }
-  const matchReturnImageAspectRatio = () => {
-    if (
-      image?.naturalWidth &&
-      image.naturalHeight
-    )
-      {
-        element.style.aspectRatio = (element.textContent ?? "").includes("\n")
-          ? "auto"
-          : `${image.naturalWidth} / ${image.naturalHeight}`;
-        updateButtonArtMinWidth(element, image.naturalWidth / image.naturalHeight, previousArtMinWidth);
-      }
-  };
-  const labelObserver = image && view?.MutationObserver
-    ? new view.MutationObserver(matchReturnImageAspectRatio)
-    : undefined;
-  labelObserver?.observe(element, { childList: true, characterData: true, subtree: true });
-  image?.addEventListener("load", matchReturnImageAspectRatio);
-  if (image?.complete) matchReturnImageAspectRatio();
   let pressedLayer: HTMLSpanElement | undefined;
   if (pressedAssetUrl) {
     pressedLayer = element.ownerDocument.createElement("span");
@@ -1486,8 +1598,7 @@ function mountPlayableButtonAsset(
       position: "absolute",
       inset: "0",
       zIndex: "-1",
-      overflow: "hidden",
-      borderRadius: "inherit",
+      overflow: "visible",
       pointerEvents: "none",
       visibility: "hidden",
     });
@@ -1552,7 +1663,7 @@ function mountPlayableButtonAsset(
     keyboardHeld = false;
     updatePressedState();
   };
-  if (pressedLayer) {
+  if (pressedLayer && !isDisabledContinue(element)) {
     const existingTransition =
       previous.transition || view?.getComputedStyle(element).transition || "";
     if (existingTransition && !existingTransition.includes("scale"))
@@ -1577,7 +1688,9 @@ function mountPlayableButtonAsset(
   if (layer) element.prepend(layer);
   if (assetUrl) {
     element.style.background = "transparent";
-    element.style.borderColor = "transparent";
+    if (element.hasAttribute("data-putenggame-button-preset"))
+      element.style.border = "0";
+    else element.style.borderColor = "transparent";
     element.style.backgroundImage = "none";
     element.style.isolation = "isolate";
     element.style.scale = baseScale || formatScaleAxes(x / 100, y / 100);
@@ -1587,8 +1700,6 @@ function mountPlayableButtonAsset(
   return () => {
     layer?.remove();
     pressedLayer?.remove();
-    image?.removeEventListener("load", matchReturnImageAspectRatio);
-    labelObserver?.disconnect();
     element.removeEventListener("pointerdown", onPointerDown, true);
     view?.removeEventListener("pointerup", onPointerUp, true);
     view?.removeEventListener("pointercancel", onPointerUp, true);
@@ -1604,9 +1715,6 @@ function mountPlayableButtonAsset(
       element.style.backgroundImage = previous.backgroundImage;
     }
     if (assetUrl) {
-      element.style.aspectRatio = previous.aspectRatio;
-      if (previousArtMinWidth) element.style.setProperty(BUTTON_ART_MIN_WIDTH, previousArtMinWidth);
-      else element.style.removeProperty(BUTTON_ART_MIN_WIDTH);
       element.style.isolation = previous.isolation;
       element.style.position = previous.position;
       element.style.scale = previous.scale;
@@ -2439,7 +2547,7 @@ function mountMotion(
     (config.swipeStyle === "floating" ||
       (!config.swipeStyle && config.buttonShape === "circle"));
   const previousRingShape =
-    config.kind === "progress-ring"
+    config.kind === "progress-ring" && !mountedButtonFrames.has(element)
       ? {
           width: element.style.width,
           height: element.style.height,

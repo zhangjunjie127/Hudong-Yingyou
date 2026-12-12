@@ -78,11 +78,11 @@ it("shows industrial choice art and the flashing prompt layer under the node", (
   expect(previews[0]?.style.backgroundImage).toContain(
     INDUSTRIAL_BUTTON_ART.optionDefault,
   );
-  expect(previews[1]).toMatchObject({
-    prompt: true,
-    promptIndicator: INDUSTRIAL_BUTTON_ART.promptIndicator,
-    promptFrame: INDUSTRIAL_BUTTON_ART.promptFrame,
-  });
+  const prompt = previews[1]!;
+  expect(prompt.style.backgroundImage?.includes(INDUSTRIAL_BUTTON_ART.promptIndicator)).toBe(true);
+  expect(prompt.style.backgroundImage?.includes(INDUSTRIAL_BUTTON_ART.sharedDefault)).toBe(false);
+  expect(prompt.promptFrame === INDUSTRIAL_BUTTON_ART.promptFrame).toBe(true);
+  expect(prompt).not.toHaveProperty("promptIndicator");
 });
 
 it("shows the new system image beneath a newly inserted choice", () => {
@@ -99,6 +99,33 @@ it("shows the new system image beneath a newly inserted choice", () => {
   expect(previews[0]?.style.backgroundPosition).toBe("center");
   expect(previews[0]?.style.backgroundRepeat).toBe("no-repeat");
   expect(previews[0]?.style.background).toBeUndefined();
+});
+
+it("keeps the configured opaque backing color under system artwork previews", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    `<button data-signal="continue" data-putenggame-button-action="continue"
+      data-putenggame-button-theme="system" data-putenggame-system-art
+      data-putenggame-system-art-opaque style="color: #92979d; background-color: rgb(24, 42, 61)">
+      继续
+    </button>`,
+    {},
+  );
+
+  expect(previews[0]?.style.backgroundImage).toContain(SYSTEM_BUTTON_ART.continue.default);
+  expect(previews[0]?.style.backgroundColor).toBe("rgb(24, 42, 61)");
+  expect(previews[0]?.style.color).toBe("#92979d");
+});
+
+it("shows the Continue artwork in menu order even though it uses a save instead of an exit", () => {
+  const previews = getPlayableNodeButtonPreviews(
+    `<button data-signal="start" data-putenggame-button-action="new-game" data-putenggame-button-theme="industrial">Start</button>
+     <button data-continue data-putenggame-button-action="continue" data-putenggame-button-theme="industrial">Continue <small>No save yet</small></button>
+     <button data-signal="story-map" data-putenggame-button-action="story-map" data-putenggame-button-theme="industrial">Story map</button>`,
+    {},
+  );
+  expect(previews.map(({ label }) => label)).toEqual(["Start", "Continue No save yet", "Story map"]);
+  for (const preview of previews)
+    expect(preview.style.backgroundImage).toContain(INDUSTRIAL_BUTTON_ART.sharedDefault);
 });
 
 it("keeps inline custom button background images proportional at a fixed size", () => {
@@ -161,7 +188,8 @@ it("extracts connected choice labels, default styling, and normal-state assets",
       source: { kind: "workspace", path: "assets/button.png" },
     },
     style: {
-      borderRadius: "12px",
+      borderRadius: "0",
+      border: "0",
       color: "rgb(255, 255, 255)",
       background: expect.any(String),
     },
@@ -266,8 +294,11 @@ it("keeps node button preview dimensions fixed regardless of label length", asyn
       <button data-signal="short" data-putenggame-button-preset data-putenggame-system-art>短</button>
       <button data-signal="long" data-putenggame-button-preset data-putenggame-system-art>刘副厂长（一把按住图纸）：不行老许！这炉钢可是部里点名要的急件，明天下午必须装车！</button>
       <button data-signal="ancient" data-putenggame-button-preset data-putenggame-button-theme="ancient">古风选项很长很长</button>
+      <button data-signal="option" data-putenggame-button-theme="industrial" data-putenggame-button-variant="option">Choice</button>
+      <button data-signal="click" data-putenggame-button-theme="industrial" data-putenggame-motion="button-feedback">Next</button>
+      <button data-signal="custom" data-putenggame-button-theme="industrial" data-putenggame-button-variant="option" data-putenggame-button-asset="other">Other</button>
     </main>`,
-    {},
+    { other: { type: "image", source: { kind: "workspace", path: "other.png" } } },
   );
 
   await act(async () => {
@@ -277,7 +308,7 @@ it("keeps node button preview dimensions fixed regardless of label length", asyn
   const items = Array.from(
     container.querySelectorAll<HTMLElement>(".playable-node-button-preview"),
   );
-  expect(items).toHaveLength(3);
+  expect(items).toHaveLength(6);
   for (const item of items) {
     const computed = getComputedStyle(item);
     expect(computed.height).toBe("36px");
@@ -286,6 +317,12 @@ it("keeps node button preview dimensions fixed regardless of label length", asyn
     expect(computed.overflow).toBe("hidden");
   }
   expect(items[2]?.classList.contains("is-ancient")).toBe(true);
+  const optionLabel = getComputedStyle(items[3]!.querySelector("span")!);
+  expect(optionLabel.marginLeft).toBe("15.5%");
+  expect(optionLabel.maxWidth).toBe("78.5%");
+  expect(optionLabel.textAlign).toBe("left");
+  for (const item of [items[4]!, items[5]!])
+    expect(getComputedStyle(item.querySelector("span")!).marginLeft).not.toBe("15.5%");
   expect(items[0]?.style.backgroundSize).toBe("contain");
   expect(items[1]?.style.backgroundSize).toBe("contain");
 

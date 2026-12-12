@@ -532,7 +532,8 @@ export async function getNodeRuntime(projectId: string): Promise<NodeRuntimeResp
 }
 
 export async function getPlayableNodePreview(projectId: string, nodeId: string, signal?: AbortSignal): Promise<NodeRuntimeResponse> {
-  return request(`/projects/${projectId}/playable/nodes/${encodeURIComponent(nodeId)}/preview`, { signal });
+  const path = `/projects/${projectId}/playable/nodes/${encodeURIComponent(nodeId)}/preview`;
+  return readSceneResource(() => request<NodeRuntimeResponse>(path, { signal }), signal);
 }
 
 export async function getNodeCodebase(projectId: string): Promise<NodeCodebaseDetail> {
@@ -848,9 +849,7 @@ export async function uploadLibraryAsset(
 }
 
 export async function getLibraryAsset(assetId: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(apiUrl(`/library/assets/${encodeURIComponent(assetId)}/content`), { headers: runtimeHeaders(), signal });
-  if (!response.ok) throw await responseError(response);
-  return response.blob();
+  return readAssetBlob(`/library/assets/${encodeURIComponent(assetId)}/content`, signal);
 }
 
 /** Copies a Library asset into the project's `assets/imported/` folder; sending the same asset again returns the existing file. */
@@ -880,8 +879,11 @@ export async function forceDeleteLibraryAsset(assetId: string): Promise<void> {
   await request(`/library/assets/${encodeURIComponent(assetId)}?force=true`, { method: "DELETE" });
 }
 
-export async function getWorkspaceFile(projectId: string, filePath: string): Promise<WorkspaceFileContent> {
-  return request(`/projects/${projectId}/files/content?path=${encodeURIComponent(filePath)}`);
+export async function getWorkspaceFile(projectId: string, filePath: string, previewSignal?: AbortSignal): Promise<WorkspaceFileContent> {
+  const path = `/projects/${projectId}/files/content?path=${encodeURIComponent(filePath)}`;
+  // Background canvas scans and reads made as part of an edit must not be replayed.
+  if (!previewSignal) return request(path);
+  return readSceneResource(() => request<WorkspaceFileContent>(path, { signal: previewSignal }), previewSignal);
 }
 
 export async function getConversationImage(url: string, signal?: AbortSignal): Promise<Blob> {
@@ -894,12 +896,16 @@ export async function getConversationImage(url: string, signal?: AbortSignal): P
 }
 
 export async function getWorkspaceAsset(projectId: string, filePath: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(apiUrl(`/projects/${projectId}/files/raw?path=${encodeURIComponent(filePath)}`), {
-    headers: runtimeHeaders(),
-    signal,
-  });
-  if (!response.ok) throw await responseError(response);
-  return response.blob();
+  return readAssetBlob(`/projects/${projectId}/files/raw?path=${encodeURIComponent(filePath)}`, signal);
+}
+
+function readAssetBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const read = async () => {
+    const response = await fetch(apiUrl(path), { headers: runtimeHeaders(), signal });
+    if (!response.ok) throw await responseError(response);
+    return response.blob();
+  };
+  return signal ? readSceneResource(read, signal) : read();
 }
 
 export async function listConversations(projectId: string): Promise<ConversationSummary[]> {
@@ -1146,6 +1152,27 @@ export class ApiError extends Error {
   }
 }
 
+// Only replay idempotent preview reads. A restart can also interrupt a media
+// download after the headers arrived, so include reading the body in the retry.
+async function readSceneResource<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const delays = [500, 1000, 2000, 3000, 4000];
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await read();
+    } catch (cause) {
+      signal?.throwIfAborted();
+      if (!(cause instanceof TypeError || (cause instanceof ApiError && cause.code === "runtime_unavailable"))) throw cause;
+      const ms = delays[attempt];
+      if (ms === undefined) {
+        if (cause instanceof ApiError) throw cause;
+        throw new ApiError(t("api.serviceUnavailable"), 0, "runtime_unavailable");
+      }
+      await reconnectDelay(signal, ms);
+    }
+  }
+}
+
 export async function request<T>(path: string, init: WorkspaceRequestInit = {}): Promise<T> {
   const projectId = /^\/projects\/([^/?]+)/.exec(path)?.[1];
   const observedVersion = projectId ? workspaceVersion(projectId) : undefined;
@@ -1167,6 +1194,10 @@ export async function request<T>(path: string, init: WorkspaceRequestInit = {}):
 }
 
 async function responseError(response: Response): Promise<ApiError> {
+  // Vite returns an empty text/plain 500 when its connection to the daemon fails.
+  if (response.status === 500 && response.headers.get("content-type")?.startsWith("text/plain") && !(await response.clone().text())) {
+    return new ApiError(t("api.serviceUnavailable"), 500, "runtime_unavailable");
+  }
   const body = await response.json().catch(() => ({})) as { error?: string; message?: string; code?: string; conflicts?: unknown; blocked?: unknown };
   const conflicts = Array.isArray(body.conflicts) && body.conflicts.every((path) => typeof path === "string") ? body.conflicts as string[] : undefined;
   return new ApiError(body.message ?? body.error ?? t("api.requestFailed", { status: response.status }), response.status, body.code, conflicts, body.blocked === true || undefined);
@@ -1352,7 +1383,8 @@ function modelRef(model: AgentModelRef): AgentModelRef {
   return { provider: model.provider, id: model.id };
 }
 
-function reconnectDelay(signal: AbortSignal): Promise<void> {
+function reconnectDelay(signal?: AbortSignal, ms = 500): Promise<void> {
+  if (!signal) return delay(ms);
   return new Promise((resolve) => {
     const onAbort = () => {
       window.clearTimeout(timer);
@@ -1361,7 +1393,7 @@ function reconnectDelay(signal: AbortSignal): Promise<void> {
     const timer = window.setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
       resolve();
-    }, 500);
+    }, ms);
     signal.addEventListener("abort", onAbort, { once: true });
   });
 }

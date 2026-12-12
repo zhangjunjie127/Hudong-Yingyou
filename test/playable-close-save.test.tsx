@@ -76,6 +76,11 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async original => ({
     content: htmlSource,
     truncated: false,
   }),
+  getButtonAppearanceSources: async () => ({
+    revision: persistedCodebase ? "saved" : "disk",
+    sources: { "nodes/start/index.html": htmlSource },
+    hashes: { "nodes/start/index.html": "before-appearance-sync" },
+  }),
   listPlayablePresets: async () => ({ presets: [] }),
   listPlayableThumbnails: async () => ({}),
   getPlayableCanvasValidation: validate,
@@ -411,6 +416,60 @@ it("restores the selected button when it has no id and shares image assets", asy
   expect(buttons[0]!.getAttribute("data-putenggame-button-asset")).toBe("same");
   expect(buttons[1]!.hasAttribute("data-putenggame-button-asset")).toBe(false);
   expect(buttons[1]!.hasAttribute("data-putenggame-button-pressed-asset")).toBe(false);
+});
+
+it("persists independent font sizes without changing sibling text, exits or artwork", async () => {
+  htmlSource = '<main><h1>Title</h1><p>Line</p><p>Line</p><button style="font: inherit; scale: 2" data-signal="next" data-putenggame-button-asset="base">Go</button></main>';
+  const title = {
+    nodeId: "start", source: "nodes/start/index.html:1:7", cssPath: "main > h1",
+    tag: "h1", text: "Title", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  const caption = { ...title, tag: "p", text: "Line", cssPath: "main > p:nth-of-type(2)" };
+  const button = { ...title, tag: "button", text: "Go", cssPath: "main > button" };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    const write = workbenchProps!.onWriteFontSize;
+    expect(await write(title, "48px")).toBe(true);
+    expect(await write(caption, "26px")).toBe(true);
+    expect(await write(button, "20px")).toBe(true);
+    expect(await write({ ...caption, cssPath: "main > p" }, "12px")).toBe(false);
+    expect(await write({ ...caption, tag: "main", cssPath: "main" }, "12px")).toBe(false);
+    expect(await write({ ...caption, nodeId: "other" }, "12px")).toBe(false);
+    expect(await write(caption, "32px; opacity: 0")).toBe(false);
+  });
+  const saved = htmlSource;
+  expect(saved).toContain('<h1 style="--putenggame-text-size: 48px">Title</h1><p>Line</p><p style="--putenggame-text-size: 26px">Line</p>');
+  expect(saved).toContain('<button style="font: inherit; scale: 2; --putenggame-text-size: 20px" data-signal="next" data-putenggame-button-asset="base">Go</button>');
+  await act(async () => { expect(await workbenchProps!.onWriteFontSize(caption, "")).toBe(true); });
+  expect(htmlSource).toContain("<p>Line</p><p>Line</p>");
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("undo")).toBe(true); });
+  expect(htmlSource).toBe(saved);
+});
+
+it("only copies a size to other buttons on explicit appearance sync after an earlier edit", async () => {
+  htmlSource = "<main><button>A</button><button>B</button></main>";
+  const first = {
+    nodeId: "start", source: "nodes/start/index.html:1:7", cssPath: "main > button:nth-of-type(1)",
+    tag: "button", text: "A", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  const second = {
+    ...first, source: `nodes/start/index.html:1:${htmlSource.lastIndexOf("<button>") + 1}`,
+    cssPath: "main > button:nth-of-type(2)", text: "B",
+  };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    expect(await workbenchProps!.onWriteFontSize(first, "24px")).toBe(true);
+    expect(await workbenchProps!.onWriteFontSize(second, "32px")).toBe(true);
+    expect(htmlSource).toContain('24px">A</button>');
+    expect(await workbenchProps!.onApplyButtonAppearance(second)).toEqual({
+      matchedButtons: 1, updatedButtons: 1,
+    });
+  });
+  expect(persistedCodebase?.expectedSourceHashes).toEqual({
+    "nodes/start/index.html": "before-appearance-sync",
+  });
+  expect(htmlSource).toContain('32px">A</button>');
+  expect(htmlSource).toContain('32px">B</button>');
 });
 
 it("saves text and button style even when an earlier edit shifts its source location", async () => {

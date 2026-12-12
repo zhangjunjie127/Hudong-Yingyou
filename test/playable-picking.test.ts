@@ -594,18 +594,34 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     let mountedContext:
       | import("../src/shared/playable-nodes.js").PlayableNodeContext
       | undefined;
+    const entrances = ["rise", "rise-up"].map((animationName) => ({
+      animationName,
+      playState: "running",
+      finish: vi.fn(),
+      pause: vi.fn(),
+      play: vi.fn(),
+    }));
+    const background = { ...entrances[0], finish: vi.fn(), pause: vi.fn(), play: vi.fn() };
     const host = new DocumentPlayableSurfaceHost(document, async () => ({
       mount: async (
         context: import("../src/shared/playable-nodes.js").PlayableNodeContext,
       ) => {
         mountedContext = context;
+        const root = document.querySelector('[data-playable-surface="wait"]')!.shadowRoot!;
+        Object.defineProperty(root, "getAnimations", {
+          value: () => [
+            { ...entrances[0], effect: { target: root.querySelector("button"), getComputedTiming: () => ({ endTime: 800 }) } },
+            { ...entrances[1], effect: { target: root.querySelector("div"), getComputedTiming: () => ({ endTime: 800 }) } },
+            { ...background, effect: { target: root.querySelector("p") } },
+          ],
+        });
       },
     }));
     const fail = vi.fn(async () => {});
     await host.mountNode(
       {
         id: "wait",
-        html: '<main data-putenggame-no-input-mode="wait"><button data-signal="go">Go</button></main>',
+        html: '<main data-putenggame-no-input-mode="wait"><p class="rise">Story</p><div class="rise"><button class="rise" data-signal="go">Go</button></div></main>',
         css: "",
         javascript: "",
         inputs: [],
@@ -631,6 +647,11 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     const stage = surface.shadowRoot!.querySelector("main")!;
     const button = stage.querySelector("button")!;
     expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(true);
+    for (const entrance of entrances) {
+      expect(entrance.finish).toHaveBeenCalledOnce();
+      expect(entrance.pause).not.toHaveBeenCalled();
+    }
+    expect(background.pause).toHaveBeenCalledOnce();
     await mountedContext!.navigation.fail("timeout");
     expect(fail).not.toHaveBeenCalled();
 
@@ -645,6 +666,8 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       }) as unknown as Event,
     );
     expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(false);
+    expect(background.play).toHaveBeenCalledOnce();
+    for (const entrance of entrances) expect(entrance.play).not.toHaveBeenCalled();
     await mountedContext!.navigation.fail("timeout");
     expect(fail).toHaveBeenCalledWith("timeout");
     host.destroy();
@@ -1592,7 +1615,10 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       value: "24px",
     });
     expect(styled.style.fontFamily).toBe("Arial");
-    expect(styled.style.fontSize).toBe("24px");
+    expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("24px");
+    host.updateTextStyle({ sequence: 3, pick: stylePick, property: "fontSize", value: "" });
+    expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("");
+    expect(styled.style.fontFamily).toBe("Arial");
     expect(onTextSelect).toHaveBeenLastCalledWith(
       expect.objectContaining({
         pick: expect.objectContaining({
@@ -1853,6 +1879,7 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     const host = new DocumentPlayableSurfaceHost(document, async () => ({
       mount: async () => undefined,
     }));
+    host.setAuthoringMode(true);
     await host.mountNode(
       {
         id: "choice",
@@ -1913,10 +1940,64 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       },
     ]);
 
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    expect(image.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    const pickingRoot = document.querySelector<HTMLElement>(
+      '[data-playable-sandbox="true"]',
+    )!;
+    Object.defineProperty(pickingRoot, "getBoundingClientRect", {
+      value: () => ({ x: 0, y: 0, width: 720, height: 1280 }),
+    });
+    Object.defineProperty(button, "getBoundingClientRect", {
+      value: () => ({ x: 10, y: 20, width: 200, height: 40 }),
+    });
+    host.startPicking("select", {
+      onPick: () => undefined,
+      onTextSelect: () => undefined,
+      onInteractionSelect: () => undefined,
+      onTextEdit: () => undefined,
+      onTextCreate: () => undefined,
+      onMove: () => undefined,
+      onTransform: () => undefined,
+      onDelete: () => undefined,
+      onPasteElements: async () => undefined,
+      onCancel: () => undefined,
+    });
+    const down = new window.Event("pointerdown", {
+      bubbles: true,
+      composed: true,
+    });
+    Object.assign(down, {
+      button: 0,
+      pointerId: 1,
+      clientX: 20,
+      clientY: 30,
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
+    button.dispatchEvent(down as unknown as Event);
+    const up = new window.Event("pointerup", { bubbles: true, composed: true });
+    Object.assign(up, { button: 0, pointerId: 1, clientX: 20, clientY: 30 });
+    pickingRoot.dispatchEvent(up as unknown as Event);
+    pickingRoot.dispatchEvent(
+      new window.Event("click", {
+        bubbles: true,
+        composed: true,
+      }) as unknown as Event,
+    );
     const timeUpdate = (time: number) => {
       video.currentTime = time;
       video.dispatchEvent(new window.Event("timeupdate") as unknown as Event);
     };
+    expect(button.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    expect(
+      document.querySelector<HTMLElement>('[data-playable-pick-outline="true"]')
+        ?.style.display,
+    ).toBe("block");
+    expect(image.hasAttribute("data-playable-timing-hidden")).toBe(false);
+    host.stopPicking();
+    host.setAuthoringMode(false);
     expect(button.hasAttribute("data-playable-timing-hidden")).toBe(true);
     expect(image.hasAttribute("data-playable-timing-hidden")).toBe(true);
     timeUpdate(5);
@@ -2604,6 +2685,28 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       source: "nodes/choice/index.html:1:7",
       scale: 1.5,
     });
+    expect(button.style.scale).toBe("3 1.5");
+
+    host.updateMotion({
+      sequence: 1,
+      target: {
+        kind: "element",
+        pick: {
+          nodeId: "choice",
+          tag: "button",
+          cssPath: "main > button",
+          source: "nodes/choice/index.html:1:7",
+          text: "Choice",
+          box,
+        },
+      },
+      config: { kind: "button-feedback", mode: "visual", duration: 0.1 },
+      assetId: "button-image",
+      assetScaleX: 200,
+      assetScaleY: 100,
+      buttonText: "First line\nSecond line",
+    });
+    expect(button.textContent).toBe("First line\nSecond line");
     expect(button.style.scale).toBe("3 1.5");
 
     host.destroy();

@@ -7,6 +7,7 @@ import {
   describePlayableValue,
   mergePlayableAffectionSignals,
   removeOrphanedPlayableButtonSignals,
+  repairPlayableSwipeOutcomeSignals,
   restorePlayableBackdropDeclaration,
   playableAssetId,
   playableAssetType,
@@ -160,6 +161,54 @@ describe("Playable editor graph changes", () => {
       { id: "button-1-failure", label: "按钮失败" },
     ]);
     expect(graph.nodes[0]!.signals).toHaveLength(2);
+  });
+
+  it("repairs swipe outcomes that were hidden as in-scene interactions", () => {
+    const graph = createNodeGraphFixture();
+    graph.nodes[0]!.signals.push(
+      { id: "button-1", label: "正确", role: "interaction" },
+      { id: "button-1-failure", label: "错误", role: "interaction" },
+    );
+
+    const repaired = repairPlayableSwipeOutcomeSignals(
+      graph,
+      "menu",
+      '<button data-putenggame-motion="swipe-button" data-signal="button-1" data-putenggame-motion-timeout="button-1-failure"></button>',
+    );
+
+    expect(
+      repaired.nodes[0]!.signals.filter((signal) =>
+        signal.id.startsWith("button-1"),
+      ),
+    ).toEqual([
+      { id: "button-1", label: "正确" },
+      { id: "button-1-failure", label: "错误" },
+    ]);
+    expect(graph.nodes[0]!.signals.at(-1)?.role).toBe("interaction");
+  });
+
+  it("restores a missing swipe failure output from the button markup", () => {
+    const graph = createNodeGraphFixture();
+    graph.nodes[0]!.signals.push({
+      id: "button-1",
+      label: "正确",
+      role: "interaction",
+    });
+
+    const repaired = repairPlayableSwipeOutcomeSignals(
+      graph,
+      "menu",
+      '<button data-putenggame-motion="swipe-button" data-signal="button-1" data-putenggame-motion-timeout="button-1-failure"></button>',
+    );
+
+    expect(
+      repaired.nodes[0]!.signals.filter((signal) =>
+        signal.id.startsWith("button-1"),
+      ),
+    ).toEqual([
+      { id: "button-1", label: "正确" },
+      { id: "button-1-failure", label: "错误" },
+    ]);
   });
 
   it("relabels a Signal without touching its ID or Edge", () => {

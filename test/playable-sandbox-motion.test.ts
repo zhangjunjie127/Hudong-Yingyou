@@ -979,7 +979,10 @@ it.each(["replace", "push", "direct", "continue"] as const)(
         expect(restored.paused).toBe(true);
         const listener = vi.fn();
         host.setMediaStateListener(listener);
-        expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ awaitingChoice: true }));
+        expect(listener).toHaveBeenLastCalledWith(
+          expect.objectContaining({ awaitingChoice: true }),
+          restored,
+        );
         host.controlMedia({ command: "seek", time: 0 });
         host.controlMedia({ command: "play" });
         expect(restored.currentTime).toBe(mode === "direct" ? 79 : 80.5);

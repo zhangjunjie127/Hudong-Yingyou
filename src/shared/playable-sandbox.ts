@@ -2545,6 +2545,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   ): Promise<PlayableMountedSurface> {
     const host = this.#document.createElement("div");
     host.dataset.playableSurface = surface.id;
+    if (this.#document.documentElement.hasAttribute("data-demo-render"))
+      host.dataset.demoSurface = "";
     host.style.width = "100%";
     host.style.height = "100%";
     const root = host.attachShadow({ mode: "open" });
@@ -2625,6 +2627,11 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     );
     const template = this.#document.createElement("template");
     template.innerHTML = surface.html;
+    if (host.hasAttribute("data-demo-surface")) {
+      const movie = template.content.querySelector('[data-media="backdrop"][data-type="video"][data-asset]');
+      movie?.setAttribute("data-demo-backdrop", "");
+      movie?.removeAttribute("data-asset");
+    }
     root.append(style, globalFontStyle, template.content.cloneNode(true));
     let backdropVideo: HTMLVideoElement | undefined;
     const attachBackdropVideoEnded = () => {
@@ -4242,7 +4249,7 @@ function videoAtEnd(video: HTMLVideoElement): boolean {
   return video.ended || (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration);
 }
 
-function parseDelaySeconds(value: string): number {
+export function parseDelaySeconds(value: string): number {
   const match = /(-?(?:\d+\.?\d*|\.\d+))\s*(ms|s)?/i.exec(value.trim());
   if (!match) return 0;
   const amount = Number(match[1]);
@@ -4255,7 +4262,7 @@ function parseDelaySeconds(value: string): number {
   );
 }
 
-function parseOptionalTimingSeconds(value: string): number | undefined {
+export function parseOptionalTimingSeconds(value: string): number | undefined {
   if (!value.trim()) return undefined;
   const seconds = parseDelaySeconds(value);
   return seconds <= 3600 ? normalizePlayableEndSeconds(seconds) : undefined;

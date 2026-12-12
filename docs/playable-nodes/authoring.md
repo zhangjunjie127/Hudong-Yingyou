@@ -71,6 +71,21 @@ The workspace keeps the current Interactive Story layout:
   On Windows, extract it and double-click `start-game.bat` to open the story
   in the default browser without the editor. Videos, playback controls and
   interactive branches are included. Unconnected exits remain unconnected.
+- **Full walkthrough (MP4)** renders a non-interactive video locally in a
+  browser with H.264 and AAC encoding. It uses the project aspect ratio,
+  original backdrop audio, and each control's own feedback without a pointer
+  overlay. It reads the original videos, sizes the movie to the largest visible
+  source crop or the project viewport, and requests the highest H.264 precision
+  available. This is a re-encoded MP4, not a lossless copy. Moving scenes keep
+  the source frame timing, including mixed frame rates. The background pauses
+  while a gesture is demonstrated. Choose a file, leave
+  the tab open until rendering finishes, or cancel the export.
+  It starts at the entry Scene, visits failed branches first, then cuts back
+  to the choice without replaying the lead-in. Shared continuations play once.
+  For unlabeled alternatives, shorter branches come first, with graph order
+  breaking ties. Disconnected Scenes, navigation shortcuts and unavailable
+  save actions are excluded. This follows authored controls and connections,
+  not arbitrary custom JavaScript branching or player saves.
 - **Export project** downloads the editable project: its source files without
   `node_modules/` or hidden folders such as `.data/` and `.ohmygame/`, with
   each Library asset copied to `assets/library/` and `graph.json` pointing at

@@ -185,6 +185,8 @@ export const PLAYABLE_MOTION_WINDOW_EVENT = "putenggame:motion-window";
 export const PLAYABLE_MOTION_HOLDING_ATTRIBUTE =
   "data-putenggame-motion-holding";
 const PLAYABLE_MULTI_CLICK_GAP_MS = 600;
+// Only the isolated, offline walkthrough drives a hold from its frame clock.
+export const demoHoldProgress = new WeakMap<HTMLElement, (progress: number) => void>();
 let playableMotionMaskSequence = 0;
 export const PLAYABLE_EDITOR_FEEDBACK_ANIMATION_ID =
   "putenggame-editor-feedback";
@@ -2890,6 +2892,7 @@ function mountMotion(
       (!config.timeoutSignal || !context.navigation.connected(config.timeoutSignal))
     ) && Boolean(element.closest("[data-putenggame-awaiting-input]"));
   const hiddenByTiming = () =>
+    context.root.host.hasAttribute("data-demo-surface") ||
     element.hasAttribute("data-playable-timing-hidden") ||
     element.hasAttribute("data-playable-step-hidden") ||
     context.root.host.hasAttribute("data-playable-editing") ||
@@ -3478,6 +3481,12 @@ function mountMotion(
     element.addEventListener("pointerup", pressEnd, true);
     element.addEventListener("pointercancel", pressEnd, true);
     element.addEventListener("click", pressEnd, true);
+    if (context.root.host.hasAttribute("data-demo-surface")) {
+      demoHoldProgress.set(element, (progress) => {
+        setProgress(progress);
+        holdStarted = view.performance.now() - durationMs * progress;
+      });
+    }
   }
 
   return () => {
@@ -3497,6 +3506,7 @@ function mountMotion(
     element.removeEventListener("pointerup", pressEnd, true);
     element.removeEventListener("pointercancel", pressEnd, true);
     element.removeEventListener("click", pressEnd, true);
+    demoHoldProgress.delete(element);
     overlay.remove();
     if (bottomLayerLabel && previousBottomLayerLabelStyle) {
       bottomLayerLabel.style.position = previousBottomLayerLabelStyle.position;

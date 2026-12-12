@@ -29,10 +29,12 @@ const exportCopy = {
   "tomato-handoff": ["storySettings.exportTomato", "storySettings.exportTomatoHint"],
   "douyin-mini-app": ["storySettings.exportDouyin", "storySettings.exportDouyinHint"],
   "web-playtest": ["storySettings.exportWebPlaytest", "storySettings.exportWebPlaytestHint"],
+  "demo-video": ["storySettings.exportDemo", "storySettings.exportDemoHint"],
 } as const satisfies Record<StoryExportFormat, readonly [string, string]>;
 
 export interface StoryExportStage {
-  kind: "saving" | "preparing" | "writing" | "downloading";
+  kind: "saving" | "preparing" | "writing" | "downloading" | "rendering";
+  segment?: { current: number; total: number; percent: number };
   writtenBytes?: number;
   totalBytes?: number;
 }
@@ -49,6 +51,7 @@ function formatExportStage(
   fallbackKey: "storySettings.preparingDownload" | "storyPreview.windowsPacking",
 ): string {
   if (stage?.kind === "saving") return t("storySettings.savingProject");
+  if (stage?.segment) return t("storySettings.demoProgress", stage.segment);
   if (stage?.kind === "writing") {
     const written = formatExportBytes(stage.writtenBytes ?? 0);
     return stage.totalBytes
@@ -70,6 +73,7 @@ export function PlayableProjectSettingsDialog({
   canExport,
   onSave,
   onExport,
+  onCancelExport,
   beforeWebPreview,
   onClose,
 }: {
@@ -80,6 +84,7 @@ export function PlayableProjectSettingsDialog({
   canExport: boolean;
   onSave: (viewport: Viewport) => Promise<void>;
   onExport: (format: StoryExportFormat, miniApp?: DouyinMiniAppOptions, container?: WindowsStoryContainer) => Promise<void>;
+  onCancelExport?: () => void;
   beforeWebPreview: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -124,6 +129,7 @@ export function PlayableProjectSettingsDialog({
   function chooseExportFormat(format: StoryExportFormat): void {
     setExportFormat(format);
     setError(undefined);
+    setRequestedFormat(undefined);
     setCanPreviewUnconnected(false);
     setUnconnectedExits([]);
   }
@@ -184,6 +190,7 @@ export function PlayableProjectSettingsDialog({
       }
       setRequestedFormat(exportFormat);
     } catch (cause) {
+      if (exportFormat === "demo-video" && cause instanceof DOMException && cause.name === "AbortError") return;
       if (exportFormat === "douyin-mini-app" && cause instanceof ApiError && cause.code === "export_unconnected_exits") {
         const routes = new Set(graph.edges.map((edge) => JSON.stringify([edge.source.nodeId, edge.source.signal])));
         const exits = graph.nodes.flatMap((node) =>
@@ -249,7 +256,7 @@ export function PlayableProjectSettingsDialog({
   );
   const downloadStatus = requestedFormat === exportFormat && (
     <p className="project-settings-hint" role="status">
-      {t("storySettings.downloadRequested")}
+      {t(exportFormat === "demo-video" ? "storySettings.demoComplete" : "storySettings.downloadRequested")}
       {withSimulator && windowsMode
         ? " " + t(windowsMode === "windows-preview-exe" ? "storyPreview.windowsLocalAfterDownload" : "storyPreview.windowsAfterDownload")
         : ""}
@@ -406,6 +413,11 @@ export function PlayableProjectSettingsDialog({
                 </>
               )}
             </fieldset>
+            {exportFormat === "demo-video" && exporting && onCancelExport && (
+              <button type="button" className="project-settings-browser" onClick={onCancelExport}>
+                {t("storySettings.demoCancel")}
+              </button>
+            )}
             {error && !(canPreviewUnconnected && withSimulator) ? (
               <p className="project-settings-error" role="alert">
                 {error}

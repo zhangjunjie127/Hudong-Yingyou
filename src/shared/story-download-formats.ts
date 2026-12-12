@@ -5,15 +5,17 @@ export const RESOURCE_EXPORT_FORMATS = [
 ] as const;
 export type ResourceExportFormat = (typeof RESOURCE_EXPORT_FORMATS)[number];
 
-export const STORY_EXPORT_FORMATS = [
+const STORY_ARCHIVE_FORMATS = [
   ...RESOURCE_EXPORT_FORMATS,
   "tomato-handoff",
   "douyin-mini-app",
   "web-playtest",
 ] as const;
+// Video is composed locally, not by the daemon's archive endpoint.
+export const STORY_EXPORT_FORMATS = [...STORY_ARCHIVE_FORMATS, "demo-video"] as const;
 export type StoryExportFormat = (typeof STORY_EXPORT_FORMATS)[number];
 
-export const STORY_DOWNLOAD_FORMATS = ["editable", ...STORY_EXPORT_FORMATS] as const;
+export const STORY_DOWNLOAD_FORMATS = ["editable", ...STORY_ARCHIVE_FORMATS] as const;
 export type StoryDownloadFormat = (typeof STORY_DOWNLOAD_FORMATS)[number];
 
 export const WINDOWS_STORY_CONTAINERS = [

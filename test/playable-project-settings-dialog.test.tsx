@@ -122,7 +122,7 @@ describe("Playable project settings dialog", () => {
     ).toBe(false);
   });
 
-  it.each(["video-assets", "ui-assets", "all-assets", "tomato-handoff", "web-playtest"] as const)(
+  it.each(["video-assets", "ui-assets", "all-assets", "tomato-handoff", "web-playtest", "demo-video"] as const)(
     "exports the selected %s format",
     async (format) => {
     const onExport = vi.fn(async () => {});
@@ -154,7 +154,7 @@ describe("Playable project settings dialog", () => {
     },
   );
 
-  it("appends Web playtest without changing the existing export order or default", async () => {
+  it("appends the walkthrough without changing the existing export order or default", async () => {
     await act(async () =>
       root.render(
         <PlayableProjectSettingsDialog
@@ -170,10 +170,11 @@ describe("Playable project settings dialog", () => {
       ),
     );
     expect(Array.from(container.querySelectorAll<HTMLInputElement>('.playable-settings-export-scroll input[type="radio"]'), (input) => input.value)).toEqual([
-      "video-assets", "ui-assets", "all-assets", "tomato-handoff", "douyin-mini-app", "web-playtest",
+      "video-assets", "ui-assets", "all-assets", "tomato-handoff", "douyin-mini-app", "web-playtest", "demo-video",
     ]);
     expect(container.querySelector<HTMLInputElement>('[name="playable-export-format"]:checked')?.value).toBe("video-assets");
     expect(container.textContent).toContain("网页试玩包（ZIP）");
+    expect(container.textContent).toContain("完整演示视频（MP4）");
     expect(container.textContent).toContain("start-game.bat");
   });
 
@@ -221,6 +222,34 @@ describe("Playable project settings dialog", () => {
     await act(async()=>button("导出一键导入 EXE").click());
     expect(onExport).toHaveBeenCalledWith("douyin-mini-app",{},"windows-exe");
     expect(container.querySelector('aside[aria-label="手机模拟器"]')).not.toBeNull();
+  });
+
+  it("shows segment progress and allows cancelling only the active walkthrough", async () => {
+    const cancel = vi.fn();
+    const render = (exporting: boolean) => root.render(
+      <PlayableProjectSettingsDialog
+        project={{ id: "sample", name: "Sample" } as never}
+        graph={createNodeGraphFixture()}
+        canExport={!exporting}
+        exporting={exporting}
+        exportStage={exporting ? { kind: "rendering", segment: { current: 2, total: 3, percent: 41 } } : undefined}
+        beforeWebPreview={async () => {}}
+        onSave={async () => {}}
+        onExport={async () => { throw new DOMException("Aborted", "AbortError"); }}
+        onCancelExport={cancel}
+        onClose={() => {}}
+      />,
+    );
+    await act(async () => render(false));
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="demo-video"]')!.click());
+    await act(async () => button("导出所选格式").click());
+    expect(container.querySelector('[role="alert"],[role="status"]')).toBeNull();
+    await act(async () => render(true));
+    expect(button("正在合成第 2 / 3 段 · 41%").disabled).toBe(true);
+    await act(async () => button("取消导出").click());
+    expect(cancel).toHaveBeenCalledOnce();
+    await act(async () => render(false));
+    expect(container.textContent).not.toContain("取消导出");
   });
 
   it("shows export stage progress only on the clicked Douyin export button", async () => {

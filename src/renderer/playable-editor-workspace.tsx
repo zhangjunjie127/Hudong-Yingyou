@@ -374,6 +374,8 @@ export function PlayableEditorWorkspace({
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
   const [building, setBuilding] = useState(false);
   const [exportStage, setExportStage] = useState<StoryExportStage>();
+  const demoExport = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => demoExport.current?.abort(), []);
   const [playtesting, setPlaytesting] = useState(false);
   const [writing, setWriting] = useState(false);
   const latestCodebase = useRef<NodeCodebase | undefined>(undefined);
@@ -2798,6 +2800,17 @@ export function PlayableEditorWorkspace({
     setBuilding(true);
     const startedAt = Date.now();
     try {
+      if (format === "demo-video") {
+        const controller = new AbortController();
+        demoExport.current = controller;
+        const { exportDemoVideo } = await import("./demo-video.js");
+        await exportDemoVideo(projectId, project.name, controller.signal, async () => {
+          setExportStage({ kind: "saving" });
+          await save(codebase);
+          setExportStage({ kind: "preparing" });
+        }, (segment) => setExportStage({ kind: "rendering", segment }));
+        return;
+      }
       setExportStage({ kind: "saving" });
       await save(codebase);
       const saveMs = Date.now() - startedAt;
@@ -2827,6 +2840,7 @@ export function PlayableEditorWorkspace({
       triggerBrowserDownload(downloadUrl, filename);
       console.debug("story-export", { format, bundled: false, saveMs, prepareMs, totalMs: Date.now() - startedAt });
     } finally {
+      demoExport.current = undefined;
       setBuilding(false);
       setExportStage(undefined);
     }
@@ -3365,6 +3379,7 @@ export function PlayableEditorWorkspace({
             }
           }}
           onExport={exportGame}
+          onCancelExport={() => demoExport.current?.abort()}
           beforeWebPreview={() => save(codebase)}
           onClose={() => setProjectSettingsOpen(false)}
         />

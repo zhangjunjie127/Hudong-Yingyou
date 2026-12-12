@@ -18,6 +18,7 @@ import {
 } from "../shared/playable-runtime.js";
 import { DocumentPlayableSurfaceHost } from "../shared/playable-sandbox.js";
 import { translateSandboxTextNodes } from "./playable-sandbox-language.js";
+import { attachDemoSurface } from "./demo-surface.js";
 
 let session: SandboxSession | undefined;
 let nextElementPasteRequest = 0;
@@ -281,7 +282,7 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
       session.host.stopPicking();
     return;
   }
-  void startSession(event.data);
+  void startSession(event.data, event.data.preview?.policy === "report" ? event.ports[0] : undefined);
 });
 
 window.addEventListener("pagehide", () => {
@@ -299,6 +300,7 @@ window.addEventListener("unhandledrejection", (event) => {
 
 async function startSession(
   message: Extract<PlayableHostMessage, { kind: "putenggame:playable:init" }>,
+  demoPort?: MessagePort,
 ): Promise<void> {
   await disposeSession();
   const assetUrls: Record<string, string> = {};
@@ -320,7 +322,9 @@ async function startSession(
       message.instanceId,
       message.settings,
     );
+    document.documentElement.toggleAttribute("data-demo-render", !!demoPort);
     const host = new DocumentPlayableSurfaceHost(document);
+    if (demoPort) host.setPlayerPaused(true);
     host.setGlobalFontFamily(message.definition.graph.globalFontFamily);
     const ensureAssets = (assetIds: readonly string[]) => {
       const missing = [...new Set(assetIds)].filter((id) => !assetUrls[id]);
@@ -377,8 +381,10 @@ async function startSession(
     };
     await runtime.start();
     applySandboxLanguage();
+    if (demoPort) await attachDemoSurface(demoPort, message.assets, assetUrls);
     postSnapshot(message.instanceId);
   } catch (cause) {
+    demoPort?.postMessage({ error: errorMessage(cause) });
     if (!session) {
       for (const url of Object.values(assetUrls)) URL.revokeObjectURL(url);
     }

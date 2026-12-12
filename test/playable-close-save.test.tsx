@@ -135,38 +135,6 @@ it("does not expose a history browser when opening a scene", async () => {
   expect(workbenchProps).not.toHaveProperty("onRestoreHistory");
 });
 
-it("does not resurrect the first exit when a selection removes both answer buttons", async () => {
-  const saved = structuredClone(codebase);
-  const start = saved.graph.nodes[0]!;
-  const signals = ["answer-correct", "answer-incorrect"];
-  start.signals = [...signals, "next"].map((id) => ({ id, label: id }));
-  persistedCodebase = saved;
-  htmlSource = [
-    '<main>',
-    '<button id="correct" data-signal="answer-correct">A</button>',
-    '<button id="incorrect" data-signal="answer-incorrect">B</button>',
-    '</main>',
-  ].join("\n");
-  await act(async () => root.render(<WorkspaceHarness key="delete-selection" />));
-  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
-  // The Workbench handles one selection with a single callback, bottom up.
-  const remove = workbenchProps!.onWriteDelete;
-  for (const index of [1, 0]) {
-    await act(async () => {
-      expect(await remove({
-        inPlace: true,
-        pick: {
-          nodeId: start.id, tag: "button", signal: signals[index],
-          source: `${start.source.html}:${index + 2}:1`,
-          cssPath: index ? "button#incorrect" : "button#correct",
-        },
-      })).toBe(true);
-    });
-  }
-  expect(htmlSource).not.toContain("<button");
-  expect(persistedCodebase!.graph.nodes[0]!.signals.map((s) => s.id)).toEqual(["next"]);
-});
-
 it("flushes the pending viewport when the browser page is hidden", async () => {
   viewport = { x: 12, y: 24, zoom: 1.44 };
   await act(async () => move(null, viewport));
@@ -544,4 +512,36 @@ it("keeps canvas panning separate from undoable scene edits", async () => {
 
   await act(async () => workbenchProps!.onHistoryCommand("redo"));
   expect(editorCanvasProps!.nodes[0].data.node.title).toBe("Renamed");
+});
+
+it("does not resurrect the first exit when a selection removes both answer buttons", async () => {
+  const saved = structuredClone(codebase);
+  const start = saved.graph.nodes[0]!;
+  const signals = ["answer-correct", "answer-incorrect"];
+  start.signals = [...signals, "next"].map((id) => ({ id, label: id }));
+  persistedCodebase = saved;
+  htmlSource = [
+    '<main>',
+    '<button id="correct" data-signal="answer-correct">A</button>',
+    '<button id="incorrect" data-signal="answer-incorrect">B</button>',
+    '</main>',
+  ].join("\n");
+  await act(async () => root.render(<WorkspaceHarness key="delete-selection" />));
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  // The Workbench handles one selection with a single callback, bottom up.
+  const remove = workbenchProps!.onWriteDelete;
+  for (const index of [1, 0]) {
+    await act(async () => {
+      expect(await remove({
+        inPlace: true,
+        pick: {
+          nodeId: start.id, tag: "button", signal: signals[index],
+          source: `${start.source.html}:${index + 2}:1`,
+          cssPath: index ? "button#incorrect" : "button#correct",
+        },
+      })).toBe(true);
+    });
+  }
+  expect(htmlSource).not.toContain("<button");
+  expect(persistedCodebase!.graph.nodes[0]!.signals.map((s) => s.id)).toEqual(["next"]);
 });

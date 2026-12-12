@@ -71,11 +71,11 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async original => ({
     ...structuredClone(persistedCodebase ?? codebase),
     revision: "disk",
   }),
-  getWorkspaceFile: async (_projectId: string, file: string) => ({
+  getWorkspaceFile: vi.fn(async (_projectId: string, file: string) => ({
     path: file,
     content: htmlSource,
     truncated: false,
-  }),
+  })),
   getButtonAppearanceSources: async () => ({
     revision: persistedCodebase ? "saved" : "disk",
     sources: { "nodes/start/index.html": htmlSource },
@@ -87,7 +87,7 @@ vi.doMock(path.resolve("src/renderer/api.ts"), async original => ({
   updateNodeCodebase: update,
 }));
 const { PlayableEditorWorkspace } = await import("../src/renderer/playable-editor-workspace.js");
-const { getNodeCodebase } = await import("../src/renderer/api.js");
+const { getNodeCodebase, getWorkspaceFile } = await import("../src/renderer/api.js");
 
 function WorkspaceHarness() {
   return <PlayableEditorWorkspace
@@ -240,6 +240,31 @@ it("does not forward canvas selection changes to the story tree", async () => {
   });
 
   expect(editorCanvasProps!.onSelectionChange).toBeUndefined();
+});
+
+it("pastes the newest canvas copy when its files arrive after Ctrl+V", async () => {
+  await act(async () => editorCanvasProps!.onNodesChange([
+    { id: "start", type: "select", selected: true },
+  ]));
+  const press = (key: string) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, cancelable: true }));
+  const read = vi.mocked(getWorkspaceFile);
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  await act(async () => { press("c"); });
+  read.mockImplementationOnce(async (_id, path) => {
+    await gate;
+    return { path, size: 10, binary: false, content: "New source" };
+  });
+  await act(async () => {
+    press("c");
+    press("v");
+  });
+  expect(update).not.toHaveBeenCalled();
+  await act(async () => { finish(); });
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(persistedCodebase?.sources?.["nodes/start-2/index.html"]).toBe("New source");
+  expect(persistedCodebase?.graph.nodes.map(({ id }) => id)).toEqual(["start", "start-2"]);
 });
 
 it("flushes a pending scene edit when the page is refreshed before autosave", async () => {

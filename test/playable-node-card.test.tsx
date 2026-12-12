@@ -2,10 +2,10 @@
 import path from "node:path";
 import { act, createElement, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PlayableFlowNode } from "../src/renderer/playable-flow.js";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
 
 const getPlayableThumbnail = vi.fn(async () => new Blob(["cached screenshot"]));
 const useWorkspaceAssetUrl = vi.fn(
@@ -50,6 +50,7 @@ afterEach(async () => {
   container = undefined;
   getPlayableThumbnail.mockClear();
   useWorkspaceAssetUrl.mockClear();
+  vi.unstubAllGlobals();
 });
 
 function nodeData(coverAsset?: {
@@ -149,6 +150,7 @@ it("keeps button images beneath the card instead of using them as the scene pict
 });
 
 it("shows the configured video instead of a cached screenshot", async () => {
+  vi.stubGlobal("IntersectionObserver", undefined);
   await mountNode(
     nodeData({
       type: "video",
@@ -161,6 +163,34 @@ it("shows the configured video instead of a cached screenshot", async () => {
   ).toBe("workspace:assets/scene.mp4");
   expect(container?.querySelector(".playable-node-stage img")).toBeNull();
   expect(getPlayableThumbnail).not.toHaveBeenCalled();
+});
+
+it("streams a card only on hover and releases the video when the canvas is hidden", async () => {
+  let show!: (visible: boolean) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      show = (isIntersecting) => callback([{ isIntersecting }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  await mountNode(nodeData({ type: "video", source: { kind: "workspace", path: "scene.mp4" } }));
+  expect(container!.querySelector("video")).toBeNull();
+  await act(async () => show(true));
+  const video = container!.querySelector("video")!;
+  expect(video.autoplay).toBe(false);
+  const play = vi.spyOn(video, "play").mockResolvedValue();
+  const pause = vi.spyOn(video, "pause").mockImplementation(() => {});
+  const stage = video.parentElement!;
+  stage.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  expect(play).toHaveBeenCalledOnce();
+  stage.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  expect(pause).toHaveBeenCalledOnce();
+  await act(async () => show(false));
+  expect(video.hasAttribute("src")).toBe(false);
+  expect(container!.querySelector("video")).toBeNull();
+  await act(async () => show(true));
+  expect(container!.querySelector("video")?.getAttribute("src")).toBe("workspace:scene.mp4");
 });
 
 it("does not fall back to a cached screenshot when no image or video is configured", async () => {

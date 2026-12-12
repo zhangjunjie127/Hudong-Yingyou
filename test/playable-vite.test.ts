@@ -47,5 +47,14 @@ describe("Playable sandbox development server", () => {
     );
     expect(javascript).toMatch(/^"use strict";\n\(\(\) => \{/);
     expect(javascript).not.toContain("<!doctype html>");
+
+    const [preview, runtime] = await Promise.all([
+      fetch(`${origin}/assets/scene-preview.html`).then((r) => r.text()),
+      fetch(`${origin}/assets/scene-preview.js`).then((r) => r.text()),
+    ]);
+    expect(preview).toBe(html.replace("./assets/playable-sandbox.js", "./scene-preview.js"));
+    expect(runtime).toContain("putenggame:playable:init");
+    expect(runtime).not.toContain("data:image/png;base64,");
+    expect(javascript).toContain("data:image/png;base64,");
   });
 });

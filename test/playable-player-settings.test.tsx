@@ -8,6 +8,7 @@ import {
   NodePlayer,
 } from "../src/renderer/playable-player.js";
 import { t } from "../src/renderer/i18n.js";
+import { stubPlayerFontRequests } from "./playable-player-font-fixture.js";
 
 const definition: NodePlayerDefinition = {
   version: 1,
@@ -53,6 +54,7 @@ let container: HTMLDivElement;
 let storage: Storage;
 
 beforeEach(() => {
+  stubPlayerFontRequests();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",

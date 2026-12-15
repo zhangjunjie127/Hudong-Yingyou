@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { playableButtonArt } from "../src/shared/playable-button-art.js";
+import { PLAYABLE_EMBEDDED_FONTS } from "../src/shared/playable-embedded-fonts.js";
+import { stubPlayerFontRequests } from "./playable-player-font-fixture.js";
 import type {
   NodePlayerDefinition,
   PlayableAppearanceTimingCommand,
@@ -118,6 +120,7 @@ let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 
 beforeEach(() => {
+  stubPlayerFontRequests();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -670,6 +673,12 @@ it("shares video Blobs with the sandbox without waiting to read their bytes", as
   )!;
   expect(Reflect.get(init, "assets")).toEqual({
     opening: { contentType: "video/mp4", blob: video },
+    ...Object.fromEntries(
+      PLAYABLE_EMBEDDED_FONTS.map(({ id, contentType }) => [
+        id,
+        { contentType, blob: expect.any(Blob) },
+      ]),
+    ),
   });
   expect(readBytes).not.toHaveBeenCalled();
   await act(async () =>

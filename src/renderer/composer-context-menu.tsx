@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { AgentUsageLimit, ConversationCapabilities } from "../shared/contracts.js";
 import { AgentUsageInline } from "./agent-usage.js";
-import { FileText, Lightbulb, Package, Plus, Upload, WandSparkles } from "./icons.js";
+import { FileText, Plus, Upload } from "./icons.js";
 import { attachmentFiles, type ComposerAttachment } from "./composer-attachments.js";
-import { matchingMentions, mentionQuery, slashCommandQuery, skillDisplayName, type ComposerMention, type ComposerMentionQuery } from "./composer-mentions.js";
+import { slashCommandQuery, type ComposerMention, type ComposerMentionQuery } from "./composer-mentions.js";
 import { t } from "./i18n.js";
 
 type ContextAction = "files" | "design" | "plan" | "compact";
@@ -31,31 +31,22 @@ export function composerContextItems({ capabilities, query, planning, canToggleP
 }): ContextMenuItem[] {
   // The attachment is the whole menu where the composer offers files and nothing else.
   if (filesOnly) return query ? [] : [{ id: "files", section: "Add", label: t("contextMenu.attachFiles"), description: t("contextMenu.attachFilesHint"), action: "files" }];
-  const actions: ContextMenuItem[] = query?.trigger === "$" ? [] : query?.trigger === "/" ? [
-    ...(canTogglePlanning ? [{ id: "plan", command: "plan" as const, section: "Commands" as const, label: t("planMode.mode"), description: planning ? t("planMode.turnOff") : t("planMode.turnOn"), action: "plan" as const }] : []),
-    ...(showCompact ? [{ id: "compact", command: "compact" as const, section: "Commands" as const, label: t("planMode.compact"), description: `${t("planMode.compactHint")}${contextPercent === undefined ? "" : t("planMode.full", { percent: contextPercent })}`, action: "compact" as const }] : []),
-  ] : [
+  const actions: ContextMenuItem[] = query?.trigger === "/" ? (
+    showCompact ? [{
+      id: "compact",
+      command: "compact" as const,
+      section: "Commands" as const,
+      label: t("planMode.compact"),
+      description: `${t("planMode.compactHint")}${contextPercent === undefined ? "" : t("planMode.full", { percent: contextPercent })}`,
+      action: "compact" as const,
+    }] : []
+  ) : [
     { id: "files", section: "Add", label: t("contextMenu.attachFiles"), description: t("contextMenu.attachFilesHint"), action: "files" },
-    ...(supportsDesign ? [{ id: "design", section: "Add" as const, label: t("contextMenu.design"), description: t("contextMenu.designHint"), action: "design" as const }] : []),
-    ...(canTogglePlanning ? [{ id: "plan", section: "Add" as const, label: t("planMode.mode"), description: planning ? t("planMode.turnOff") : t("planMode.turnOn"), action: "plan" as const }] : []),
   ];
   const search = query?.query ?? "";
-  return [
-    ...actions.filter((item) => item.command
-      ? item.command.startsWith(search) || (item.command === "compact" && search.startsWith("compact "))
-      : `${item.label} ${item.description}`.toLowerCase().includes(search)),
-    ...matchingMentions(planning ? { plugins: capabilities.plugins, skills: [] } : capabilities, query ?? { start: 0, end: 0, trigger: "@", query: "" }).map((mention): ContextMenuItem => {
-      const skillName = mention.type === "skill" ? skillDisplayName(mention.value.name) : undefined;
-      return {
-        id: mention.type === "plugin" ? `plugin:${mention.value.id}` : `skill:${mention.value.name}`,
-        section: mention.type === "plugin" ? "Plugins" : "Skills",
-        label: mention.type === "plugin" ? mention.value.displayName : mention.value.pluginDisplayName ? `${mention.value.pluginDisplayName}: ${skillName}` : skillName!,
-        description: mention.value.description,
-        source: mention.value.marketplaceDisplayName,
-        mention,
-      };
-    }),
-  ];
+  return actions.filter((item) => item.command
+    ? item.command.startsWith(search) || (item.command === "compact" && search.startsWith("compact "))
+    : `${item.label} ${item.description}`.toLowerCase().includes(search));
 }
 
 export function useComposerContextMenu({ prompt, cursor, textarea, disabled, capabilities, planning, canTogglePlanning, onFiles, onDesignReference, onTogglePlanning, onCompact, onMention, onChange, onSelectionChange, contextPercent, usageLimits, filesOnly }: {
@@ -86,7 +77,7 @@ export function useComposerContextMenu({ prompt, cursor, textarea, disabled, cap
   const [openedByButton, setOpenedByButton] = useState(false);
   const [dismissed, setDismissed] = useState<string>();
   const [selected, setSelected] = useState(0);
-  const candidate = mentionQuery(prompt, cursor) ?? slashCommandQuery(prompt, cursor);
+  const candidate = slashCommandQuery(prompt, cursor);
   const mentionKey = candidate ? `${candidate.start}:${candidate.trigger}:${candidate.query}` : undefined;
   const query = mentionKey === dismissed ? undefined : candidate;
   const open = !disabled && (openedByButton || (!filesOnly && Boolean(query)));
@@ -272,7 +263,7 @@ function ComposerContextMenu({ id, menuRef, items, selected, onSelect, onHover, 
         onMouseEnter={() => onHover(index)}
         onClick={() => onSelect(item)}
       >
-        {item.action === "files" ? <Upload size={16} /> : item.action === "design" ? <FileText size={16} /> : item.action === "plan" ? <Lightbulb size={16} /> : item.action === "compact" ? <FileText size={16} /> : item.mention?.type === "plugin" ? <Package size={16} /> : <WandSparkles size={16} />}
+        {item.action === "files" ? <Upload size={16} /> : <FileText size={16} />}
         <span>{item.label}</span>
         <small>{item.description}</small>
       </button>

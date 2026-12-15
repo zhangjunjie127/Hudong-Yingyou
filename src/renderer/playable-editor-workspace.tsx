@@ -63,7 +63,11 @@ import type {
 } from "../shared/playable-story-tree.js";
 import {
   playableTranslateValue,
+  PLAYABLE_TEXT_COLOR,
   PLAYABLE_TEXT_SIZE,
+  PLAYABLE_TEXT_STROKE,
+  PLAYABLE_TEXT_STROKE_COLOR,
+  type PlayableElementStyleProperty,
   setPlayableElementStyle,
   setPlayableElementTiming,
   setPlayableElementTransform,
@@ -77,10 +81,7 @@ import {
   PLAYABLE_MOTION_ATTRIBUTES,
   clearPlayableButtonImages,
   isIndustrialPrompt,
-  playableNoInputMode,
   removePlayableSignalAttributes,
-  setPlayableNoInputMode,
-  type PlayableNoInputMode,
   type PlayableButtonAction,
   setPlayableElementAttributes,
   type PlayableMotionConfig,
@@ -98,6 +99,7 @@ import type {
   PlayableInteractionTimingEdit,
   PlayableMove,
   PlayableTextEdit,
+  PlayableTextStyleProperty,
   PlayableTransformEdit,
 } from "../shared/playable-player-protocol.js";
 
@@ -487,15 +489,11 @@ export function PlayableEditorWorkspace({
   // Whether the open Scene has a background the editor can set, and whether it shows anything yet.
   const [backdrop, setBackdrop] = useState<"missing" | "set">();
   const [affectionConfig, setAffectionConfig] = useState<PlayableAffectionConfig>();
-  const [noInputMode, setNoInputMode] = useState<
-    PlayableNoInputMode | undefined
-  >();
   const openedHtml = openedNode?.source.html;
   const [sceneRetry, setSceneRetry] = useState(0);
   useEffect(() => {
     setBackdrop(undefined);
     setAffectionConfig(undefined);
-    setNoInputMode(undefined);
   }, [projectId, openedHtml, openedNode?.id, workspaceRevision]);
 
   useEffect(() => {
@@ -546,7 +544,6 @@ export function PlayableEditorWorkspace({
               }
             }
           }
-          setNoInputMode(html ? playableNoInputMode(html) : undefined);
         }
       },
       () => {
@@ -1449,14 +1446,42 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  async function writeFontSize(pick: PlayablePickResult, value: string): Promise<boolean> {
+  async function writeTextStyle(
+    pick: PlayablePickResult,
+    property: PlayableTextStyleProperty,
+    value: string,
+  ): Promise<boolean> {
     const graph = latestCodebase.current?.graph;
     const node = graph?.nodes.find((item) => item.id === pick.nodeId);
     if (
       !graph || !node || node.id !== openedNodeId || !pick.source ||
-      parsePlayableSourceLocation(pick.source)?.file !== node.source.html ||
-      (value && !/^\d+px$/.test(value))
+      parsePlayableSourceLocation(pick.source)?.file !== node.source.html
     ) return false;
+    let cssProperty: PlayableElementStyleProperty;
+    switch (property) {
+      case "fontFamily":
+        if (value && (value.length > 120 || /[;{}<>]/.test(value))) return false;
+        cssProperty = "font-family";
+        break;
+      case "fontSize":
+        if (value && !/^\d+px$/.test(value)) return false;
+        cssProperty = PLAYABLE_TEXT_SIZE;
+        break;
+      case "textColor":
+        if (value && !/^#[0-9a-fA-F]{6}$/.test(value)) return false;
+        cssProperty = PLAYABLE_TEXT_COLOR;
+        break;
+      case "textStroke":
+        if (value && !/^\d+px$/.test(value)) return false;
+        cssProperty = PLAYABLE_TEXT_STROKE;
+        break;
+      case "textStrokeColor":
+        if (value && !/^#[0-9a-fA-F]{6}$/.test(value)) return false;
+        cssProperty = PLAYABLE_TEXT_STROKE_COLOR;
+        break;
+      default:
+        return false;
+    }
     const path = node.source.html;
     const file = await getWorkspaceFile(projectId, path);
     if (file.truncated || file.content === undefined) return false;
@@ -1465,7 +1490,9 @@ export function PlayableEditorWorkspace({
       Array.from(element.childNodes).some((child) => child.nodeType === 3 && child.textContent?.trim()),
     );
     if (!location) return false;
-    const html = setPlayableElementStyle(file.content, location, pick.tag, PLAYABLE_TEXT_SIZE, value || undefined);
+    const html = setPlayableElementStyle(
+      file.content, location, pick.tag, cssProperty, value || undefined,
+    );
     if (html === undefined) return false;
     return Boolean(await writeSources(
       graph, { [path]: html }, { [path]: file.content },
@@ -1661,6 +1688,7 @@ export function PlayableEditorWorkspace({
       [PLAYABLE_MOTION_ATTRIBUTES.feedback]: config?.feedback,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonShape]: config?.buttonShape,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonVariant]: config?.buttonVariant,
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonSound]: config?.buttonSound,
       ...(config?.buttonTheme !== undefined
         ? { [PLAYABLE_MOTION_ATTRIBUTES.buttonTheme]: config.buttonTheme }
         : {}),
@@ -2509,30 +2537,6 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  async function writeNoInputMode(
-    nodeId: string,
-    mode: PlayableNoInputMode | undefined,
-  ): Promise<boolean> {
-    const graph = codebase?.graph;
-    const node = graph?.nodes.find((candidate) => candidate.id === nodeId);
-    if (!graph || !node) return false;
-    const path = node.source.html;
-    const file = await getWorkspaceFile(projectId, path);
-    if (file.content === undefined || file.truncated) return false;
-    const before = file.content;
-    const html = setPlayableNoInputMode(before, mode);
-    if (html === undefined) return false;
-    if (html !== before)
-      await writeSources(
-        graph,
-        { [path]: html },
-        { [path]: before },
-        t("playableWorkbench.historySetNoInputBehavior"),
-      );
-    setNoInputMode(mode);
-    return true;
-  }
-
   function openNode(nodeId: string): void {
     setCanvasContextMenu(undefined);
     setSelectedEdgeId(undefined);
@@ -3284,7 +3288,9 @@ export function PlayableEditorWorkspace({
           {...(onAskAgent ? { onAskAgent } : {})}
           {...(onSendToAgent ? { onSendToAgent } : {})}
           onWriteText={(edit) => trackSceneWrite(writeText(edit))}
-          onWriteFontSize={(pick, value) => trackSceneWrite(writeFontSize(pick, value))}
+          onWriteTextStyle={(pick, property, value) =>
+            trackSceneWrite(writeTextStyle(pick, property, value))
+          }
           onWriteElementCopies={writeElementCopies}
           onHistoryCommand={sceneHistoryCommand}
           elementClipboardCommand={elementClipboardCommand}
@@ -3351,11 +3357,7 @@ export function PlayableEditorWorkspace({
           }}
           onSetBackdrop={(asset) => writeBackdrop(openedNode.id, asset)}
           onRemoveBackdrop={() => removeBackdrop(openedNode.id)}
-          onWriteNoInputMode={(mode) =>
-            writeNoInputMode(openedNode.id, mode)
-          }
           {...(backdrop ? { backdrop } : {})}
-          noInputMode={noInputMode}
           onPlayFromHere={(start) => void startPlaytest(start)}
           onChatContextChange={onChatContextChange}
         />

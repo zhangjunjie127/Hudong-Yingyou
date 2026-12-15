@@ -101,8 +101,8 @@ describe("t", () => {
       "选择滑块图片",
     );
     expect(t("assets.thumbnailDisplay", { lng: "zh-CN" })).toBe("缩略图显示");
-    expect(translateText("Play without input", "zh-CN")).toBe("无需操作播放");
-    expect(translateText("Wait for input to play", "zh-CN")).toBe("等待操作播放");
+    expect(t("playableWorkbench.noButtonSound", { lng: "zh-CN" })).toBe("无音效");
+    expect(t("playableWorkbench.noButtonSound", { lng: "en" })).toBe("No sound");
     expect(translateText("Tools", "en")).toBe("Tools");
   });
 

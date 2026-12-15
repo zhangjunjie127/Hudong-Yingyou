@@ -553,7 +553,7 @@ describe("addPlayableNode", () => {
       "utf8",
     );
     expect(starterHtml).toContain("The carriage");
-    expect(starterHtml).toContain('data-putenggame-no-input-mode="continue"');
+    expect(starterHtml).toContain('data-putenggame-no-input-mode="wait"');
     // The new Node compiles alongside the rest of the project.
     const validation = await validatePlayableProject(workspacePath, "draft");
     expect(validation.issues).toEqual([]);

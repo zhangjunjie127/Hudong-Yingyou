@@ -7,14 +7,15 @@ import { playableBackdropAsset } from "../shared/playable-backdrop.js";
 import type { NodePlayerDefinition, PlayableHostMessage } from "../shared/playable-player-protocol.js";
 import { PLAYABLE_IFRAME_SANDBOX } from "../shared/playable-sandbox.js";
 import { apiUrl, getNodeRuntime } from "./api.js";
-import { DEMO_ANIMATION_FPS, demoClips, demoOutputSize, demoRoute, demoSourceFrames, type DemoClip, type DemoSegment } from "./demo-route.js";
+import { DEMO_ANIMATION_FPS, DEMO_PRESS_DELAY, demoClips, demoOutputSize, demoRoute, demoSourceFrames, writeDemoButtonSound, type DemoClip, type DemoSegment } from "./demo-route.js";
+import { BUTTON_SOUND_RATE as rate } from "../shared/playable-button-sound.js";
 import type { DemoFrame, DemoLayer } from "./demo-surface.js";
 import { t } from "./i18n.js";
 import { loadPlayableAssets } from "./playable-assets.js";
+import { loadPlayableEmbeddedFontAssets } from "./playable-embedded-font-assets.js";
 
 type Progress = (value: { current: number; total: number; percent: number }) => void;
 type LayerMetadata = { boundaries: number[]; prompt: boolean };
-const rate = 48000;
 
 // The encoder streams the active backdrop directly. Never materialize the movie
 // (or obsolete video IDs on a copied node) a second time in the preview iframe.
@@ -96,7 +97,8 @@ function readPort<T>(port: MessagePort, signal: AbortSignal): Promise<T> {
   });
 }
 
-function previewLayer(definition: NodePlayerDefinition, segment: DemoSegment, assets: Record<string, Blob>, signal: AbortSignal) {
+async function previewLayer(definition: NodePlayerDefinition, segment: DemoSegment, assets: Record<string, Blob>, signal: AbortSignal) {
+  const fontAssets = await loadPlayableEmbeddedFontAssets();
   const frame = document.createElement("iframe");
   const { width, height } = definition.graph.viewport;
   frame.sandbox.value = PLAYABLE_IFRAME_SANDBOX;
@@ -110,7 +112,10 @@ function previewLayer(definition: NodePlayerDefinition, segment: DemoSegment, as
       kind: "putenggame:playable:init", instanceId: crypto.randomUUID(), definition,
       preview: { policy: "report", startNodeId: segment.node.id },
       demoPort: channel.port2,
-      assets: Object.fromEntries(Object.entries(assets).map(([id, blob]) => [id, { blob, contentType: blob.type }])),
+      assets: {
+        ...fontAssets,
+        ...Object.fromEntries(Object.entries(assets).map(([id, blob]) => [id, { blob, contentType: blob.type }])),
+      },
     } satisfies PlayableHostMessage, "*", [channel.port2]);
   };
   frame.src = "./playable-sandbox.html";
@@ -143,7 +148,7 @@ function previewLayer(definition: NodePlayerDefinition, segment: DemoSegment, as
 function gesture(clip: DemoClip, seconds: number): Pick<DemoFrame, "action" | "progress" | "release"> {
   const { action } = clip;
   if (!action) return {};
-  const elapsed = seconds - 0.55;
+  const elapsed = seconds - DEMO_PRESS_DELAY;
   if (elapsed < 0) return {};
   const ratio = Math.min(1, elapsed / action.duration);
   if (action.gesture === "tap") {
@@ -199,7 +204,7 @@ async function renderSegment(
   const input = backdrop?.type === "video" ? openVideo(projectId, definition, backdrop.assetId) : undefined;
   const abort = () => input?.dispose();
   signal.addEventListener("abort", abort, { once: true });
-  const surface = previewLayer(definition, segment, assets, signal);
+  const surface = await previewLayer(definition, segment, assets, signal);
   let still: ImageBitmap | undefined;
   try {
     const meta = await surface.ready();
@@ -231,8 +236,13 @@ async function renderSegment(
         signal.throwIfAborted();
         while (cursor < audioEnd && cursor < Math.round((clipStart + elapsed + span) * rate)) {
           const length = Math.min(rate * 2, audioEnd - cursor);
-          await audio.add(await audioBlock(clip.moving ? sound : null,
-            start + clip.time + (cursor - audioStart) / rate, length, signal));
+          const block = await audioBlock(clip.moving ? sound : null,
+            start + clip.time + (cursor - audioStart) / rate, length, signal);
+          if (clip.action?.buttonSound) {
+            writeDemoButtonSound(clip.action, cursor - audioStart, block.getChannelData(0));
+            block.copyToChannel(block.getChannelData(0), 1);
+          }
+          await audio.add(block);
           cursor += length;
         }
         const { width, height } = ctx.canvas;

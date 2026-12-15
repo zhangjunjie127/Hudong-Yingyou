@@ -49,6 +49,7 @@ import "./playable-player.css";
 import { PlayableVrViewer } from "./playable-vr-viewer.js";
 import { PlayableGameSettingsOverlay } from "./playable-game-settings-overlay.js";
 import { Pause, Play } from "./icons.js";
+import { loadPlayableEmbeddedFontAssets } from "./playable-embedded-font-assets.js";
 
 const PAUSE_MENU_ITEMS = [
   "continue",
@@ -907,6 +908,7 @@ export function NodePlayer({
           blob,
         };
       }
+      Object.assign(transferredAssets, await loadPlayableEmbeddedFontAssets());
       let save: unknown;
       const saved = storage.getItem(saveKey);
       if (saved !== null) {

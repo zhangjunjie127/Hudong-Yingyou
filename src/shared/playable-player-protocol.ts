@@ -16,6 +16,7 @@ import {
   type PlayableMotionConfig,
   type PlayableNoInputMode,
 } from "./playable-motion.js";
+import { isButtonSound } from "./playable-button-sound.js";
 import type {
   NodeRuntimePolicy,
   NodeRuntimeSnapshot,
@@ -170,19 +171,31 @@ export interface PlayableTextCreate {
   y: number;
 }
 
+/** A text style property changed on the selected text element. */
+export type PlayableTextStyleProperty =
+  | "fontFamily"
+  | "fontSize"
+  | "textColor"
+  | "textStroke"
+  | "textStrokeColor";
+
 /** A text element selected by the authoring Text tool. */
 export interface PlayableTextSelection {
   pick: PlayablePickResult;
   fontFamily: string;
   fontSize: string;
+  /** Empty when the element keeps its original color or has no outline. */
+  textColor?: string;
+  textStroke?: string;
+  textStrokeColor?: string;
   /** The selected element owns a source location that can be edited directly. */
   inPlace: boolean;
 }
 
-/** A font property changed on the selected text element. */
+/** A font or text-decoration property changed on the selected text element. */
 export interface PlayableTextStyleEdit {
   pick: PlayablePickResult;
-  property: "fontFamily" | "fontSize";
+  property: PlayableTextStyleProperty;
   value: string;
   inPlace: boolean;
 }
@@ -659,7 +672,11 @@ export function isPlayableHostMessage(
       typeof command.pick.cssPath === "string" &&
       typeof command.pick.tag === "string" &&
       typeof command.pick.source === "string" &&
-      (command.property === "fontFamily" || command.property === "fontSize") &&
+      (command.property === "fontFamily" ||
+        command.property === "fontSize" ||
+        command.property === "textColor" ||
+        command.property === "textStroke" ||
+        command.property === "textStrokeColor") &&
       typeof command.value === "string"
     );
   }
@@ -772,6 +789,7 @@ export function isPlayableHostMessage(
               "swipe-any",
               "hold",
             ].includes(String(command.config.interaction))) ||
+          (command.config.buttonSound !== undefined && !isButtonSound(command.config.buttonSound)) ||
           (command.config.requiredCount !== undefined &&
             (typeof command.config.requiredCount !== "number" ||
               !Number.isInteger(command.config.requiredCount) ||
@@ -1121,6 +1139,12 @@ export function isPlayableFrameMessage(
         isRecord(value.selection.pick) &&
         typeof value.selection.fontFamily === "string" &&
         typeof value.selection.fontSize === "string" &&
+        (value.selection.textColor === undefined ||
+          typeof value.selection.textColor === "string") &&
+        (value.selection.textStroke === undefined ||
+          typeof value.selection.textStroke === "string") &&
+        (value.selection.textStrokeColor === undefined ||
+          typeof value.selection.textStrokeColor === "string") &&
         typeof value.selection.inPlace === "boolean")
     );
   if (value.kind === "putenggame:playable:interaction-selected")
@@ -1381,6 +1405,7 @@ function isValidPlayableMotionConfig(value: unknown): value is PlayableMotionCon
       PLAYABLE_BUTTON_THEMES.includes(
         value.buttonTheme as (typeof PLAYABLE_BUTTON_THEMES)[number],
       )) &&
+    (value.buttonSound === undefined || isButtonSound(value.buttonSound)) &&
     (value.buttonVariant === undefined ||
       value.buttonVariant === "option" ||
       value.buttonVariant === "prompt") &&

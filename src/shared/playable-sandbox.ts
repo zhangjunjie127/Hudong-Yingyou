@@ -1,4 +1,5 @@
 import type { CompiledPlayableSurface } from "./playable-compiled.js";
+import { isButtonSound, playButtonSound } from "./playable-button-sound.js";
 import type { PlayableCleanup, PlayableNodeContext } from "./playable-nodes.js";
 import {
   describePlayableSourceTarget,
@@ -11,6 +12,9 @@ import {
   parsePlayableRotation,
   parsePlayableTranslate,
   PLAYABLE_TEXT_SIZE,
+  PLAYABLE_TEXT_COLOR,
+  PLAYABLE_TEXT_STROKE,
+  PLAYABLE_TEXT_STROKE_COLOR,
   playableCenteredScaleFactor,
   playableTransformOriginCorrection,
   roundRotation,
@@ -67,6 +71,19 @@ import type {
 export const PLAYABLE_SANDBOX_CSP =
   "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data: blob:; style-src 'unsafe-inline'; script-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 export const PLAYABLE_IFRAME_SANDBOX = "allow-scripts";
+const INACTIVE_CONTROL = ":disabled, [aria-disabled=true], [hidden], [data-playable-timing-hidden], [data-playable-step-hidden]";
+const PLAYABLE_TEXT_STROKE_OFFSETS = Array.from({ length: 16 }, (_, index) => {
+  const angle = (index * Math.PI) / 8;
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+});
+const playableTextStrokeShadow = () =>
+  PLAYABLE_TEXT_STROKE_OFFSETS.map(({ x, y }) => {
+    const offset = (value: number) =>
+      Math.abs(value) < 0.0001
+        ? "0"
+        : `calc(var(${PLAYABLE_TEXT_STROKE}) * ${Number(value.toFixed(4))})`;
+    return `${offset(x)} ${offset(y)} 0 var(${PLAYABLE_TEXT_STROKE_COLOR}, #000)`;
+  }).join(",\n    ");
 
 export interface PlayableSurfaceModule {
   mount(context: PlayableNodeContext): unknown;
@@ -2030,6 +2047,15 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
             ?.trim()
             .replace(/^['"]|['"]$/g, "") || "sans-serif",
         fontSize: computed.fontSize,
+        ...(element.style.getPropertyValue(PLAYABLE_TEXT_COLOR).trim()
+          ? { textColor: element.style.getPropertyValue(PLAYABLE_TEXT_COLOR).trim() }
+          : {}),
+        ...(element.style.getPropertyValue(PLAYABLE_TEXT_STROKE).trim()
+          ? { textStroke: element.style.getPropertyValue(PLAYABLE_TEXT_STROKE).trim() }
+          : {}),
+        ...(element.style.getPropertyValue(PLAYABLE_TEXT_STROKE_COLOR).trim()
+          ? { textStrokeColor: element.style.getPropertyValue(PLAYABLE_TEXT_STROKE_COLOR).trim() }
+          : {}),
         inPlace,
       });
       editing = {
@@ -2260,7 +2286,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
 
   updateTextStyle(command: PlayableTextStyleCommand): void {
     const { pick, property, value } = command;
-    if (!pick.source || (!value.trim() && property !== "fontSize")) return;
+    if (!pick.source) return;
     const surface = [
       ...this.#nodeLayer.querySelectorAll<HTMLElement>(
         "[data-playable-surface]",
@@ -2276,9 +2302,22 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         element.getAttribute(PLAYABLE_SOURCE_ATTRIBUTE) !== pick.source
       )
         return;
-      if (property === "fontFamily") element.style.fontFamily = value;
-      else if (value) element.style.setProperty(PLAYABLE_TEXT_SIZE, value);
-      else element.style.removeProperty(PLAYABLE_TEXT_SIZE);
+      const setLocal = (name: string, next: string) => {
+        if (next) element.style.setProperty(name, next);
+        else element.style.removeProperty(name);
+      };
+      if (property === "fontFamily") {
+        if (value) element.style.fontFamily = value;
+        else element.style.removeProperty("font-family");
+      } else if (property === "fontSize") {
+        setLocal(PLAYABLE_TEXT_SIZE, value);
+      } else if (property === "textColor") {
+        setLocal(PLAYABLE_TEXT_COLOR, value);
+      } else if (property === "textStroke") {
+        setLocal(PLAYABLE_TEXT_STROKE, value);
+      } else {
+        setLocal(PLAYABLE_TEXT_STROKE_COLOR, value);
+      }
       this.#picking?.refresh();
     } catch {
       return;
@@ -2435,6 +2474,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         command.config?.buttonTheme,
       [PLAYABLE_MOTION_ATTRIBUTES.buttonVariant]:
         command.config?.buttonVariant,
+      [PLAYABLE_MOTION_ATTRIBUTES.buttonSound]: command.config?.buttonSound,
       [PLAYABLE_MOTION_ATTRIBUTES.asset]: command.assetId,
       [PLAYABLE_MOTION_ATTRIBUTES.pressedAsset]: command.pressedAssetId,
       [PLAYABLE_MOTION_ATTRIBUTES.assetScaleX]:
@@ -2559,6 +2599,13 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
 }
 [style*="${PLAYABLE_TEXT_SIZE}:"] {
   font-size: var(${PLAYABLE_TEXT_SIZE}) !important;
+}
+[style*="${PLAYABLE_TEXT_COLOR}:"] {
+  color: var(${PLAYABLE_TEXT_COLOR}) !important;
+}
+[style*="${PLAYABLE_TEXT_STROKE}:"] {
+  text-shadow:
+    ${playableTextStrokeShadow()} !important;
 }
 [data-putenggame-button-preset] {
   white-space: pre-wrap;
@@ -2734,6 +2781,21 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           },
         },
       };
+      const soundOnPress = (event: Event) => {
+        if (this.isPicking || this.#playerPaused || host.hasAttribute("data-demo-surface")) return;
+        const view = this.#document.defaultView!;
+        if (event instanceof view.KeyboardEvent) {
+          if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
+        } else if (event instanceof view.MouseEvent && event.button !== 0) return;
+        const target = event.target;
+        if (!(target instanceof view.Element)) return;
+        const button = target.closest(`button[${PLAYABLE_MOTION_ATTRIBUTES.buttonSound}]`);
+        if (!button || button.closest(INACTIVE_CONTROL)) return;
+        const id = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonSound);
+        if (!isButtonSound(id)) return;
+        const volume = playerSettings.get("uiSoundVolume");
+        if (volume > 0 && playerSettings.get("uiSoundEnabled")) playButtonSound(id, volume);
+      };
       const unlockOnInput = (event: Event) => {
         // A returned choice stays paused through pointerdown and until navigation.
         if (this.#choosingAgain.has(host)) return;
@@ -2761,12 +2823,18 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         onMotionTimingUpdate,
         true,
       );
+      for (const type of ["pointerdown", "keydown"])
+        root.addEventListener(type, soundOnPress, true);
       for (const type of ["pointerdown", "keydown", "click"])
         root.addEventListener(type, unlockOnInput, true);
-      if (stage?.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode) === "wait")
-        this.#setNoInputMode(host, root, stage, "wait");
-      else if (stage?.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode) === "continue")
-        stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput, "true");
+      if (stage && layer === this.#nodeLayer) {
+        const mode = stage.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.noInputMode);
+        const legacyContinue = stage.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput) === "true";
+        if (mode === "continue" || (mode !== "wait" && legacyContinue))
+          stage.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.continueWithoutInput, "true");
+        else
+          this.#setNoInputMode(host, root, stage, "wait");
+      }
       const cleanup = await module.mount(nodeContext);
       // The runtime keeps the outgoing surface mounted until this one resolves.
       // Start the new controls' clocks only once their backdrop can be shown.
@@ -2895,6 +2963,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
           backdropObserver?.disconnect();
           if (backdropVideo && onBackdropVideoEnded)
             backdropVideo.removeEventListener("ended", onBackdropVideoEnded);
+          for (const type of ["pointerdown", "keydown"])
+            root.removeEventListener(type, soundOnPress, true);
           for (const type of ["pointerdown", "keydown", "click"])
             root.removeEventListener(type, unlockOnInput, true);
           root.removeEventListener(
@@ -3278,9 +3348,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       }
       if (stage && checkInputWait) {
         const controls = stage.querySelectorAll(controlSelector);
-        const available = !pendingControlTiming && (!controls.length || Array.from(controls).some(
-          (control) => !control.closest("[data-playable-timing-hidden], [data-playable-step-hidden]"),
-        ));
+        const available = !pendingControlTiming && Array.from(controls).some(
+          (control) => !control.closest(INACTIVE_CONTROL),
+        );
         if (available && !isWaiting) {
           this.#pendingInputWait.delete(surface);
           stage.setAttribute("data-putenggame-awaiting-input", "");
@@ -3916,6 +3986,11 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
   }
   const computed = element.ownerDocument.defaultView?.getComputedStyle(element);
   const fontSize = element.style.getPropertyValue(PLAYABLE_TEXT_SIZE).trim();
+  const textColor = element.style.getPropertyValue(PLAYABLE_TEXT_COLOR).trim();
+  const textStroke = element.style.getPropertyValue(PLAYABLE_TEXT_STROKE).trim();
+  const textStrokeColor = element.style
+    .getPropertyValue(PLAYABLE_TEXT_STROKE_COLOR)
+    .trim();
   const fontFamily = computed?.fontFamily
     .split(",")[0]
     ?.trim()
@@ -3954,6 +4029,9 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
         transformOriginX: origin.x,
         transformOriginY: origin.y,
         ...(fontFamily ? { fontFamily } : {}),
+        ...(textColor ? { textColor } : {}),
+        ...(textStroke ? { textStroke } : {}),
+        ...(textStrokeColor ? { textStrokeColor } : {}),
         ...(buttonText !== undefined || isFrameText(element) || element.matches('[role="button"]')
           ? { fontSize: fontSize.endsWith("px") ? fontSize : "" }
           : {}),

@@ -428,7 +428,10 @@ it("persists independent font sizes without changing sibling text, exits or artw
   const button = { ...title, tag: "button", text: "Go", cssPath: "main > button" };
   await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
   await act(async () => {
-    const write = workbenchProps!.onWriteFontSize;
+    const write = (
+      pick: Parameters<NonNullable<typeof workbenchProps>["onWriteTextStyle"]>[0],
+      value: string,
+    ) => workbenchProps!.onWriteTextStyle(pick, "fontSize", value);
     expect(await write(title, "48px")).toBe(true);
     expect(await write(caption, "26px")).toBe(true);
     expect(await write(button, "20px")).toBe(true);
@@ -440,10 +443,33 @@ it("persists independent font sizes without changing sibling text, exits or artw
   const saved = htmlSource;
   expect(saved).toContain('<h1 style="--putenggame-text-size: 48px">Title</h1><p>Line</p><p style="--putenggame-text-size: 26px">Line</p>');
   expect(saved).toContain('<button style="font: inherit; scale: 2; --putenggame-text-size: 20px" data-signal="next" data-putenggame-button-asset="base">Go</button>');
-  await act(async () => { expect(await workbenchProps!.onWriteFontSize(caption, "")).toBe(true); });
+  await act(async () => { expect(await workbenchProps!.onWriteTextStyle(caption, "fontSize", "")).toBe(true); });
   expect(htmlSource).toContain("<p>Line</p><p>Line</p>");
   await act(async () => { expect(await workbenchProps!.onHistoryCommand("undo")).toBe(true); });
   expect(htmlSource).toBe(saved);
+});
+
+it("persists font, text color and outline overrides on one text element only", async () => {
+  htmlSource = '<main><h1 style="color: inherit">Title</h1><p>Line</p></main>';
+  const title = {
+    nodeId: "start", source: "nodes/start/index.html:1:7", cssPath: "main > h1",
+    tag: "h1", text: "Title", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    const write = workbenchProps!.onWriteTextStyle;
+    expect(await write(title, "fontFamily", "Microsoft YaHei, sans-serif")).toBe(true);
+    expect(await write(title, "textColor", "#ff0000")).toBe(true);
+    expect(await write(title, "textStroke", "2px")).toBe(true);
+    expect(await write(title, "textStrokeColor", "#000000")).toBe(true);
+    expect(await write(title, "textColor", "red; opacity: 0")).toBe(false);
+    expect(await write(title, "textStroke", "2em")).toBe(false);
+  });
+  expect(htmlSource).toContain(
+    '<h1 style="color: inherit; font-family: Microsoft YaHei, sans-serif; ' +
+    '--putenggame-text-color: #ff0000; --putenggame-text-stroke: 2px; ' +
+    '--putenggame-text-stroke-color: #000000">Title</h1><p>Line</p>',
+  );
 });
 
 it("only copies a size to other buttons on explicit appearance sync after an earlier edit", async () => {
@@ -458,8 +484,8 @@ it("only copies a size to other buttons on explicit appearance sync after an ear
   };
   await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
   await act(async () => {
-    expect(await workbenchProps!.onWriteFontSize(first, "24px")).toBe(true);
-    expect(await workbenchProps!.onWriteFontSize(second, "32px")).toBe(true);
+    expect(await workbenchProps!.onWriteTextStyle(first, "fontSize", "24px")).toBe(true);
+    expect(await workbenchProps!.onWriteTextStyle(second, "fontSize", "32px")).toBe(true);
     expect(htmlSource).toContain('24px">A</button>');
     expect(await workbenchProps!.onApplyButtonAppearance(second)).toEqual({
       matchedButtons: 1, updatedButtons: 1,

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,6 +85,18 @@ describe("PlayableBriefGuide", () => {
     expect(prompt).toContain("画面比例：9:16");
     expect(brief.platform).toBe("抖音");
     expect(brief.visualStyle).toBe("2D日漫");
+  });
+
+  it("uses defined theme variables so the guide text stays legible in both appearances", () => {
+    const styles = readFileSync(resolve("src/renderer/styles.css"), "utf8");
+    const start = styles.indexOf(".brief-guide-backdrop");
+    const end = styles.indexOf(".composer-writing-guide-trigger", start);
+    const section = styles.slice(start, end);
+
+    expect(section).not.toContain("var(--color-");
+    expect(section).toContain("background: var(--surface-raised)");
+    expect(section).toMatch(/\.brief-guide \{[^}]*color: var\(--text\)/s);
+    expect(section).toContain("color: var(--accent-ink)");
   });
 
   it("falls back to the AI decision for anything left unanswered", () => {

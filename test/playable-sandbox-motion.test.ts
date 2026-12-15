@@ -2,10 +2,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { PlayableNodeContext } from "../src/shared/playable-nodes.js";
 import { DocumentPlayableSurfaceHost } from "../src/shared/playable-sandbox.js";
+import * as sounds from "../src/shared/playable-button-sound.js";
+import { createPlayableSettingsService } from "../src/shared/playable-settings.js";
 import { MemoryPlayableSaveStore, NodeRuntime } from "../src/shared/playable-runtime.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 import {
   insertPlayableButtonPreset,
+  parsePlayableMotionConfig,
   PLAYABLE_MOTION_ATTRIBUTES,
   type PlayableMotionConfig,
 } from "../src/shared/playable-motion.js";
@@ -19,6 +22,69 @@ afterEach(() => {
   host?.destroy();
   host = undefined;
   document.body.replaceChildren();
+});
+
+it("waits only for an available control and plays its saved sound once per press", async () => {
+  Object.defineProperty(window, "origin", { configurable: true, value: "null" });
+  Object.defineProperty(window, "top", { configurable: true, value: {} });
+  const settings = createPlayableSettingsService({ uiSoundVolume: 0.35 });
+  const context = {
+    assets: { url: () => "" }, state: {} as never, session: {} as never, story: {} as never,
+    lifecycle: { signal: new AbortController().signal }, settings,
+    navigation: { emit: vi.fn(async () => {}), back: async () => {}, fail: async () => {}, connected: () => true },
+  } as Omit<PlayableNodeContext, "root">;
+  host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
+  const surface = { id: "plain", html: '<main data-putenggame-no-input-mode="wait"><video></video></main>', css: "", javascript: "", inputs: [] };
+  const plain = await host.mountNode(surface, context);
+  const plainRoot = document.querySelector('[data-playable-surface="plain"]')!.shadowRoot!;
+  expect(plainRoot.querySelector("[data-putenggame-awaiting-input]")).toBeNull();
+  await plain.destroy();
+
+  const config: PlayableMotionConfig = {
+    kind: "button-feedback", mode: "visual", duration: 0.1, feedback: "hover-press", buttonSound: "pop",
+  };
+  const id = "putenggame-button-pop";
+  const preset = insertPlayableButtonPreset(
+    '<main><button data-signal="other">Other</button></main>', "nodes/sound/index.html", id, "go", "Go", config,
+  )!;
+  const scene = await host.mountNode({ ...surface, id: "sound", html: preset.html }, context);
+  const root = document.querySelector('[data-playable-surface="sound"]')!.shadowRoot!;
+  const stage = root.querySelector("main")!;
+  const button = root.querySelector<HTMLButtonElement>(`#${id}`)!;
+  expect(parsePlayableMotionConfig(button)?.buttonSound).toBe("pop");
+  expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(true);
+  const play = vi.spyOn(sounds, "playButtonSound").mockImplementation(() => {});
+  const press = (target: Element) => target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  try {
+    press(button);
+    button.click();
+    expect(play).toHaveBeenCalledExactlyOnceWith("pop", 0.35);
+    expect(context.navigation.emit).toHaveBeenCalledExactlyOnceWith("go");
+    expect(stage.hasAttribute("data-putenggame-awaiting-input")).toBe(false);
+    press(root.querySelector('[data-signal="other"]')!);
+    button.disabled = true;
+    press(button);
+    button.disabled = false;
+    settings.set("uiSoundEnabled", false);
+    press(button);
+    settings.patch({ uiSoundEnabled: true, uiSoundVolume: 0 });
+    press(button);
+    expect(play).toHaveBeenCalledOnce();
+    settings.set("uiSoundVolume", 0.5);
+    const target = { kind: "create" as const, id, nodeId: "sound", source: preset.source };
+    host.updateMotion({ sequence: 1, target, config: { ...config, buttonSound: "confirm" } });
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, repeat: true }));
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(play).toHaveBeenLastCalledWith("confirm", 0.5);
+    host.updateMotion({ sequence: 2, target, config: { ...config, buttonSound: undefined } });
+    expect(button.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonSound)).toBe(false);
+    press(button);
+    await scene.destroy();
+    expect(play).toHaveBeenCalledTimes(2);
+  } finally {
+    play.mockRestore();
+  }
 });
 
 it("keeps the old scene until the next backdrop is ready without exposing the placeholder", async () => {
@@ -860,7 +926,7 @@ it("replaces an existing button with one pulsing frame, even while waiting for i
   const emit = vi.fn(async () => {});
   host = new DocumentPlayableSurfaceHost(document, async () => ({ mount: () => undefined }));
   const target = { kind: "create" as const, id: "choice", nodeId: "scene", source: "nodes/scene/index.html:1:7" };
-  const html = `<main><button id="choice" data-signal="next" data-putenggame-button-preset
+  const html = `<main data-putenggame-no-input-mode="continue"><button id="choice" data-signal="next" data-putenggame-button-preset
     data-putenggame-button-theme="industrial" data-putenggame-button-variant="option"
     data-putenggame-motion="button-feedback" data-putenggame-system-art>Continue</button></main>`;
   await host.mountNode({ id: "scene", html, css: "", javascript: "", inputs: [] }, {

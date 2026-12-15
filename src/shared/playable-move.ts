@@ -232,9 +232,16 @@ export function setPlayableElementTranslate(
 
 /** The local override leaves the author's font shorthand and responsive sizes intact. */
 export const PLAYABLE_TEXT_SIZE = "--putenggame-text-size";
+/** Per-element text overrides written by the scene editor. */
+export const PLAYABLE_TEXT_COLOR = "--putenggame-text-color";
+export const PLAYABLE_TEXT_STROKE = "--putenggame-text-stroke";
+export const PLAYABLE_TEXT_STROKE_COLOR = "--putenggame-text-stroke-color";
 
 export type PlayableElementStyleProperty =
   | typeof PLAYABLE_TEXT_SIZE
+  | typeof PLAYABLE_TEXT_COLOR
+  | typeof PLAYABLE_TEXT_STROKE
+  | typeof PLAYABLE_TEXT_STROKE_COLOR
   | "font-family"
   | "font"
   | "font-size"

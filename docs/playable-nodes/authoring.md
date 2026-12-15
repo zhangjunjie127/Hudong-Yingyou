@@ -626,10 +626,15 @@ always returns to **Play**.
   together. It starts with an empty groove. The red fill follows the handle in
   both directions. Releasing short of the opposite end resets the handle,
   clears the fill, and takes the incorrect exit. Releasing at the opposite end
-  takes the correct exit. **Play without input** does not suppress a connected
+  takes the correct exit. Legacy automatic scenes still take a connected
   incorrect swipe exit. Floating swipe buttons move
   the button itself and hide the rail and handle.
   Expanding hint and each navigation action remain distinct.
+- **Button sound** is set per button. Choose **No sound** (the default) or
+  preview a built-in Soft tap, Pop, Switch, Chime, or Confirm, then apply the
+  selection. Each press plays once. No audio file is needed. The player uses
+  the interface sound settings. Applying a button's appearance to other buttons
+  leaves their sounds unchanged.
 - **Apply appearance to same button type** copies the selected button’s saved
   appearance across the project. Options with a declared signal match other
   options; buttons without one match other such buttons. A swipe button’s rail
@@ -677,7 +682,9 @@ the selection panel. Click the scene to resume editing. During playback a
 button and all its layers appear at the start time and hide at the end time.
 Leave a choice's **Hide at** fields blank or set them to **0:00** to clear
 its deadline. It remains clickable from its start time through the last frame
-and after playback ends. Each choice has its own deadline. **Wait for input** does not
+and after playback ends. Each choice has its own deadline. Interactive scenes
+wait for input by default. Video-only scenes keep playing, and explicit
+automatic playback in existing projects is preserved. Playback does not
 pause on an open-ended choice while other controls in the same step still
 have scheduled appearances or deadlines. Seeking across a deadline
 does not count as a missed swipe. Re-entering its time window resets the swipe.
@@ -1081,10 +1088,17 @@ system.
 
 
 In the scene editor, use **Select** to pick a title, paragraph, subtitle text
-element, or button. **Font size** changes just that element and saves the
-change immediately. **Default size** restores its original styling. Only an
-explicit **Apply button appearance** copies the size to matching buttons.
-Text embedded in video or image pixels is not a selectable scene element.
+element, or button. **Font**, **Font size**, **Text color**, and **Outline**
+change just that element and save immediately. Choose **Default font**,
+**Default size**, clear the color, or choose **No outline** to restore the
+element's original styling. Outline uses a continuous sixteen-direction
+zero-blur text shadow so it survives web and video export without diagonal
+gaps. **Source Han Sans**, **Source Han Serif**, and **LXGW WenKai** are
+embedded in the app under SIL OFL 1.1, so exported scenes do not depend on the
+viewer's system fonts. Only an explicit **Apply button appearance** copies
+these settings to matching buttons. A project-wide font still overrides the
+per-element font. Text embedded in video or image pixels is not a selectable
+scene element.
 
 Button text accepts explicit line breaks. Image presets keep the artwork's
 dimensions when the label changes. On the built-in Industrial option image,

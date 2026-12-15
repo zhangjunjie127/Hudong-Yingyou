@@ -154,7 +154,7 @@ export async function addPlayableNode(
     // Without a title the starter text keeps the Preset's own wording.
     const starter = preset.source(request.title ? title : preset.label);
     const starterHtml =
-      setPlayableNoInputMode(starter.html, "continue") ?? starter.html;
+      setPlayableNoInputMode(starter.html, "wait") ?? starter.html;
     // The first Node of an empty project becomes its Start.
     const graph = withPlayableEntry({
       ...codebase.graph,
@@ -251,7 +251,7 @@ export async function importPlayableScript(
       };
       const starter = preset.source(scene.title);
       sources[source.html] =
-        setPlayableNoInputMode(starter.html, "continue") ?? starter.html;
+        setPlayableNoInputMode(starter.html, "wait") ?? starter.html;
       sources[source.css] = starter.css;
       sources[source.javascript] = starter.javascript;
       graph.initialState = { ...preset.initialState, ...graph.initialState };

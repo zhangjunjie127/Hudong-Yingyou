@@ -418,6 +418,23 @@ describe("pick protocol messages", () => {
       }),
     ).toBe(true);
     expect(
+      isPlayableHostMessage({
+        kind: "putenggame:playable:text-style",
+        instanceId: "a",
+        command: {
+          sequence: 2,
+          pick: {
+            nodeId: "menu",
+            cssPath: "p#caption",
+            tag: "p",
+            source: "nodes/menu/index.html:1:1",
+          },
+          property: "textStrokeColor",
+          value: "#000000",
+        },
+      }),
+    ).toBe(true);
+    expect(
       isPlayableFrameMessage({
         kind: "putenggame:playable:seen",
         instanceId: "a",
@@ -1634,9 +1651,35 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
       property: "fontSize",
       value: "24px",
     });
+    host.updateTextStyle({
+      sequence: 3,
+      pick: stylePick,
+      property: "textColor",
+      value: "#ff3366",
+    });
+    host.updateTextStyle({
+      sequence: 4,
+      pick: stylePick,
+      property: "textStroke",
+      value: "3px",
+    });
+    host.updateTextStyle({
+      sequence: 5,
+      pick: stylePick,
+      property: "textStrokeColor",
+      value: "#000000",
+    });
     expect(styled.style.fontFamily).toBe("Arial");
     expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("24px");
-    host.updateTextStyle({ sequence: 3, pick: stylePick, property: "fontSize", value: "" });
+    expect(styled.style.getPropertyValue("--putenggame-text-color")).toBe("#ff3366");
+    expect(styled.style.getPropertyValue("--putenggame-text-stroke")).toBe("3px");
+    expect(styled.style.getPropertyValue("--putenggame-text-stroke-color")).toBe("#000000");
+    const sandboxStyle = surface.shadowRoot!.querySelector("style")?.textContent ?? "";
+    expect(
+      sandboxStyle.match(/var\(--putenggame-text-stroke-color, #000\)/g),
+    ).toHaveLength(16);
+    expect(sandboxStyle).toContain("calc(var(--putenggame-text-stroke) * 0.7071)");
+    host.updateTextStyle({ sequence: 6, pick: stylePick, property: "fontSize", value: "" });
     expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("");
     expect(styled.style.fontFamily).toBe("Arial");
     expect(onTextSelect).toHaveBeenLastCalledWith(

@@ -18,6 +18,7 @@ import {
   type PlayableSaveStore,
 } from "../shared/playable-runtime.js";
 import { DocumentPlayableSurfaceHost } from "../shared/playable-sandbox.js";
+import { playableEmbeddedFontCss } from "../shared/playable-embedded-fonts.js";
 import { createFrameVideo } from "./playable-frame-video.js";
 import { translateSandboxTextNodes } from "./playable-sandbox-language.js";
 import { attachDemoSurface } from "./demo-surface.js";
@@ -335,6 +336,10 @@ async function startSession(
       message.instanceId,
       message.settings,
     );
+    const fontStyle = document.createElement("style");
+    fontStyle.dataset.playableEmbeddedFont = "";
+    fontStyle.textContent = playableEmbeddedFontCss((id) => assetUrls[id]);
+    document.head.append(fontStyle);
     document.documentElement.toggleAttribute("data-demo-render", !!demoPort);
     const host = new DocumentPlayableSurfaceHost(document);
     if (demoPort) host.setPlayerPaused(true);
@@ -390,6 +395,7 @@ async function startSession(
       saveStore,
       settingsStore,
       assetUrls,
+      fontStyle,
       pendingAssets,
       stream,
       disposeLanguage,
@@ -483,6 +489,7 @@ async function disposeSession(): Promise<void> {
     pending.reject(new Error("The preview closed before Assets loaded."));
   current.pendingAssets.clear();
   current.disposeLanguage();
+  current.fontStyle.remove();
   await current.runtime.dispose();
   current.host.destroy();
   for (const pending of pendingElementPaste.values())
@@ -614,6 +621,7 @@ interface SandboxSession {
   saveStore: ParentSaveStore;
   settingsStore: ParentSettingsStore;
   assetUrls: Record<string, string>;
+  fontStyle: HTMLStyleElement;
   pendingAssets: Map<
     string,
     { resolve: () => void; reject: (error: Error) => void }

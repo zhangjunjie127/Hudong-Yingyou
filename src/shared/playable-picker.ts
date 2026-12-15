@@ -34,6 +34,10 @@ export interface PlayablePickResult {
   fontFamily?: string;
   /** Undefined for containers/media; empty for text using its original size. */
   fontSize?: string;
+  /** Per-element overrides; empty means the text keeps its authored styling. */
+  textColor?: string;
+  textStroke?: string;
+  textStrokeColor?: string;
   tag: string;
   /** The element shows media: an image, a video, or a `data-media` slot for one. */
   media?: true;

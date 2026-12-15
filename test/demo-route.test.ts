@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { NodePlayerDefinition } from "../src/shared/playable-player-protocol.js";
 import { isStoryDownloadFormat } from "../src/shared/story-download-formats.js";
-import { demoClips, demoOutputSize, demoRoute, demoSourceFrames } from "../src/renderer/demo-route.js";
+import { demoClips, demoOutputSize, demoRoute, demoSourceFrames, writeDemoButtonSound } from "../src/renderer/demo-route.js";
+import { BUTTON_SOUNDS, BUTTON_SOUND_RATE, buttonSoundSamples } from "../src/shared/playable-button-sound.js";
 import { createNodeGraphFixture } from "./playable-fixture.js";
 
 function story(menu: string, lobby = "", archive = ""): NodePlayerDefinition {
@@ -20,6 +21,29 @@ const swipe = `<button data-signal="inspect" data-putenggame-motion="swipe-butto
   style="--putenggame-appear-at: 1500ms; --putenggame-disappear-at: 2s">Go</button>`;
 
 describe("MP4 walkthrough", () => {
+  it("keeps the built-in tones distinct and aligned with presses across audio blocks", () => {
+    const rate = BUTTON_SOUND_RATE;
+    const tones = BUTTON_SOUNDS.map(buttonSoundSamples);
+    expect(new Set(tones.map((pcm) => pcm[100])).size).toBe(tones.length);
+    for (const pcm of tones) {
+      expect(pcm.some((value) => Math.abs(value) > 0.1)).toBe(true);
+      expect(pcm.every((value) => Math.abs(value) < 1)).toBe(true);
+    }
+    const game = story(swipe.replace("<button", '<button data-putenggame-button-sound="confirm"'));
+    const action = demoRoute(game)[0]!.exit!;
+    expect(action.buttonSound).toBe("confirm");
+    const full = new Float32Array(rate * 2);
+    writeDemoButtonSound(action, 0, full);
+    expect(full.slice(0, rate * 0.55).every((sample) => sample === 0)).toBe(true);
+    expect(full.slice(rate * 0.55).some((sample) => sample !== 0)).toBe(true);
+    const partial = new Float32Array(rate);
+    writeDemoButtonSound(action, rate * 0.6, partial);
+    expect(partial.every((v, i) => v === full[i + rate * 0.6])).toBe(true);
+    const muted = new Float32Array(rate);
+    writeDemoButtonSound({ ...action, buttonSound: undefined }, 0, muted);
+    expect(muted.every((sample) => sample === 0)).toBe(true);
+  });
+
   it("keeps the sharpest visible movie resolution while preserving the scene framing", () => {
     const scene = { width: 1280, height: 720 };
     expect(demoOutputSize(scene, [scene, { width: 2560, height: 1440 }, { width: 1920, height: 1080 }]))

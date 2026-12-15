@@ -11,6 +11,7 @@ import {
 import type { PlayableSourceLocation } from "./playable-text-edit.js";
 import type { PlayableNodeContext } from "./playable-nodes.js";
 import { playableButtonArt } from "./playable-button-art.js";
+import { isButtonSound, type ButtonSound } from "./playable-button-sound.js";
 
 export type PlayableMotionKind =
   | "countdown"
@@ -93,6 +94,7 @@ export interface PlayableMotionConfig {
   duration: number;
   buttonTheme?: PlayableButtonTheme;
   buttonVariant?: PlayableButtonVariant;
+  buttonSound?: ButtonSound;
   buttonShape?: "rectangle" | "circle";
   interaction?: PlayableMotionInteraction;
   requiredCount?: number;
@@ -145,6 +147,7 @@ export const PLAYABLE_MOTION_ATTRIBUTES = {
   buttonShape: "data-putenggame-button-shape",
   buttonTheme: "data-putenggame-button-theme",
   buttonVariant: "data-putenggame-button-variant",
+  buttonSound: "data-putenggame-button-sound",
   continueWithoutInput: "data-putenggame-continue-without-input",
   noInputMode: "data-putenggame-no-input-mode",
   asset: "data-putenggame-button-asset",
@@ -415,6 +418,7 @@ export function parsePlayableMotionConfig(
   const buttonVariant = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
   );
+  const buttonSound = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonSound);
   const ringAssetId = element.getAttribute(
     PLAYABLE_MOTION_ATTRIBUTES.ringAsset,
   );
@@ -565,6 +569,7 @@ export function parsePlayableMotionConfig(
     ...(buttonVariant
       ? { buttonVariant: buttonVariant as PlayableButtonVariant }
       : {}),
+    ...(isButtonSound(buttonSound) ? { buttonSound } : {}),
   };
 }
 
@@ -3638,6 +3643,9 @@ export function motionAttributes(config: PlayableMotionConfig): string {
       ? [
           `${PLAYABLE_MOTION_ATTRIBUTES.buttonVariant}="${config.buttonVariant}"`,
         ]
+      : []),
+    ...(isButtonSound(config.buttonSound)
+      ? [`${PLAYABLE_MOTION_ATTRIBUTES.buttonSound}="${config.buttonSound}"`]
       : []),
   ].join(" ");
 }

@@ -1,6 +1,8 @@
 import type { NodePlayerDefinition } from "../shared/playable-player-protocol.js";
 import type { PlayableNode } from "../shared/playable-nodes.js";
-import { PLAYABLE_MOTION_ATTRIBUTES as attrs, parsePlayableMotionConfig } from "../shared/playable-motion.js";
+import { PLAYABLE_MOTION_ATTRIBUTES as attrs, parsePlayableMotionConfig, playableNoInputMode } from "../shared/playable-motion.js";
+import { BUTTON_SOUND_RATE, buttonSoundSamples, type ButtonSound } from "../shared/playable-button-sound.js";
+import { DEFAULT_PLAYABLE_GAME_SETTINGS } from "../shared/playable-settings.js";
 import { parseDelaySeconds, parseOptionalTimingSeconds } from "../shared/playable-sandbox.js";
 
 export const demoSelector = 'button, [role="button"], [data-signal], [data-putenggame-motion-mode="interactive"]';
@@ -14,6 +16,7 @@ export interface DemoControl {
   start: number;
   end?: number;
   gesture: "tap" | "swipe" | "hold";
+  buttonSound?: ButtonSound;
   count: number;
   duration: number;
 }
@@ -49,6 +52,7 @@ function readControls(node: PlayableNode, html: string) {
     const timing = button.closest<HTMLElement>("[style*='--putenggame-appear-at'], [style*='--putenggame-disappear-at']")?.style;
     controls.push({
       index, signal, back, gesture, count,
+      buttonSound: motion?.buttonSound,
       label: button.textContent?.trim() || button.getAttribute("aria-label") || signal,
       failure: motion?.timeoutSignal,
       start: back ? 0 : parseDelaySeconds(timing?.getPropertyValue("--putenggame-appear-at") ?? ""),
@@ -56,7 +60,7 @@ function readControls(node: PlayableNode, html: string) {
       duration: gesture === "hold" ? motion?.duration ?? 1 : gesture === "swipe" ? 0.85 : count * 0.34,
     });
   }
-  return { controls, wait: !!template.content.querySelector(`[${attrs.noInputMode}="wait"]`) };
+  return { controls, wait: playableNoInputMode(html) !== "continue" };
 }
 
 /** Reserve later routes' shared tails until all the alternatives have played. */
@@ -117,6 +121,21 @@ export function demoRoute({ graph, compiled }: NodePlayerDefinition): DemoSegmen
 }
 
 export const DEMO_ANIMATION_FPS = 30;
+export const DEMO_PRESS_DELAY = 0.55;
+
+/** Gesture clips freeze the movie audio. Align each tap with its pressed frame. */
+export function writeDemoButtonSound(action: DemoAction, blockOffset: number, channel: Float32Array): void {
+  if (!action.buttonSound) return;
+  const pcm = buttonSoundSamples(action.buttonSound);
+  const taps = action.gesture === "tap" ? action.count : 1;
+  for (let i = 0; i < taps; i++) {
+    const press = DEMO_PRESS_DELAY + i * action.duration / taps;
+    const start = Math.round(press * BUTTON_SOUND_RATE) - blockOffset;
+    const end = Math.min(channel.length, start + pcm.length);
+    for (let j = Math.max(0, start); j < end; j++)
+      channel[j] = pcm[j - start] * DEFAULT_PLAYABLE_GAME_SETTINGS.uiSoundVolume;
+  }
+}
 type Size = { width: number; height: number };
 
 /** Match the largest visible source crop without changing the project's cover framing. */
@@ -153,7 +172,7 @@ export function demoClips(segment: DemoSegment, videoDuration?: number): DemoCli
     const preferred = action.back || (action === segment.exit && !segment.wait) ? duration : action.start + 0.6;
     const at = Math.max(action.start, Math.min(lastVisible, Math.max(playhead, Math.min(duration, preferred))));
     playTo(at);
-    const frames = Math.ceil((0.55 + action.duration + 0.22) * DEMO_ANIMATION_FPS);
+    const frames = Math.ceil((DEMO_PRESS_DELAY + action.duration + 0.22) * DEMO_ANIMATION_FPS);
     clips.push({ action, time: at, duration: frames / DEMO_ANIMATION_FPS, moving: false });
   }
   if (!segment.exit && !segment.revisit) playTo(duration);

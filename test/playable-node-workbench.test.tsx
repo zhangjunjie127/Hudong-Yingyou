@@ -125,9 +125,8 @@ it("localizes motion controls in Chinese while keeping English source labels", (
   ).toBe("未连接剧情出口，按键可播放但不会跳转。");
   expect(translateText("Scene settings", "zh-CN")).toBe("场景设置");
   expect(translateText("Scene playback settings", "zh-CN")).toBe("场景播放设置");
-  expect(translateText("Interaction mode", "zh-CN")).toBe("互动方式");
-  expect(translateText("Play without input", "zh-CN")).toBe("无需操作播放");
-  expect(translateText("Wait for input to play", "zh-CN")).toBe("等待操作播放");
+  expect(t("playableWorkbench.buttonSound", { lng: "zh-CN" })).toBe("按钮音效");
+  expect(t("playableWorkbench.previewButtonSound", { lng: "zh-CN" })).toBe("试听音效");
   expect(translateText("Button settings", "zh-CN")).toBe("按键设置");
   expect(translateText("Add video/image", "zh-CN")).toBe("添加视频/图片");
   expect(translateText("Add video/image (background video)", "zh-CN")).toBe(
@@ -1416,7 +1415,6 @@ it("offers motion presets and applies the chosen interaction mode", async () => 
 });
 
 it("removes global font controls while keeping shared exits and scene controls", async () => {
-  const onNoInputModeChange = vi.fn();
   await act(async () =>
     root.render(
       <PreviewToolbar
@@ -1436,10 +1434,8 @@ it("removes global font controls while keeping shared exits and scene controls",
             uploading={false}
             canSetBackdrop
             canRemoveBackdrop
-            noInputMode={undefined}
             onChoose={vi.fn()}
             onRemoveBackdrop={vi.fn()}
-            onNoInputModeChange={onNoInputModeChange}
           />
         }
       />,
@@ -1466,8 +1462,9 @@ it("removes global font controls while keeping shared exits and scene controls",
       (item) => item.textContent,
     ),
   ).toEqual(["（秒）"]);
-  expect(container.querySelector('[aria-label="互动方式"]')?.textContent).toContain("无需操作播放");
-  expect(container.querySelector('[aria-label="互动方式"]')?.textContent).toContain("等待操作播放");
+  expect(container.textContent).not.toContain("无需操作播放");
+  expect(container.textContent).not.toContain("等待操作播放");
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="按钮音效"]')?.value).toBe("");
   expect(container.textContent).not.toContain("全局按键音效");
   expect(container.querySelector('[aria-label="背景视频播放"]')).toBeNull();
   expect(container.querySelector('.playable-video-end-auto-advance')).toBeNull();
@@ -1506,21 +1503,11 @@ it("removes global font controls while keeping shared exits and scene controls",
   expect(removeBackgroundButton?.parentElement).toBe(mediaGroups[0]);
   const backgroundVideoButton =
     mediaGroups[0].querySelector<HTMLButtonElement>("button");
-  expect(backgroundVideoButton?.nextElementSibling?.textContent).toBe(
-    "互动方式",
-  );
-  const noInputOptions = [
-    ...container.querySelectorAll<HTMLInputElement>(
-      ".playable-no-input-options input[type=radio]",
-    ),
-  ];
-  expect(noInputOptions).toHaveLength(2);
-  expect(noInputOptions.some((input) => input.checked)).toBe(false);
-  await act(async () => noInputOptions[1].click());
-  expect(onNoInputModeChange).toHaveBeenCalledWith("wait");
+  expect(backgroundVideoButton?.nextElementSibling).toBe(removeBackgroundButton);
+  expect(container.querySelector('[aria-label="互动方式"]')).toBeNull();
 });
 
-it("keeps scene interaction settings visible without a background video", async () => {
+it("omits interaction mode even without a background video", async () => {
   await act(async () =>
     root.render(
       <MediaMenu
@@ -1528,21 +1515,15 @@ it("keeps scene interaction settings visible without a background video", async 
         uploading={false}
         canSetBackdrop
         canRemoveBackdrop={false}
-        noInputMode="continue"
         onChoose={vi.fn()}
         onRemoveBackdrop={vi.fn()}
-        onNoInputModeChange={vi.fn()}
       />,
     ),
   );
 
   expect(container.querySelector('[aria-label="背景视频播放"]')).toBeNull();
-  expect(container.querySelector('[aria-label="互动方式"]')).not.toBeNull();
-  expect(
-    container.querySelector(".playable-no-input-hint")?.classList.contains(
-      "is-placeholder",
-    ),
-  ).toBe(true);
+  expect(container.querySelector('[aria-label="互动方式"]')).toBeNull();
+  expect(container.querySelector(".playable-no-input-hint")).toBeNull();
 });
 
 it("configures a source-backed ring countdown and offers the shared asset picker", async () => {
@@ -1689,6 +1670,48 @@ it("configures consecutive clicks and an exit for the bouncing click preset", as
     }),
     true,
   );
+});
+
+it("stages built-in sounds independently and restores or clears each button's selection", async () => {
+  const onApply = vi.fn(async (_motion: PlayableMotionConfig) => {});
+  function renderButton(id: string, sound?: PlayableMotionConfig["buttonSound"]) {
+    return root.render(<PreviewToolbar
+      tool="select" disabled={false} picks={1}
+      motionSelection={{
+        nodeId: "start", source: "nodes/start/index.html:1:1", cssPath: `button#${id}`,
+        tag: "button", text: id, signal: "next", box: { x: 0, y: 0, width: 100, height: 40 },
+        motion: { kind: "button-feedback", mode: "visual", duration: 0.1, feedback: "hover-press", buttonSound: sound },
+      }}
+      motionSignals={[{ id: "next", label: "Next" }]}
+      mediaState={{ currentTime: 0, duration: 30, paused: true }}
+      onMediaCommand={vi.fn()} onDeleteSelected={vi.fn()} onInteractionTiming={vi.fn()}
+      onApplyMotion={onApply} onTool={vi.fn()}
+    />);
+  }
+  await act(async () => renderButton("first"));
+  const select = () => container.querySelector<HTMLSelectElement>('select[aria-label="按钮音效"]')!;
+  const preview = container.querySelector<HTMLButtonElement>('button[aria-label="试听音效"]')!;
+  const choose = (id: string) => act(async () => {
+    select().value = id;
+    select().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const apply = () => act(async () => container.querySelector<HTMLButtonElement>(".playable-preview-motion-apply-button")!.click());
+  expect([...select().options].map((option) => option.textContent)).toEqual(
+    ["无音效", "轻触", "气泡", "机械开关", "清铃", "确认"],
+  );
+  expect(preview.disabled).toBe(true);
+  await choose("chime");
+  expect(preview.disabled).toBe(false);
+  expect(onApply).not.toHaveBeenCalled();
+  await apply();
+  expect(onApply.mock.calls.at(-1)![0].buttonSound).toBe("chime");
+  await act(async () => renderButton("second"));
+  expect(select().value).toBe("");
+  await act(async () => renderButton("first", "chime"));
+  expect(select().value).toBe("chime");
+  await choose("");
+  await apply();
+  expect(onApply.mock.calls.at(-1)![0].buttonSound).toBeUndefined();
 });
 
 it("stages a button feedback preset until it is applied to the selection", async () => {
@@ -2275,6 +2298,7 @@ it("resizes or removes the selected progress image without removing its motion",
             duration: 5,
             barAssetId: "progress-image",
             barAssetScale: 150,
+            barLayer: "bottom",
           },
           box: { x: 0, y: 0, width: 100, height: 40 },
         }}
@@ -2291,29 +2315,9 @@ it("resizes or removes the selected progress image without removing its motion",
   const assetRow = container.querySelector(
     ".playable-preview-motion-asset-row",
   )!;
-  expect(
-    assetRow.querySelector(
-      'button[aria-label="进度条移至底层"]',
-    ),
-  ).not.toBeNull();
-  expect(
-    assetRow.querySelector(
-      'button[aria-label="进度条移至顶层"]',
-    ),
-  ).not.toBeNull();
-  expect(
-    assetRow.querySelector(".playable-preview-motion-layer-actions"),
-  ).not.toBeNull();
-  expect(
-    container.querySelectorAll(".playable-preview-motion-layer-actions"),
-  ).toHaveLength(1);
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(
-        'button[aria-label="进度条移至底层"]',
-      )
-      ?.click(),
-  );
+  expect(assetRow.querySelector('button[aria-label="进度条移至底层"]')).toBeNull();
+  expect(assetRow.querySelector('button[aria-label="进度条移至顶层"]')).toBeNull();
+  expect(container.querySelector(".playable-preview-motion-layer-actions")).toBeNull();
   const size = container.querySelector<HTMLInputElement>(
     '[aria-label="进度图片大小"]',
   )!;
@@ -3328,7 +3332,7 @@ it("removes button background-image sizing controls and keeps element scaling", 
 });
 
 it("sizes only the selected text, independently of button scaling", async () => {
-  const onFontSize = vi.fn();
+  const onTextStyle = vi.fn();
   const select = async (tag: string, text: string, fontSize?: string) => {
     const pick = {
       nodeId: "start", source: "nodes/start/index.html:1:1",
@@ -3348,7 +3352,7 @@ it("sizes only the selected text, independently of button scaling", async () => 
           onDeleteSelected={vi.fn()}
           onInteractionTiming={vi.fn()}
           onApplyMotion={vi.fn(async () => {})}
-          onFontSize={onFontSize}
+          onTextStyle={onTextStyle}
           onTool={vi.fn()}
         />,
       ),
@@ -3362,20 +3366,89 @@ it("sizes only the selected text, independently of button scaling", async () => 
     size()!.value = "32px";
     size()!.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(onFontSize).toHaveBeenCalledExactlyOnceWith(button, "32px");
+  expect(onTextStyle).toHaveBeenCalledExactlyOnceWith(button, "fontSize", "32px");
   const title = await select("h1", "Title", "42px");
   expect(size()?.value).toBe("42px");
   await act(async () => {
     size()!.value = "";
     size()!.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(onFontSize).toHaveBeenLastCalledWith(title, "");
+  expect(onTextStyle).toHaveBeenLastCalledWith(title, "fontSize", "");
   await select("p", "Subtitle", "20px");
   expect(size()?.value).toBe("20px");
   await select("img", "");
   expect(size()).toBeNull();
   await select("main", "All text inside the scene");
   expect(size()).toBeNull();
+});
+
+it("edits font, text color and outline of only the selected text", async () => {
+  const onTextStyle = vi.fn();
+  const pick = {
+    nodeId: "start", source: "nodes/start/index.html:1:1",
+    cssPath: "h1", tag: "h1", text: "Title", fontSize: "24px",
+    fontFamily: "serif", textColor: "#ff0000",
+    textStroke: "2px", textStrokeColor: "#000000",
+    box: { x: 0, y: 0, width: 180, height: 48 },
+  };
+  await act(async () =>
+    root.render(
+      <PreviewToolbar
+        tool="select"
+        disabled={false}
+        picks={1}
+        motionSelection={pick}
+        motionSignals={[]}
+        mediaState={{ currentTime: 0, duration: 30, paused: true }}
+        onMediaCommand={vi.fn()}
+        onDeleteSelected={vi.fn()}
+        onInteractionTiming={vi.fn()}
+        onApplyMotion={vi.fn(async () => {})}
+        onTextStyle={onTextStyle}
+        onTool={vi.fn()}
+      />,
+    ),
+  );
+  const font = () => container.querySelector<HTMLSelectElement>('select[aria-label="选择字体"]');
+  expect(font()?.value).toBe("serif");
+  expect(font()?.querySelector('option[value="Puteng Sans SC, sans-serif"]')?.textContent).toBe("思源黑体");
+  expect(font()?.querySelector('option[value="Puteng Serif SC, serif"]')?.textContent).toBe("思源宋体");
+  expect(font()?.querySelector('option[value="Puteng Kai SC, serif"]')?.textContent).toBe("霞鹜文楷");
+  await act(async () => {
+    font()!.value = "monospace";
+    font()!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onTextStyle).toHaveBeenLastCalledWith(pick, "fontFamily", "monospace");
+
+  const setColor = (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const color = () => container.querySelector<HTMLInputElement>('input[aria-label="选择字色"]');
+  expect(color()?.value).toBe("#ff0000");
+  await act(async () => {
+    setColor(color()!, "#00ff00");
+  });
+  expect(onTextStyle).toHaveBeenLastCalledWith(pick, "textColor", "#00ff00");
+
+  const width = () => container.querySelector<HTMLSelectElement>('select[aria-label="描边粗细"]');
+  expect(width()?.value).toBe("2px");
+  await act(async () => {
+    width()!.value = "4px";
+    width()!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onTextStyle).toHaveBeenLastCalledWith(pick, "textStroke", "4px");
+
+  const strokeColor = () => container.querySelector<HTMLInputElement>('input[aria-label="选择描边颜色"]');
+  await act(async () => {
+    setColor(strokeColor()!, "#ffffff");
+  });
+  expect(onTextStyle).toHaveBeenLastCalledWith(pick, "textStrokeColor", "#ffffff");
+
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="恢复默认"]')!.click();
+  });
+  expect(onTextStyle).toHaveBeenLastCalledWith(pick, "textColor", "");
 });
 
 it("keeps the selected element's proportional scale visible and commits it", async () => {

@@ -11,7 +11,6 @@ import {
 import {
   ArrowRight,
   ArrowLeft,
-  ArrowUp,
   Film,
   Image,
   ImageOff,
@@ -25,7 +24,7 @@ import {
   Pause,
   Play,
   RotateCcw,
-  ArrowDownToLine,
+  Volume2,
   Trash2,
   X,
   type IconComponent,
@@ -54,12 +53,11 @@ import type {
   PlayablePreviewOptions,
   PlayableTextEdit,
   PlayableTextStyleCommand,
+  PlayableTextStyleProperty,
   PlayableTransformEdit,
 } from "../shared/playable-player-protocol.js";
-import type {
-  PlayableButtonAction,
-  PlayableNoInputMode,
-} from "../shared/playable-motion.js";
+import type { PlayableButtonAction } from "../shared/playable-motion.js";
+import { BUTTON_SOUNDS, isButtonSound, playButtonSound, type ButtonSound } from "../shared/playable-button-sound.js";
 import type { PlayablePickResult } from "../shared/playable-picker.js";
 import { playableButtonArt } from "../shared/playable-button-art.js";
 import type { NodeRuntimeSnapshot } from "../shared/playable-runtime.js";
@@ -140,6 +138,16 @@ const FONT_SIZES = [
   8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28,
   30, 32, 34, 36, 38, 40, 42, 44, 48, 52, 56, 60, 64, 72, 80, 96, 112, 128,
 ].map((size) => `${size}px`);
+const TEXT_FONT_FAMILIES = [
+  { value: "", labelKey: "defaultFont" },
+  { value: "sans-serif", labelKey: "fontSans" },
+  { value: "serif", labelKey: "fontSerif" },
+  { value: "monospace", labelKey: "fontMonospace" },
+  { value: "Puteng Sans SC, sans-serif", labelKey: "fontHei" },
+  { value: "Puteng Serif SC, serif", labelKey: "fontSong" },
+  { value: "Puteng Kai SC, serif", labelKey: "fontKai" },
+] as const;
+const TEXT_STROKE_WIDTHS = ["1px", "2px", "3px", "4px", "6px"] as const;
 const NODE_PREVIEW_PAUSE_MENU_ITEMS = ["continue", "story-map", "exit"] as const;
 
 interface OpenFilePickerHandle {
@@ -215,7 +223,7 @@ export function PlayableNodeWorkbench({
   onAskAgent,
   onSendToAgent,
   onWriteText,
-  onWriteFontSize,
+  onWriteTextStyle,
   onWriteElementCopies,
   onHistoryCommand,
   elementClipboardCommand,
@@ -241,9 +249,7 @@ export function PlayableNodeWorkbench({
   onAddAsset,
   onSetBackdrop,
   onRemoveBackdrop,
-  onWriteNoInputMode,
   backdrop,
-  noInputMode,
   onPlayFromHere,
   onChatContextChange,
 }: {
@@ -261,7 +267,11 @@ export function PlayableNodeWorkbench({
   onSendToAgent?: (text: string, contexts: PromptContext[]) => Promise<boolean>;
   /** Writes a text edit back to surface HTML; resolves false when it cannot be made in place. */
   onWriteText: (edit: PlayableTextEdit) => Promise<boolean>;
-  onWriteFontSize: (pick: PlayablePickResult, value: string) => Promise<boolean>;
+  onWriteTextStyle: (
+    pick: PlayablePickResult,
+    property: PlayableTextStyleProperty,
+    value: string,
+  ) => Promise<boolean>;
   /** Persists copied preview elements and returns each new source location. */
   onWriteElementCopies: (
     copies: PlayableElementCopy[],
@@ -351,12 +361,8 @@ export function PlayableNodeWorkbench({
    * takes back; resolves false when there is no background to clear.
    */
   onRemoveBackdrop?: () => Promise<boolean>;
-  onWriteNoInputMode: (
-    mode: PlayableNoInputMode | undefined,
-  ) => Promise<boolean>;
   /** Whether the Scene's background shows anything yet; unset when the editor cannot set it. */
   backdrop?: "missing" | "set";
-  noInputMode: PlayableNoInputMode | undefined;
   /** Opens a Playtest that starts at this Scene. */
   onPlayFromHere?: (start: PlaytestStart) => void;
   onChatContextChange?: (state: PlayableChatState | undefined) => void;
@@ -640,19 +646,34 @@ export function PlayableNodeWorkbench({
     [onAskAgent, onSendToAgent, showToast],
   );
 
-  const changeFontSize = (pick: PlayablePickResult, value: string) => {
-    if (!pick.source || value === (pick.fontSize ?? "")) return;
+  const changeTextStyle = (
+    pick: PlayablePickResult,
+    property: PlayableTextStyleProperty,
+    value: string,
+  ) => {
+    const current =
+      property === "fontFamily" ? pick.fontFamily ?? "" :
+      property === "fontSize" ? pick.fontSize ?? "" :
+      property === "textColor" ? pick.textColor ?? "" :
+      property === "textStroke" ? pick.textStroke ?? "" :
+      pick.textStrokeColor ?? "";
+    if (!pick.source || value === current) return;
     const key = playablePickKey(pick);
     setTextStyleCommand({
-      sequence: ++textStyleSequence.current, pick, property: "fontSize", value,
+      sequence: ++textStyleSequence.current, pick, property, value,
     });
-    setPicks((current) => current.map((item) =>
-      playablePickKey(item) === key ? { ...item, fontSize: value } : item,
-    ));
+    setPicks((items) => items.map((item) => {
+      if (playablePickKey(item) !== key) return item;
+      if (property === "fontFamily") return { ...item, fontFamily: value };
+      if (property === "fontSize") return { ...item, fontSize: value };
+      if (property === "textColor") return { ...item, textColor: value };
+      if (property === "textStroke") return { ...item, textStroke: value };
+      return { ...item, textStrokeColor: value };
+    }));
     moveWriteQueue.current = moveWriteQueue.current.then(async () => {
       const releaseRefreshSkip = reserveRuntimeRefreshSkip();
       try {
-        if (await onWriteFontSize(pick, value)) return;
+        if (await onWriteTextStyle(pick, property, value)) return;
         throw new Error(t("playableWorkbench.errorSaveTextFont"));
       } catch (cause) {
         releaseRefreshSkip();
@@ -1946,34 +1967,6 @@ export function PlayableNodeWorkbench({
     }
   }, [node.id, onRemoveBackdrop, reserveRuntimeRefreshSkip, showToast]);
 
-  const writeNoInputMode = useCallback(
-    async (mode: PlayableNoInputMode) => {
-      const releaseRefreshSkip = reserveRuntimeRefreshSkip();
-      try {
-        if (!(await onWriteNoInputMode(mode))) {
-          releaseRefreshSkip();
-          showToast({
-            tone: "error",
-            text: "Could not save the no-input behavior",
-          });
-          return;
-        }
-        setMediaCommand({
-          command: "no-input-mode",
-          nodeId: node.id,
-          mode,
-        });
-      } catch {
-        releaseRefreshSkip();
-        showToast({
-          tone: "error",
-          text: "Could not save the no-input behavior",
-        });
-      }
-    },
-    [node.id, onWriteNoInputMode, reserveRuntimeRefreshSkip, showToast],
-  );
-
   const preview: PlayablePreviewOptions = {
     policy: "report",
     startNodeId: node.id,
@@ -2080,7 +2073,7 @@ export function PlayableNodeWorkbench({
             picks={picks.length}
             interactionSelection={interactionSelection}
             motionSelection={picks.at(-1)}
-            onFontSize={changeFontSize}
+            onTextStyle={changeTextStyle}
             onPreviewElementScale={previewElementScale}
             onCommitElementScale={commitElementScale}
             motionRingAssetId={
@@ -2179,12 +2172,8 @@ export function PlayableNodeWorkbench({
                 uploadPercent={chooser.uploadPercent}
                 canSetBackdrop={canSetBackdrop}
                 canRemoveBackdrop={canRemoveBackdrop}
-                noInputMode={noInputMode}
                 onChoose={chooser.choose}
                 onRemoveBackdrop={() => void removeBackdrop()}
-                onNoInputModeChange={(mode) =>
-                  void writeNoInputMode(mode)
-                }
               />
             }
             pickerInputs={chooser.fileInputs}
@@ -2441,7 +2430,7 @@ export function PreviewToolbar({
   onEditButtonLabel,
   buttonSignals = [],
   onPreviewElementScale,
-  onFontSize,
+  onTextStyle,
   onCommitElementScale,
   onPreviewMotionBarScale,
   onCommitButtonAssetScale,
@@ -2457,7 +2446,11 @@ export function PreviewToolbar({
   picks: number;
   interactionSelection?: PlayableInteractionSelection;
   motionSelection?: PlayablePickResult;
-  onFontSize?: (pick: PlayablePickResult, value: string) => void;
+  onTextStyle?: (
+    pick: PlayablePickResult,
+    property: PlayableTextStyleProperty,
+    value: string,
+  ) => void;
   motionRingAssetId?: string;
   motionBarAssetId?: string;
   motionSwipeAssetId?: string;
@@ -2839,6 +2832,15 @@ export function PreviewToolbar({
         <small>{t("playableWorkbench.leaveBlankToKeepVisible")}</small>
       </div>
     ) : null;
+  const textStyleSelection =
+    onTextStyle && motionSelection?.fontSize !== undefined &&
+    motionSelection.text?.trim() && !motionSelection.media
+      ? motionSelection
+      : undefined;
+  const selectedFontFamily = textStyleSelection?.fontFamily ?? "";
+  const selectedTextColor = textStyleSelection?.textColor ?? "";
+  const selectedStroke = textStyleSelection?.textStroke ?? "";
+  const selectedStrokeColor = textStyleSelection?.textStrokeColor ?? "";
   const selectedElementScaleControl =
     scaleSelection ? (
       <div className="playable-preview-selected-element-scale">
@@ -2848,23 +2850,110 @@ export function PreviewToolbar({
         >
           {scaleSelection.label}
         </div>
-        {onFontSize && motionSelection?.fontSize !== undefined &&
-        motionSelection.text?.trim() && !motionSelection.media ? (
-          <label>
-            <span>{t("playableWorkbench.fontSize")}</span>
-            <select
-              aria-label={t("playableWorkbench.selectFontSize")}
-              value={motionSelection.fontSize ?? ""}
-              disabled={disabled}
-              onChange={(event) => onFontSize(motionSelection, event.currentTarget.value)}
-            >
-              <option value="">{t("playableWorkbench.defaultFontSize")}</option>
-              {motionSelection.fontSize && !FONT_SIZES.includes(motionSelection.fontSize) ? (
-                <option value={motionSelection.fontSize}>{motionSelection.fontSize}</option>
-              ) : null}
-              {FONT_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-            </select>
-          </label>
+        {textStyleSelection ? (
+          <div className="playable-preview-text-style">
+            <label>
+              <span>{t("playableWorkbench.fontFamily")}</span>
+              <select
+                aria-label={t("playableWorkbench.selectFontFamily")}
+                value={selectedFontFamily}
+                disabled={disabled}
+                onChange={(event) => onTextStyle!(
+                  textStyleSelection, "fontFamily", event.currentTarget.value,
+                )}
+              >
+                {TEXT_FONT_FAMILIES.map((font) => (
+                  <option key={font.labelKey} value={font.value}>
+                    {t(`playableWorkbench.${font.labelKey}` as const)}
+                  </option>
+                ))}
+                {selectedFontFamily &&
+                !TEXT_FONT_FAMILIES.some((font) => font.value === selectedFontFamily) ? (
+                  <option value={selectedFontFamily}>{selectedFontFamily}</option>
+                ) : null}
+              </select>
+            </label>
+            <label>
+              <span>{t("playableWorkbench.fontSize")}</span>
+              <select
+                aria-label={t("playableWorkbench.selectFontSize")}
+                value={textStyleSelection.fontSize ?? ""}
+                disabled={disabled}
+                onChange={(event) => onTextStyle!(
+                  textStyleSelection, "fontSize", event.currentTarget.value,
+                )}
+              >
+                <option value="">{t("playableWorkbench.defaultFontSize")}</option>
+                {textStyleSelection.fontSize &&
+                !FONT_SIZES.includes(textStyleSelection.fontSize) ? (
+                  <option value={textStyleSelection.fontSize}>
+                    {textStyleSelection.fontSize}
+                  </option>
+                ) : null}
+                {FONT_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>{t("playableWorkbench.textColor")}</span>
+              <span className="playable-preview-text-style-color">
+                <input
+                  type="color"
+                  aria-label={t("playableWorkbench.selectTextColor")}
+                  value={selectedTextColor || "#ffffff"}
+                  disabled={disabled}
+                  onChange={(event) => onTextStyle!(
+                    textStyleSelection, "textColor", event.currentTarget.value,
+                  )}
+                />
+                <button
+                  type="button"
+                  disabled={disabled || !selectedTextColor}
+                  title={t("playableWorkbench.resetTextStyle")}
+                  aria-label={t("playableWorkbench.resetTextStyle")}
+                  onClick={() => onTextStyle!(textStyleSelection, "textColor", "")}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            </label>
+            <label>
+              <span>{t("playableWorkbench.textStroke")}</span>
+              <span className="playable-preview-text-style-color">
+                <select
+                  aria-label={t("playableWorkbench.strokeWidth")}
+                  value={selectedStroke}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onTextStyle!(textStyleSelection, "textStroke", value);
+                    if (value && !selectedStrokeColor)
+                      onTextStyle!(textStyleSelection, "textStrokeColor", "#000000");
+                  }}
+                >
+                  <option value="">{t("playableWorkbench.noStroke")}</option>
+                  {TEXT_STROKE_WIDTHS.map((width) => (
+                    <option key={width} value={width}>{width}</option>
+                  ))}
+                  {selectedStroke &&
+                  !TEXT_STROKE_WIDTHS.includes(selectedStroke as typeof TEXT_STROKE_WIDTHS[number]) ? (
+                    <option value={selectedStroke}>{selectedStroke}</option>
+                  ) : null}
+                </select>
+                <input
+                  type="color"
+                  aria-label={t("playableWorkbench.selectStrokeColor")}
+                  value={selectedStrokeColor || "#000000"}
+                  disabled={disabled || !selectedStroke}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onTextStyle!(textStyleSelection, "textStrokeColor", value);
+                    if (!selectedStroke)
+                      onTextStyle!(textStyleSelection, "textStroke", "2px");
+                  }}
+                />
+              </span>
+            </label>
+          </div>
         ) : null}
         <section
           className="playable-preview-element-scale"
@@ -3295,6 +3384,7 @@ function MotionLibraryPopover({
     useState<NonNullable<PlayableMotionConfig["buttonTheme"]>>("system");
   const [buttonVariant, setButtonVariant] =
     useState<PlayableMotionConfig["buttonVariant"]>();
+  const [buttonSound, setButtonSound] = useState<ButtonSound>();
   const [buttonShape, setButtonShape] = useState<"rectangle" | "circle">("rectangle");
   const [swipeStyle, setSwipeStyle] =
     useState<NonNullable<PlayableMotionConfig["swipeStyle"]>>("base");
@@ -3326,7 +3416,7 @@ function MotionLibraryPopover({
   const [barAssetScale, setBarAssetScale] = useState(100);
   const [barAssetOffsetX, setBarAssetOffsetX] = useState(0);
   const [barAssetOffsetY, setBarAssetOffsetY] = useState(0);
-  const [barLayer, setBarLayer] = useState<"bottom" | "top">("top");
+  const barLayer = selection?.motion?.barLayer ?? "top";
   const [pressedAssetId, setPressedAssetId] = useState(sourcePressedAssetId);
   const swipeBehavior: NonNullable<PlayableMotionConfig["swipeBehavior"]> =
     "two-way";
@@ -3381,6 +3471,7 @@ function MotionLibraryPopover({
 
   useEffect(() => {
     const config = selection?.motion;
+    setButtonSound(config?.buttonSound);
     const connected = (id: string | undefined) =>
       id && signals.some((item) => item.id === id) ? id : "";
     if (config) {
@@ -3421,7 +3512,6 @@ function MotionLibraryPopover({
       setBarAssetScale(config.barAssetScale ?? 100);
       setBarAssetOffsetX(config.barAssetOffsetX ?? 0);
       setBarAssetOffsetY(config.barAssetOffsetY ?? 0);
-      setBarLayer(config.barLayer ?? "top");
       setDisappearAfterSwipe(config.disappearAfterSwipe ?? false);
       setFeedback(
         config.feedback ??
@@ -3462,7 +3552,6 @@ function MotionLibraryPopover({
       setBarAssetScale(100);
       setBarAssetOffsetX(0);
       setBarAssetOffsetY(0);
-      setBarLayer("top");
       setDisappearAfterSwipe(false);
       setFeedback(selection.tag === "button" ? "hover-press" : "none");
       const successSignal = connected(selection.signal) || signals[0]?.id || "";
@@ -3484,7 +3573,6 @@ function MotionLibraryPopover({
       setBarAssetScale(100);
       setBarAssetOffsetX(0);
       setBarAssetOffsetY(0);
-      setBarLayer("top");
       setDisappearAfterSwipe(false);
       setFeedback("none");
       setSignal(signals[0]?.id ?? "");
@@ -3499,6 +3587,7 @@ function MotionLibraryPopover({
     kind,
     buttonTheme,
     ...(buttonVariant ? { buttonVariant } : {}),
+    ...(buttonSound && (!selection || selection.tag === "button") ? { buttonSound } : {}),
     ...(buttonAction === "back" ? {} : { buttonShape }),
     mode:
       kind === "button-feedback"
@@ -3698,7 +3787,6 @@ function MotionLibraryPopover({
     setRingAssetScale(presetConfig.ringAssetScale ?? 100);
     setBarAssetId(presetConfig.barAssetId);
     setBarAssetScale(presetConfig.barAssetScale ?? 100);
-    setBarLayer(presetConfig.barLayer ?? "top");
     setDisappearAfterSwipe(presetConfig.disappearAfterSwipe ?? false);
     const successSignal =
       presetConfig.signal &&
@@ -4244,6 +4332,37 @@ function MotionLibraryPopover({
           ) : null}
         </select>
       </label>
+      {(!selection || selection.tag === "button") ? (
+        <div className="playable-button-sound">
+          <label>
+            <span>{t("playableWorkbench.buttonSound")}</span>
+            <select
+              value={buttonSound ?? ""}
+              aria-label={t("playableWorkbench.buttonSound")}
+              onChange={(event) => {
+                const value = event.target.value;
+                const id = isButtonSound(value) ? value : undefined;
+                setButtonSound(id);
+                if (id) playButtonSound(id);
+              }}
+            >
+              <option value="">{t("playableWorkbench.noButtonSound")}</option>
+              {BUTTON_SOUNDS.map((id) => (
+                <option key={id} value={id}>{t(`playableWorkbench.buttonSounds.${id}`)}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            title={t("playableWorkbench.previewButtonSound")}
+            aria-label={t("playableWorkbench.previewButtonSound")}
+            disabled={!buttonSound}
+            onClick={() => buttonSound && playButtonSound(buttonSound)}
+          >
+            <Volume2 size={15} />
+          </button>
+        </div>
+      ) : null}
       {(canChooseClickFeedback || kind === "swipe-button") ? (
         <div className="playable-preview-motion-preset-options">
           {canChooseClickFeedback ? (
@@ -4541,52 +4660,6 @@ function MotionLibraryPopover({
             >
               {translateText(barAssetId ? "Replace" : "Choose")}
             </button>
-            {selection?.tag === "button" || !selection ? (
-              <div
-                className="playable-preview-motion-layer-actions"
-                role="group"
-                aria-label={translateText("Progress bar layer")}
-              >
-                <button
-                  type="button"
-                  title={translateText("Move progress bar to bottom")}
-                  aria-label={translateText("Move progress bar to bottom")}
-                  aria-pressed={barLayer === "bottom"}
-                  className={barLayer === "bottom" ? "is-active" : undefined}
-                  onClick={() => {
-                    setBarLayer("bottom");
-                    onPreviewBarScale?.(
-                      barAssetScale,
-                      barAssetOffsetX,
-                      barAssetOffsetY,
-                      buttonShape === "circle",
-                      "bottom",
-                    );
-                  }}
-                >
-                  <ArrowDownToLine size={14} />
-                </button>
-                <button
-                  type="button"
-                  title={translateText("Move progress bar to top")}
-                  aria-label={translateText("Move progress bar to top")}
-                  aria-pressed={barLayer === "top"}
-                  className={barLayer === "top" ? "is-active" : undefined}
-                  onClick={() => {
-                    setBarLayer("top");
-                    onPreviewBarScale?.(
-                      barAssetScale,
-                      barAssetOffsetX,
-                      barAssetOffsetY,
-                      buttonShape === "circle",
-                      "top",
-                    );
-                  }}
-                >
-                  <ArrowUp size={14} />
-                </button>
-              </div>
-            ) : null}
             {barAssetId ? (
               <button
                 type="button"
@@ -5481,20 +5554,16 @@ export function MediaMenu({
   uploadPercent,
   canSetBackdrop,
   canRemoveBackdrop,
-  noInputMode,
   onChoose,
   onRemoveBackdrop,
-  onNoInputModeChange,
 }: {
   disabled?: boolean;
   uploading: boolean;
   uploadPercent?: number;
   canSetBackdrop: boolean;
   canRemoveBackdrop: boolean;
-  noInputMode: PlayableNoInputMode | undefined;
   onChoose: (to: MediaTarget) => void;
   onRemoveBackdrop: () => void;
-  onNoInputModeChange: (mode: PlayableNoInputMode) => void;
 }) {
   const language = readLanguage();
   const unavailable = disabled || uploading;
@@ -5535,46 +5604,6 @@ export function MediaMenu({
               ? uploadPercent === 100 ? t("playableWorkbench.savingVideo") : t("playableWorkbench.uploadingVideo", { percent: uploadPercent })
               : t("playableWorkbench.addVideoImage")}</span>
           </button>
-          <div className="playable-preview-media-heading">
-            {translateText("Interaction mode", language)}
-          </div>
-          <div
-            className="playable-no-input-options"
-            role="radiogroup"
-            aria-label={translateText("Interaction mode", language)}
-          >
-            {(
-              [
-                ["continue", "Play without input"],
-                ["wait", "Wait for input to play"],
-              ] as const
-            ).map(([mode, label]) => (
-              <label key={mode}>
-                <input
-                  type="radio"
-                  name="playable-no-input-mode"
-                  value={mode}
-                  checked={noInputMode === mode}
-                  disabled={unavailable}
-                  onChange={() => onNoInputModeChange(mode)}
-                />
-                <span>{translateText(label, language)}</span>
-              </label>
-            ))}
-          </div>
-          <small
-            className={`playable-no-input-hint${
-              noInputMode === undefined ? "" : " is-placeholder"
-            }`}
-            aria-hidden={noInputMode !== undefined}
-          >
-            {noInputMode === undefined
-              ? translateText(
-                  "Existing behavior is unchanged until you choose an option.",
-                  language,
-                )
-              : " "}
-          </small>
           {canRemoveBackdrop ? (
             <button
               type="button"

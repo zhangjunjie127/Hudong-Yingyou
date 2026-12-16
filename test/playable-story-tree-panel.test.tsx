@@ -162,6 +162,25 @@ beforeEach(() => {
   vi.spyOn(api, "listLibraryAssets").mockResolvedValue([]);
 });
 
+it("summarizes actual interaction types by episode in the analysis tab without requiring AI", async () => {
+  const source = parseScreenplayText([
+    "第1集：离开", "1-1 门前", "选项一：出门", "选项二：留下", "第2集：抵达", "2-1 车站", "【操作：滑动】", "【操作：长按】",
+  ], "story.txt").tree;
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: source, revision: "rev" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(createElement(PlayableStoryTreePanel, { projectId: "project-1", visible: true }));
+    await Promise.resolve();
+  });
+  await openScreenplayAnalysis();
+  const summary = host.querySelector(".story-tree-screenplay-tools")!;
+  expect(summary.textContent).toContain("互动类型：选项、滑动、长按");
+  expect(summary.textContent).toContain("第 1 集：选项");
+  expect(summary.textContent).toContain("第 2 集：滑动、长按");
+});
+
 it("shows world rules and distinguishes matching excerpts from unsupported analysis", async () => {
   const analyzed = structuredClone(tree) as PlayableStoryTree;
   analyzed.chapters[0]!.episodes[0]!.sections[0]!.scriptText = "城门每晚十点关闭。";
@@ -1825,6 +1844,7 @@ it("refreshes the story tree after a completed chat creation", async () => {
     await Promise.resolve();
   });
   expect(host.textContent).not.toContain("聊天生成篇章");
+  await openScreenplayAnalysis();
 
   await act(async () => {
     root?.render(
@@ -1832,6 +1852,7 @@ it("refreshes the story tree after a completed chat creation", async () => {
         projectId: "project-1",
         visible: true,
         refreshRevision: 1,
+        screenplaySaveId: "new-screenplay",
       }),
     );
     await Promise.resolve();
@@ -1839,6 +1860,7 @@ it("refreshes the story tree after a completed chat creation", async () => {
 
   expect(getTree).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("聊天生成篇章");
+  expect(host.querySelector(".story-tree-chapters-pane.is-analysis-page")).toBeNull();
 });
 
 it("loads the full creation review from the chat result reference", async () => {

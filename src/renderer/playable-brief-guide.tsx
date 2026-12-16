@@ -81,6 +81,9 @@ export function playableBriefSteps(): BriefStep[] {
       field: "length",
       label: t("briefGuide.field.length"),
       options: [
+        option("episodes-3", t("composer.writingGuide.options.scope.episodes-3")),
+        option("episodes-6", t("composer.writingGuide.options.scope.episodes-6")),
+        option("complete", t("composer.writingGuide.options.scope.complete")),
         option("micro", t("briefGuide.length.micro")),
         option("short", t("briefGuide.length.short")),
         option("medium", t("briefGuide.length.medium")),

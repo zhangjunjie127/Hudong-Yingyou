@@ -81,17 +81,19 @@ import {
   combineScreenplayOverviews,
   SCREENPLAY_OVERVIEW_OUTPUT_LIMIT,
   screenplayInteractionExperience,
+  screenplayInteractionSummary,
   screenplayOverviewChunks,
   screenplayOverviewFingerprint,
   screenplayOverviewMatchesCurrentSource,
 } from "./screenplay-overview.js";
-import { t } from "./i18n.js";
+import { language, t } from "./i18n.js";
 import type { PlayableStoryCreationResult } from "../shared/playable-story-generation.js";
 
 interface PlayableStoryTreePanelProps {
   projectId: string;
   visible: boolean;
   refreshRevision?: number;
+  screenplaySaveId?: string;
   creationId?: string;
   model?: AgentModelRef;
   canvasNodeIds?: readonly string[];
@@ -206,6 +208,7 @@ export function PlayableStoryTreePanel({
   projectId,
   visible,
   refreshRevision = 0,
+  screenplaySaveId,
   creationId,
   model,
   canvasNodeIds,
@@ -256,6 +259,7 @@ export function PlayableStoryTreePanel({
   const screenplayDownloadMenuRef = useRef<HTMLDivElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
   const handledRefreshRevision = useRef(refreshRevision);
+  const lastScreenplaySave = useRef(screenplaySaveId);
   const automaticAnalysisAttempt = useRef("");
   const warningFocusSequence = useRef(0);
   const chapterElements = useRef(new Map<string, HTMLDetailsElement>());
@@ -280,6 +284,16 @@ export function PlayableStoryTreePanel({
     () => allSections.filter((section) => !section.sourceRemoved),
     [allSections],
   );
+  const interactions = useMemo(() => {
+    if (!tree || screenplayPage !== "analysis") return undefined;
+    const summary = screenplayInteractionSummary(tree);
+    const names = (types: typeof summary.types) => types.map((type) => t(`storyTree.interactions.${type}`))
+      .join(language === "zh-CN" ? "、" : ", ") || t("storyTree.interactions.none");
+    return {
+      all: names(summary.types),
+      episodes: summary.episodes.map((episode) => ({ ...episode, names: names(episode.types) })),
+    };
+  }, [tree, screenplayPage]);
   const finalActiveSectionId = sections.at(-1)?.id;
   const removedSections = useMemo(
     () => allSections.filter((section) => section.sourceRemoved),
@@ -370,8 +384,14 @@ export function PlayableStoryTreePanel({
   }, [projectId]);
 
   useEffect(() => {
+    if (lastScreenplaySave.current === screenplaySaveId) return;
+    lastScreenplaySave.current = screenplaySaveId;
+    if (screenplaySaveId && !dirty && !screenplayDraftPending && !pendingScreenplayDraft) setScreenplayPage("script");
+  }, [screenplaySaveId, dirty, screenplayDraftPending, pendingScreenplayDraft]);
+
+  useEffect(() => {
     if (handledRefreshRevision.current === refreshRevision) return;
-    if (dirty || busy) return;
+    if (dirty || busy || pendingScreenplayDraft) return;
     handledRefreshRevision.current = refreshRevision;
 
     let disposed = false;
@@ -404,7 +424,7 @@ export function PlayableStoryTreePanel({
     return () => {
       disposed = true;
     };
-  }, [projectId, refreshRevision, dirty, busy]);
+  }, [projectId, refreshRevision, dirty, busy, pendingScreenplayDraft]);
 
   useEffect(() => {
     if (!creationId) return;
@@ -1876,6 +1896,14 @@ export function PlayableStoryTreePanel({
                   onPendingChange={setScreenplayDraftPending}
                   onCommit={commitFullScreenplay}
                 />
+              ) : null}
+              {interactions?.episodes.length ? (
+                <details className="story-tree-interaction-summary">
+                  <summary><strong>{t("storyTree.interactions.title")}：</strong>{interactions.all}</summary>
+                  <ul>{interactions.episodes.map((episode) => (
+                    <li key={episode.id}>{t("storyTree.episodeLabel", { number: episode.number })}：{episode.names}</li>
+                  ))}</ul>
+                </details>
               ) : null}
               {tree?.overview && !screenplayOverviewMatchesCurrentSource(tree) ? (
                 <p className="story-tree-screenplay-analysis-stale" role="status">

@@ -1,5 +1,7 @@
 import { fingerprint, formatPlayableScreenplayText, parsePlayableStoryTreeBeats, type PlayableStoryTree } from "../shared/playable-story-tree.js";
 import type { AgentModelRef } from "../shared/contracts.js";
+import { screenplayOverviewFingerprint } from "../shared/playable-story-generation.js";
+export { screenplayOverviewFingerprint, screenplayOverviewMatchesCurrentSource } from "../shared/playable-story-generation.js";
 
 export const SCREENPLAY_WHOLE_STORY_SUMMARY_VERSION = 1;
 export const SCREENPLAY_GOAL_SUMMARY_VERSION = 2;
@@ -13,31 +15,6 @@ export async function screenplayOverviewCacheKey(projectId: string, model: Agent
 
 export function screenplayOverviewSource(tree: PlayableStoryTree): string {
   return tree.source?.screenplayText?.trim() || formatPlayableScreenplayText(tree);
-}
-
-function legacyScreenplayOverviewFingerprint(tree: PlayableStoryTree): string {
-  const sectionIds = tree.chapters.flatMap((chapter) =>
-    chapter.episodes.flatMap((episode) =>
-      episode.sections.filter((section) => !section.sourceRemoved).map((section) => section.id),
-    ),
-  );
-  return `v2-${fingerprint(JSON.stringify([formatPlayableScreenplayText(tree), sectionIds]))}`;
-}
-
-export function screenplayOverviewFingerprint(tree: PlayableStoryTree): string {
-  // Imported and editor-saved screenplay text is the canonical source. Tree
-  // normalization can change node presentation on reload without changing it.
-  if (tree.source?.screenplayText?.trim()) {
-    return `v4-${fingerprint(tree.source.screenplayText)}`;
-  }
-  return legacyScreenplayOverviewFingerprint(tree);
-}
-
-export function screenplayOverviewMatchesCurrentSource(tree: PlayableStoryTree): boolean {
-  const savedFingerprint = tree.overview?.sourceFingerprint;
-  if (!savedFingerprint) return false;
-  return savedFingerprint === screenplayOverviewFingerprint(tree) ||
-    (Boolean(tree.source?.screenplayText?.trim()) && savedFingerprint === legacyScreenplayOverviewFingerprint(tree));
 }
 
 export interface ScreenplayOverviewChunk {
@@ -565,7 +542,10 @@ function combineNarrativeProfile(
   };
 }
 
-export function screenplaySectionInteractions(section: PlayableStoryTree["chapters"][number]["episodes"][number]["sections"][number]): string[] {
+const interactionTypes = ["choice", "click", "swipe", "hold", "drag", "timed-operation", "affection", "text-input", "operation"] as const;
+type InteractionType = typeof interactionTypes[number];
+
+export function screenplaySectionInteractions(section: PlayableStoryTree["chapters"][number]["episodes"][number]["sections"][number]): InteractionType[] {
   const types = new Set<string>();
   if (section.sourceRemoved) return [];
   if (section.affectionChanges?.length) types.add("affection");
@@ -580,21 +560,25 @@ export function screenplaySectionInteractions(section: PlayableStoryTree["chapte
     if (/点击|点按|单击|轻触|tap|click/iu.test(text)) types.add("click");
     if (/滑动|滑屏|划动|swipe/iu.test(text)) types.add("swipe");
     if (/长按|按住|long.press|hold/iu.test(text)) types.add("hold");
-    if (!/qte|限时|倒计时|输入|填空|密码|点击|点按|单击|轻触|tap|click|滑动|滑屏|划动|swipe|长按|按住|long.press|hold/iu.test(text)) types.add("operation");
+    if (/拖动|拖拽|drag/iu.test(text)) types.add("drag");
+    if (!/qte|限时|倒计时|输入|填空|密码|点击|点按|单击|轻触|tap|click|滑动|滑屏|划动|swipe|长按|按住|long.press|hold|拖动|拖拽|drag/iu.test(text)) types.add("operation");
   }
-  return ["choice", "click", "swipe", "hold", "timed-operation", "affection", "text-input", "operation"].filter((type) => types.has(type));
+  return interactionTypes.filter((type) => types.has(type));
+}
+
+export function screenplayInteractionSummary(tree: PlayableStoryTree) {
+  const episodes = tree.chapters.flatMap((chapter) => chapter.episodes.flatMap((episode) => {
+    const scenes = episode.sections.filter((scene) => !scene.sourceRemoved);
+    if (!scenes.length) return [];
+    const found = new Set(scenes.flatMap(screenplaySectionInteractions));
+    return [{ id: episode.id, number: episode.number, types: interactionTypes.filter((type) => found.has(type)) }];
+  }));
+  const all = new Set(episodes.flatMap((episode) => episode.types));
+  return { episodes, types: interactionTypes.filter((type) => all.has(type)) };
 }
 
 export function screenplayInteractionExperience(tree: PlayableStoryTree): string[] {
-  const types = new Set<string>();
-  for (const chapter of tree.chapters) {
-    for (const episode of chapter.episodes) {
-      for (const section of episode.sections) {
-        for (const type of screenplaySectionInteractions(section)) types.add(type);
-      }
-    }
-  }
-  return ["choice", "click", "swipe", "hold", "timed-operation", "affection", "text-input", "operation"].filter((type) => types.has(type));
+  return screenplayInteractionSummary(tree).types;
 }
 
 export function parseScreenplayEvidence(text: string, chunk: ScreenplayOverviewChunk): NonNullable<NonNullable<PlayableStoryTree["overview"]>["evidence"]> {

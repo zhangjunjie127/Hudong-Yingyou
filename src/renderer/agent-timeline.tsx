@@ -213,13 +213,18 @@ const Turn = memo(function Turn({ turn, projectId, stopping = false, waitingForI
   const display = useMemo(() => active ? projectTurnDisplay(turn, now, waitingForInput) : turnDisplay(turn), [turn, active, now, waitingForInput]);
   const guidedScreenplay = Boolean(display.user?.text && (
     display.user.text.includes("请按下面已确认的创作简报和集数范围编写剧本") ||
+    /^(?:已确认的创作简报|Confirmed creative brief)[:：]/u.test(display.user.text) ||
     display.user.text.includes("Write the screenplay for the episode range in the confirmed brief below")
   ));
   const saveCalls = turn.items.filter((item): item is Extract<ThreadItem, { type: "dynamicToolCall" }> =>
-    item.type === "dynamicToolCall" && item.tool === "playable_save_screenplay");
+    item.type === "dynamicToolCall" && isScreenplayTool(item.tool));
   const screenplaySaved = turn.status === "completed" && saveCalls.length > 0 &&
     saveCalls.every((item) => item.status === "completed");
-  const showScreenplayStatus = guidedScreenplay && !waitingForInput && (active || screenplaySaved);
+  const showSaveReceipt = active && !guidedScreenplay && saveCalls.length === 1 &&
+    saveCalls[0]?.tool === "playable_save_screenplay" && saveCalls[0].status === "completed" &&
+    !turn.items.some((item) => item.type === "agentMessage");
+  const showScreenplayStatus = !waitingForInput && !stopping && !showSaveReceipt &&
+    (active ? (guidedScreenplay || saveCalls.length > 0) && saveCalls.at(-1)?.status !== "failed" : screenplaySaved);
   const fileChanges = changeControls && display.status !== "inProgress" && display.user?.checkpointId && display.user.changes && display.user.changes.files > 0
     ? <TurnChangesFooter checkpointId={display.user.checkpointId} changes={display.user.changes} controls={changeControls} />
     : null;
@@ -748,9 +753,13 @@ function isStoppedTool(tool: ToolItem): boolean {
   return tool.status === "failed" && /(?:aborterror|(?:operation|request|task|generation) (?:was )?(?:aborted|cancelled)|aborted by user)/iu.test(tool.output ?? "");
 }
 
+function isScreenplayTool(tool: string): boolean {
+  return tool === "playable_save_screenplay" || tool === "playable_create_story";
+}
+
 function ToolDetails({ item }: { item: ToolCallItem }) {
   const args = record(item.arguments);
-  if (item.type === "dynamicToolCall" && item.tool === "playable_save_screenplay") return <div className="tool-details">
+  if (item.type === "dynamicToolCall" && isScreenplayTool(item.tool)) return <div className="tool-details">
     {item.output ? <ToolDetailBlock label={t("timeline.detail.result")}><pre>{item.output}</pre></ToolDetailBlock> : null}
     {!item.output && item.status === "failed" ? <p className="tool-details-error">{t("timeline.detail.toolFailed")}</p> : null}
   </div>;
@@ -843,7 +852,7 @@ function ToolDetailBlock({ label, children }: { label: string; children: ReactNo
 }
 
 function hasToolDetails(item: ToolCallItem): boolean {
-  if (item.type === "dynamicToolCall" && item.tool === "playable_save_screenplay") return Boolean(item.output) || item.status === "failed";
+  if (item.type === "dynamicToolCall" && isScreenplayTool(item.tool)) return Boolean(item.output) || item.status === "failed";
   if (item.status === "failed" || item.truncated) return true;
   if (item.type === "mcpToolCall") return item.arguments !== undefined || Boolean(item.output) || Boolean(item.images?.length);
   if (item.tool === "bash") return Boolean(text(record(item.arguments)?.command) || item.output);

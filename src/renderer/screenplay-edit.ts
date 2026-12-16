@@ -1,6 +1,7 @@
 import {
   PLAYABLE_STORY_MAX_SECTIONS,
   diffPlayableStoryTrees,
+  findNewPlayableScreenplayDuplicates,
   fingerprint,
   formatPlayableScreenplayText,
   isPlayableStoryTree,
@@ -19,6 +20,7 @@ export type ScreenplayEditError = "no-scenes" | "scene-limit" | "invalid-tree" |
 
 export type ScreenplayEditPreview =
   | { ok: false; error: ScreenplayEditError }
+  | { ok: false; error: "duplicate"; text: string }
   | { ok: true; tree: PlayableStoryTree; diff: PlayableStoryTreeDiff; warnings: PlayableStoryTreeWarning[] };
 
 /** Builds a preview without mutating or saving the current project. */
@@ -35,6 +37,16 @@ export function previewScreenplayEdit(current: PlayableStoryTree, text: string, 
     return { ok: false, error: "scene-limit" };
   }
   const { tree, diff } = reconcilePlayableStoryTree(current, parsed.tree);
+  const previous = new Map(playableStoryTreeSections(current).map((scene) => [scene.id, scene]));
+  for (const scene of playableStoryTreeSections(tree)) {
+    if (scene.sourceRemoved) continue;
+    const old = previous.get(scene.id);
+    const before = old?.sourcePending?.body ?? old?.sourceSnapshot.body ?? "";
+    const after = scene.sourcePending?.body ?? scene.sourceSnapshot.body;
+    if (before === after) continue;
+    const duplicate = findNewPlayableScreenplayDuplicates(before, after)[0];
+    if (duplicate) return { ok: false, error: "duplicate", text: duplicate };
+  }
   if (playableStoryTreeSections(tree).length > PLAYABLE_STORY_MAX_SECTIONS) {
     return { ok: false, error: "scene-limit" };
   }

@@ -6,6 +6,15 @@ import {
 } from "../src/shared/playable-story-tree.js";
 
 describe("screenplay edit preview", () => {
+  it("blocks newly repeated choices and operations but keeps existing source duplicates editable", () => {
+    const raw = "第1集\n1-1 车站\n选项一：上车\n选项二：上车\n1-2 车厢\n【操作：拉门】";
+    const tree = parseScreenplayText(raw.split("\n"), "story.txt").tree;
+    expect(previewScreenplayEdit(tree, `${raw}\n车门打开。`).ok).toBe(true);
+    expect(previewScreenplayEdit(tree, `${raw}\n【操作：拉门】`)).toMatchObject({ ok: false, error: "duplicate" });
+    expect(previewScreenplayEdit(tree, `${raw}\n1-3 出站\n选项一：离开\n选项二：离开`))
+      .toMatchObject({ ok: false, error: "duplicate", text: "离开" });
+  });
+
   it("translates numbered scenes in place, including canvas, interactive beats and manually edited routes", () => {
     const source = "第1篇章，故乡\n第1集：故人\n1-1 车站\n选项1：离开\n1-2 出口\n到家。";
     const tree = parseScreenplayText(source.split("\n"), "story.txt").tree;

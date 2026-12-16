@@ -46,6 +46,8 @@ describe("PlayableBriefGuide", () => {
       "visualStyle",
     ]);
     expect(steps[0].options.map((option) => option.label)).toContain("爱情");
+    expect(steps.find((step) => step.field === "length")?.options.map((option) => option.label))
+      .toEqual(expect.arrayContaining(["第 1–3 集", "第 1–6 集", "完整剧本"]));
   });
 
   it("advances one question per answer and shows the progress", () => {

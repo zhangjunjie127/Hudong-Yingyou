@@ -296,10 +296,14 @@ describe("playable story tree API", () => {
       "▲林夏发现桌上的旧照片。",
       "选项一：立即查看照片",
       "选项二：先拍照留存",
-      "1-2 查看照片【分支：AI补充·待审阅·查看照片】",
-      "林夏发现照片背面写着旧案日期。",
-      "1-3 拍照留存【分支：AI补充·待审阅·拍照留存】",
-      "林夏先拍下照片，再发现背面写着旧案日期。",
+      "1-2 查看照片【分支：立即查看照片】",
+      "林夏发现照片背面写着旧案日期。她拉开窗帘，借着透进来的光看清了被手指遮住的最后一位数字。",
+      "林夏：这不可能。那天我还在学校开家长会，妈妈说她要去接我，可我在门口等到天黑也没见到她。",
+      "▲她翻开书桌抽屉，找到一张泛黄的家长会通知单，把两张纸并排放在窗台上。上面的日期完全一样。她摸了摸通知单上母亲留下的签名，把它收进了口袋。",
+      "1-3 拍照留存【分支：先拍照留存】",
+      "林夏先拍下照片，再发现背面写着旧案日期。她将镜头对准那串铅笔字，按下快门，手机却弹出存储空间不足的提示。",
+      "▲她逐个检查相册，删掉几段模糊的录像，再次举起手机。这次快门响了，她立刻放大照片核对字迹。",
+      "林夏：左下角还有一个印章，像是照相馆的名字。等我回去把两面都洗出来再给你看。你把以前那本电话簿找出来，说不定还能查到地址。",
       "1-4 线索汇合【汇合】",
       "林夏记下日期，决定继续调查旧案。",
     ].join("\n");
@@ -345,9 +349,9 @@ describe("playable story tree API", () => {
             })),
           ),
         ),
-        links: parsed.tree.links.map(({ fromSectionId, toSectionId, label }) => ({
+        links: parsed.tree.links.map(({ fromSectionId, toSectionId, label }, i) => ({
           fromSectionId,
-          toSectionId,
+          toSectionId: i < 2 ? parsed.tree.links[1 - i]!.toSectionId : toSectionId,
           label,
           status: "confirmed",
         })),
@@ -460,6 +464,24 @@ describe("playable story tree API", () => {
       url: `/projects/${project.id}/playable/codebase`,
     });
     expect(canvasAfter.json()).toEqual(canvasBefore.json());
+
+    // The simulated analysis swapped both targets. Check the actual buttons after explicit canvas generation.
+    const sync = await app.inject({
+      method: "POST", url: `${url}/sync`,
+      payload: { tree: createdTree, revision: response.json().revision, mode: "generate" },
+    });
+    expect(sync.statusCode).toBe(200);
+    const [decision, view, photograph] = playableStoryTreeSections(sync.json().tree);
+    const { graph } = (await app.inject({ method: "GET", url: `/projects/${project.id}/playable/codebase` })).json();
+    const node = graph.nodes.find((candidate: StoryTreeTestNode) => candidate.id === decision!.canvasNodeId);
+    for (const [label, target] of [["选项一：立即查看照片", view], ["选项二：先拍照留存", photograph]] as const) {
+      const button = node.signals.find((signal: { label: string }) => signal.label === label);
+      expect(button).toBeDefined();
+      expect(graph.edges).toContainEqual(expect.objectContaining({
+        source: expect.objectContaining({ nodeId: node.id, signal: button.id }),
+        targetNodeId: target!.canvasNodeId,
+      }));
+    }
   });
 
   it("rejects novel-import payloads on the story-generation API", async () => {

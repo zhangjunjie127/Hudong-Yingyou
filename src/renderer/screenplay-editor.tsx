@@ -151,6 +151,10 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
     if (stale || treeDirty) return;
     const result = previewScreenplayEdit(tree, draft.text, draft.translation ? "translation" : "edit");
     if (!result.ok) {
+      if (result.error === "duplicate") {
+        setError(t("storyTree.screenplayDuplicateText", { text: result.text }));
+        return;
+      }
       setError(result.error === "no-scenes"
         ? t("storyTree.warningNoScenes")
         : result.error === "scene-limit"

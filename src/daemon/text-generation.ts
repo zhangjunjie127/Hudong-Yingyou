@@ -5,9 +5,7 @@ import type { CanvasDocumentGenerationResult, CanvasMarkdownDocument } from "../
 import { isCanvasTable, type CanvasTable, type CanvasTableGenerationResult } from "../shared/canvas-table.js";
 import {
   fingerprint,
-  findNewPlayableScreenplayDuplicates,
   isPlayableStoryTree,
-  parseScreenplayText,
   parsePlayableStoryTreeBeats,
   playableStoryTreeAnalysisFingerprint,
   playableStoryTreeSections,
@@ -18,6 +16,9 @@ import {
   type PlayableStoryTreeAffectionCondition,
   type PlayableStoryTreeSection,
 } from "../shared/playable-story-tree.js";
+import { normalizePlayableStoryTreeActionText, playableStoryTreeChoiceLabel, resolveSectionNumberedReferences } from "../shared/playable-story-tree-routes.js";
+import { generatedScreenplayIssues, parseGeneratedScreenplay, requestedEpisodes, requestsLinearStory } from "./generated-screenplay.js";
+import { branchDurationIssues } from "./screenplay-branch-duration.js";
 import { affectionCharacterId } from "../shared/playable-affection.js";
 import { isOpenRouterModel, withOpenRouterAttribution } from "./openrouter-attribution.js";
 import { normalizeAssistantText } from "./assistant-thinking.js";
@@ -456,6 +457,8 @@ export async function draftPlayableStorySection(
     scriptText,
     selected.section.beats,
   );
+  const timingIssues = branchDurationIssues(tree, [{ ...selected.section, scriptText, beats }]);
+  if (timingIssues.length) throw new Error(timingIssues.join("; "));
   return {
     scriptText,
     beats,
@@ -568,11 +571,14 @@ export async function generatePlayableStoryNovel(
   if (Buffer.byteLength(brief, "utf8") > 12_000) {
     throw new Error("The story brief is too long. Keep it under 12 KB.");
   }
+  const linear = requestsLinearStory(brief);
   return completePlayableNovelStructure(
     runtime,
     model,
-    PLAYABLE_STORY_NOVEL_SKILL,
-    { brief },
+    PLAYABLE_STORY_NOVEL_SKILL + (linear
+      ? " This is a linear story. Use only prose blocks in mainline. Do not generate any branches."
+      : " Include at least one meaningful branch point with 2 to 4 options."),
+    { brief, linear, requestedEpisodes: requestedEpisodes(brief) },
     reasoningLevel,
     signal,
   );
@@ -582,7 +588,7 @@ async function completePlayableNovelStructure(
   runtime: ModelRuntime,
   model: RuntimeModel,
   systemPrompt: string,
-  input: Record<string, unknown>,
+  input: { brief: string; linear: boolean; requestedEpisodes?: ReturnType<typeof requestedEpisodes> },
   reasoningLevel?: AgentReasoningLevel,
   signal?: AbortSignal,
 ): Promise<PreparedPlayableStoryNovel> {
@@ -600,7 +606,7 @@ async function completePlayableNovelStructure(
       {
         systemPrompt: attempt === 0
           ? systemPrompt
-          : `${systemPrompt} Your previous response failed validation: ${issue}. Correct it and return a complete valid JSON structure that includes at least one branch point with 2 to 4 branches and prose for every branch.`,
+          : `${systemPrompt} Your previous response failed validation: ${issue}. Correct it and return a complete valid JSON structure.`,
         messages: [{ role: "user", content: JSON.stringify(request), timestamp: Date.now() }],
       },
       {
@@ -618,7 +624,7 @@ async function completePlayableNovelStructure(
     }
     const novelStructure = responseText(response);
     try {
-      return parsePlayableNovelStructure(novelStructure);
+      return parsePlayableNovelStructure(novelStructure, input.linear);
     } catch (cause) {
       issue = cause instanceof Error ? cause.message : String(cause);
       if (attempt === 1) {
@@ -631,6 +637,7 @@ async function completePlayableNovelStructure(
 
 function parsePlayableNovelStructure(
   text: string,
+  linear: boolean,
 ): PreparedPlayableStoryNovel {
   let candidate: unknown;
   try {
@@ -726,7 +733,8 @@ function parsePlayableNovelStructure(
     return blocks;
   };
   const mainline = parseBlocks(candidate.mainline, 0);
-  if (!branchOptionCounts.length) {
+  if (linear && branchOptionCounts.length) throw new Error("Linear mode requires only mainline prose without branch points.");
+  if (!linear && !branchOptionCounts.length) {
     throw new Error("The novel contains no branch point; add at least one meaningful decision with 2 to 4 branches.");
   }
   if (!mainline.some((block) => block.type === "prose")) {
@@ -798,13 +806,15 @@ export async function adaptPlayableNovel(
 }> {
   signal?.throwIfAborted();
   const sourceNovel = novelText.trim();
+  const linear = requestsLinearStory(authorRequirements);
+  const range = requestedEpisodes(authorRequirements);
   if (!sourceNovel) throw new Error("The generated story is empty.");
   if (Buffer.byteLength(sourceNovel, "utf8") > PLAYABLE_STORY_SOURCE_MAX_BYTES) {
     throw new Error("The generated story exceeds the 1 MB screenplay-conversion limit.");
   }
   if (
     !branchPlan ||
-    !branchPlan.branchOptionCounts.length ||
+    (linear ? branchPlan.branchOptionCounts.length !== 0 || branchPlan.convergenceCount !== 0 : !branchPlan.branchOptionCounts.length) ||
     branchPlan.branchOptionCounts.some((count) => !Number.isInteger(count) || count < 2 || count > 4) ||
     !Number.isInteger(branchPlan.convergenceCount) ||
     branchPlan.convergenceCount < 0
@@ -829,6 +839,8 @@ export async function adaptPlayableNovel(
         ? { authorRequirements: boundedText(authorRequirements, 12_000) }
         : {}),
       branchPlan,
+      requestedEpisodes: range,
+      linear,
       novel,
     });
   let input = createAdaptationInput(adaptationSource, sourceIsSummary);
@@ -848,7 +860,7 @@ export async function adaptPlayableNovel(
     throw new Error("The novel is too large for the selected model's context after automatic review.");
   }
   let generated: ReturnType<typeof parsePlayableStoryAdaptation> | undefined;
-  let parsed: ReturnType<typeof parseScreenplayText> | undefined;
+  let tree: PlayableStoryTree | undefined;
   let branchIssues: string[] = [];
   let screenplayIssues: string[] = [];
   for (let attempt = 0; attempt < 2 && !generated; attempt += 1) {
@@ -883,7 +895,7 @@ export async function adaptPlayableNovel(
     if (Buffer.byteLength(candidate.screenplay, "utf8") > MAX_PLAYABLE_SCREENPLAY_BYTES) {
       throw new Error("The generated screenplay exceeds the story-tree size limit.");
     }
-    const parsedCandidate = parseScreenplayText(
+    const parsedCandidate = parseGeneratedScreenplay(
       candidate.screenplay.split(/\r?\n/u),
       sourceFileName || "AI改编剧本",
     );
@@ -891,41 +903,38 @@ export async function adaptPlayableNovel(
       throw new Error("The adaptation did not contain recognizable episode and scene headings. Retry with a shorter novel.");
     }
     branchIssues = playableNovelBranchingIssues(parsedCandidate.tree, branchPlan);
-    screenplayIssues = playableStoryTreeSections(parsedCandidate.tree).flatMap(
-      (section) =>
-        findNewPlayableScreenplayDuplicates("", section.scriptText).map(
-          (text) => `scene "${section.title}" repeats choice or operation text "${text}"`,
-        ),
+    screenplayIssues = generatedScreenplayIssues(candidate.screenplay, parsedCandidate.tree, range);
+    if (branchIssues.length || screenplayIssues.length) continue;
+    parsedCandidate.tree.source = {
+      fileName: sourceFileName || "AI改编剧本",
+      fingerprint: fingerprint(candidate.screenplay),
+      screenplayText: candidate.screenplay,
+    };
+    const enriched = await enrichImportedPlayableStoryTree(
+      runtime, model, parsedCandidate.tree, reasoningLevel, signal,
     );
-    if (!branchIssues.length && !screenplayIssues.length) {
-      generated = candidate;
-      parsed = parsedCandidate;
-    }
+    // Analysis can change destinations and therefore shorten a previously valid path.
+    screenplayIssues = branchDurationIssues(enriched.tree);
+    if (screenplayIssues.length) continue;
+    generated = candidate;
+    tree = enriched.tree;
   }
-  if (!generated || !parsed) {
+  if (!generated || !tree) {
     throw new Error(
-      `The screenplay did not preserve the novel-stage branch structure or contains repeated text after automatic retry: ${[...branchIssues, ...screenplayIssues].join("; ")}.`,
+      `The screenplay ${branchIssues.length ? "did not preserve the novel-stage branch structure" : "failed validation"} after automatic retry: ${[...branchIssues, ...screenplayIssues].join("; ")}.`,
     );
   }
-  parsed.tree.source = {
-    fileName: sourceFileName || "AI改编剧本",
-    fingerprint: fingerprint(sourceNovel),
-  };
-  const enriched = await enrichImportedPlayableStoryTree(
-    runtime,
-    model,
-    parsed.tree,
-    reasoningLevel,
-    signal,
-  );
-  branchIssues = playableNovelBranchRouteIssues(enriched.tree, branchPlan);
+  branchIssues = [
+    ...playableNovelBranchingIssues(tree, branchPlan),
+    ...checkGeneratedStoryRoutes(tree, branchPlan),
+  ];
   if (branchIssues.length) {
     throw new Error(
       `The generated Story Tree does not preserve all novel branches and routes: ${branchIssues.join("; ")}.`,
     );
   }
   return {
-    tree: enriched.tree,
+    tree,
     materials: {
       sourceNovel,
       outline: generated.outline,
@@ -944,7 +953,7 @@ function playableNovelBranchingIssues(
   const sections = playableStoryTreeSections(tree).filter((section) => !section.sourceRemoved);
   const choiceCounts = sections
     .map((section) => section.beats.filter((beat) => beat.kind === "choice").length)
-    .filter((count) => count >= 2)
+    .filter((count) => count > 0)
     .sort((left, right) => left - right);
   const expectedChoiceCounts = [...branchPlan.branchOptionCounts].sort((left, right) => left - right);
   const branchCount = sections.filter((section) => section.kind === "branch").length;
@@ -995,9 +1004,9 @@ function playableNovelTextBranchIssues(
   return issues;
 }
 
-function playableNovelBranchRouteIssues(
+function checkGeneratedStoryRoutes(
   tree: PlayableStoryTree,
-  _branchPlan: PlayableNovelBranchPlan,
+  branchPlan: PlayableNovelBranchPlan,
 ): string[] {
   const sections = playableStoryTreeSections(tree).filter((section) => !section.sourceRemoved);
   const sectionById = new Map(sections.map((section) => [section.id, section]));
@@ -1006,15 +1015,60 @@ function playableNovelBranchRouteIssues(
   );
   const branchScenes = sections.filter((section) => section.kind === "branch");
   const issues: string[] = [];
+  if (!branchPlan.branchOptionCounts.length) {
+    for (const [index, scene] of sections.entries()) {
+      const outgoing = tree.links.filter((link) => link.fromSectionId === scene.id);
+      const next = sections[index + 1];
+      if (next ? outgoing.length !== 1 || outgoing[0]?.toSectionId !== next.id : outgoing.length !== 0) {
+        issues.push(`${scene.title}: linear story must follow screenplay order`);
+      }
+    }
+  }
   for (const scene of choiceScenes) {
-    const optionCount = scene.beats.filter((beat) => beat.kind === "choice").length;
-    const branchTargets = tree.links.filter(
-      (link) =>
-        link.fromSectionId === scene.id &&
-        sectionById.get(link.toSectionId)?.kind === "branch",
-    );
-    if (branchTargets.length !== optionCount) {
+    const options = scene.beats.filter((beat) => beat.kind === "choice");
+    const optionCount = options.length;
+    const outgoing = tree.links.filter((link) => link.fromSectionId === scene.id);
+    const branchTargets = outgoing.filter((link) => sectionById.get(link.toSectionId)?.kind === "branch");
+    if (branchTargets.length !== optionCount || outgoing.length !== optionCount) {
       issues.push(`${scene.title}: ${optionCount} options do not each have a branch destination`);
+      continue;
+    }
+    // Only newly generated trees reach this check. Keep IDs and destinations fixed; never move a gated choice.
+    const normalize = normalizePlayableStoryTreeActionText;
+    const numbered = resolveSectionNumberedReferences({ ...scene, beats: options }, sections);
+    const explicit = new Map(numbered.actionTargets.map(({ beat, target }) => [beat.id, target.id]));
+    if (numbered.unresolved || new Set(explicit.values()).size !== explicit.size ||
+        [...explicit.values()].some((id) => !branchTargets.some((link) => link.toSectionId === id))) {
+      issues.push(`${scene.title}: invalid or conflicting numbered choice destinations`);
+      continue;
+    }
+    const choices = options.map((option) => ({
+      label: playableStoryTreeChoiceLabel(option.text),
+      target: explicit.get(option.id),
+    }));
+    const matches = branchTargets.map((link) => {
+      const title = normalize(sectionById.get(link.toSectionId)!.title);
+      return choices.filter((choice) => choice.target ? choice.target === link.toSectionId : title && normalize(choice.label) === title);
+    });
+    const exact = matches.every((match) => match.length === 1) && new Set(matches.flat()).size === optionCount;
+    const gated = branchTargets.some((route) => route.affectionConditions?.length);
+    for (const [i, link] of branchTargets.entries()) {
+      const choice = matches[i]![0]?.label;
+      if (exact && choice && normalize(link.label) !== normalize(choice)) {
+        if (gated) {
+          issues.push(`${scene.title}: choice "${choice}" conflicts with a conditional route`);
+          continue;
+        }
+        link.label = choice;
+        if (link.sourceSnapshot) link.sourceSnapshot.label = choice;
+      } else if (!exact) {
+        if (choice && matches[i]!.length === 1 && choices.some((other) =>
+          other.label !== choice && normalize(other.label) === normalize(link.label))) {
+          issues.push(`${scene.title}: "${link.label}" conflicts with branch "${choice}"`);
+        }
+        link.status = "suggested";
+        if (link.sourceSnapshot) link.sourceSnapshot.status = "suggested";
+      }
     }
   }
   for (const branch of branchScenes) {
@@ -1027,13 +1081,23 @@ function playableNovelBranchRouteIssues(
       issues.push(`${branch.title}: expected one incoming choice route, found ${incomingChoices.length}`);
     }
   }
+  // A branch can pass through ordinary scenes before reaching its first shared scene.
+  const parents = new Map(sections.map((section) => [section.id, new Set<string>()]));
+  for (const link of tree.links) parents.get(link.toSectionId)?.add(link.fromSectionId);
+  function originatesInBranch(id: string): boolean {
+    const seen = new Set<string>();
+    while (!seen.has(id)) {
+      seen.add(id);
+      const scene = sectionById.get(id);
+      if (scene?.kind === "branch") return true;
+      const previous = parents.get(id);
+      if (scene?.kind !== "scene" || previous?.size !== 1) return false;
+      id = [...previous][0]!;
+    }
+    return false;
+  }
   for (const merge of sections.filter((section) => section.kind === "merge")) {
-    const incomingBranches = tree.links.filter(
-      (link) =>
-        link.toSectionId === merge.id &&
-        sectionById.get(link.fromSectionId)?.kind === "branch",
-    );
-    if (incomingBranches.length < 2) {
+    if ([...parents.get(merge.id)!].filter(originatesInBranch).length < 2) {
       issues.push(`${merge.title}: convergence is missing incoming branch routes`);
     }
   }

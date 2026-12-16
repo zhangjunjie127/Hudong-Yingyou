@@ -152,11 +152,13 @@ import {
   type PlayableStoryTree,
 } from "../shared/playable-story-tree.js";
 import { createPlayableStoryTreeWordDocument } from "./playable-story-tree-export.js";
+import { screenplayContinuationContext } from "./generated-screenplay.js";
 import {
   PLAYABLE_SCREENPLAY_TRANSLATION_MAX_SOURCE_BYTES,
   isPlayableScreenplayTranslationDirection,
 } from "../shared/playable-screenplay-translation.js";
 import {
+  SCREENPLAY_CONTINUATION_REQUEST,
   type PlayableStoryCreationResult,
   type PlayableStoryCreationSource,
 } from "../shared/playable-story-generation.js";
@@ -995,6 +997,13 @@ export function createApp(options: AppOptions = {}) {
           reasoningLevel,
           signal,
         );
+      },
+      () => {
+        const items = agents.activeItems(project.id, conversation.summary.id);
+        const prompt = items.find((item) => item.type === "userMessage")?.text ?? "";
+        const answers = items.flatMap((item) => item.type === "userInputRequest"
+          ? item.answers?.map((answer) => answer.label) ?? [] : []);
+        return { prompt, answers };
       },
     );
   };
@@ -3791,6 +3800,10 @@ export function createApp(options: AppOptions = {}) {
       let turn;
       try {
         await checkpoints.assertUsable(project);
+        if (project.type === "interactive-story" && request.body.prompt.startsWith(SCREENPLAY_CONTINUATION_REQUEST)) {
+          const { tree } = await readPlayableStoryTree(project.workspacePath);
+          if (tree) contexts.push({ kind: "playable-node", label: "Screenplay", text: screenplayContinuationContext(tree) });
+        }
         await projects.touch(project.id);
         turn = agents.prompt(
           project,

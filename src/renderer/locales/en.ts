@@ -1494,7 +1494,7 @@ const en = {
     removePlugin: "Remove plugin",
     removePluginName: "Remove {{name}} plugin",
     writingGuide: {
-      chatStart: "Please guide me through developing my screenplay brief in a natural conversation. Ask one question at a time, with two or three clickable suggestions and the option for me to write my own answer. Adapt each question to my answers and do not repeat information already provided. I may add or revise details at any time. Do not write the screenplay or change the project yet. Summarize the brief and wait for my explicit confirmation before creating it.",
+      chatStart: "Please guide me through developing my screenplay brief in a natural conversation. Ask one question at a time, with two or three clickable suggestions and the option for me to write my own answer. Adapt each question to my answers and do not repeat information already provided. I may add or revise details at any time. When asking about scope, offer Episodes 1–3, Episodes 1–6, or Complete screenplay. Ask for the total if I choose the complete screenplay without specifying it. Do not write the screenplay or change the project yet. Summarize the brief and wait for my explicit confirmation before creating it.",
       previousBrief: "Requirements previously entered for reference",
       previousRevision: "Previously requested change awaiting confirmation",
       revisedBriefNotice: "The brief below contains your latest changes. Edit it directly or ask AI to update it.",
@@ -3478,6 +3478,10 @@ const en = {
     reanalyzeScreenplay: "Analyze again",
     screenplayAnalysis: "Screenplay analysis",
     screenplayAnalysisTab: "Analysis",
+    interactions: {
+      title: "Interactions", choice: "Choice", click: "Click", swipe: "Swipe", hold: "Hold", drag: "Drag",
+      "timed-operation": "Timed action", affection: "Affinity", "text-input": "Text input", operation: "Other action", none: "No interactions",
+    },
     overviewEmpty: "There are no analysis results to show yet. Select “Analyze screenplay with AI” below to begin.",
     overviewNoModel: "Select a language model before analyzing the screenplay.",
     saveBeforeScreenplayAnalysis: "Save the Story Tree or resolve the unsaved screenplay draft before analysis.",
@@ -3790,7 +3794,7 @@ const en = {
       pixel: "Pixel art",
     },
     promptHeader: "Confirmed creative brief:",
-    promptInstruction: "Start the interactive drama script from this brief. Restate your understanding in one sentence first, then write.",
+    promptInstruction: "Write the interactive screenplay using the selected length and branching. Ask for the total first if I chose the complete screenplay without specifying it. Save the text to the Screenplay panel and show only progress and the result in chat.",
   },
 };
 

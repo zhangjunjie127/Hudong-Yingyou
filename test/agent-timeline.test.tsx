@@ -69,6 +69,23 @@ describe("AgentTimeline", () => {
     expect(html).not.toContain("SCREENPLAY_BODY_PRIVATE_TO_PANEL");
     expect(html).toContain("Screenplay saved");
   });
+  it("uses actual creation or save calls for progress and never announces a failed generation as completed", () => {
+    const response = assistant("response", "SECRET_SCENE", "final_answer");
+    for (const tool of ["playable_create_story", "playable_save_screenplay"]) {
+      const call: ThreadItem = { id: "script", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "script", tool, status: "completed", arguments: { brief: "PRIVATE_BRIEF" }, output: "Saved" };
+      const items = [{ ...user(), text: "继续" }, call, response];
+      const active = renderToStaticMarkup(<AgentTimeline items={items} activeTurnId="turn-1" />);
+      expect(active).toContain("Writing screenplay");
+      expect(active).not.toContain("SECRET_SCENE");
+      const done = renderToStaticMarkup(<AgentTimeline items={items} />);
+      expect(done).toContain("Screenplay completed");
+      expect(done).not.toContain("SECRET_SCENE");
+      const failed = renderToStaticMarkup(<AgentTimeline items={[user(), { ...call, status: "failed", output: "Missing episodes" }]} />);
+      expect(failed).not.toContain("Screenplay completed");
+      expect(failed).not.toContain("PRIVATE_BRIEF");
+      expect(failed).toContain("Missing episodes");
+    }
+  });
   it("shows per-call line counts only for successful file edits", () => {
     const edit: ThreadItem = { id: "edit-1", turnId: "turn-1", type: "dynamicToolCall", toolCallId: "call-1", tool: "edit", status: "completed", arguments: { path: "game.ts" }, output: "Updated", lineChanges: { added: 3, removed: 1 } };
     const html = renderToStaticMarkup(<AgentTimeline items={[user(), edit]} activeTurnId="turn-1" />);

@@ -1068,6 +1068,10 @@ export function screenplayChapterNumber(heading?: string): number | undefined {
   const text = heading?.trim();
   const label = text && (chapterHeading.exec(text) ?? englishChapterHeading.exec(text))?.[1];
   if (!label) return undefined;
+  return screenplayOrdinal(label);
+}
+
+export function screenplayOrdinal(label: string): number {
   if (/^\d+$/u.test(label)) return Number(label);
   const digits = "零一二三四五六七八九";
   let total = 0, group = 0;

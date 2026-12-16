@@ -419,6 +419,35 @@ completed chunk summaries are not checkpointed across process restarts, so a
 failed retry repeats that model work while keeping the saved source story. The
 generated source story limit is 1 MB.
 
+The brief guide offers **Episodes 1–3**, **Episodes 1–6** and **Complete
+screenplay**, as well as approximate length preferences. Specify the total
+when requesting a complete screenplay. Explicit episode ranges are checked
+against the actual numbered scenes. Choosing a linear story disables the
+branch requirement. Otherwise each branch should repeat the corresponding
+choice wording in its heading. Numbered targets and exact, one-to-one title
+matches help detect swapped choices. Ambiguous matches remain suggestions;
+conflicting conditional routes are not silently reassigned.
+
+AI-written, continued and adapted screenplay branches must each provide at
+least **30 seconds of estimated story**. Count from the selected route's
+first scene up to (but not including) a shared scene or return to the
+decision, or through its own ending. Link additional scenes with explicit
+references such as `后续接1-5`. Each nested option has the same minimum.
+The estimate uses 4 Chinese characters or 2.5 English words per second of
+action and dialogue, excluding speaker labels, repeated lines, choices and
+player operations. It does not measure or change video length. Adaptation
+gets one retry; a failed check does not replace the screenplay. Import and
+manual edits remain available for shorter material.
+
+**Continue screenplay** asks about the next batch before writing. Its private
+context includes recent scene excerpts, alternative routes and, when current,
+the saved analysis. Review information available on each path separately.
+New episodes must follow the last written episode without gaps. Newly repeated
+choices or operations in one scene block a save; older repetitions are not
+deleted. Filling empty scenes also updates the full screenplay. Successful
+creation or continuation opens the screenplay for review. The **Analysis** tab
+lists interaction types by episode from the screenplay itself, even offline.
+
 Creation stops on the Story Tree for review. It does not generate canvas nodes
 or alter the canvas. Review or edit the result, then start node generation as a
 separate action when ready.

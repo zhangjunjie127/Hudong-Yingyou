@@ -20257,6 +20257,7 @@ button {
   resize: vertical;
 }
 
+.story-tree-interaction-summary,
 .story-tree-screenplay-analysis,
 .story-tree-screenplay-analysis-stale {
   min-width: 0;
@@ -20294,6 +20295,12 @@ button {
   overflow-wrap: anywhere;
 }
 
+.story-tree-interaction-summary summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.story-tree-interaction-summary ul,
 .story-tree-screenplay-analysis ul {
   margin: 4px 0 8px;
   padding-left: 20px;

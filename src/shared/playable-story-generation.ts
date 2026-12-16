@@ -1,6 +1,29 @@
-import type { PlayableStoryTree } from "./playable-story-tree.js";
+import { fingerprint, formatPlayableScreenplayText, type PlayableStoryTree } from "./playable-story-tree.js";
 
 export const PLAYABLE_STORY_SOURCE_MAX_BYTES = 1_000_000;
+export const SCREENPLAY_CONTINUATION_REQUEST = "I want to continue the interactive screenplay in this project";
+
+function legacyScreenplayOverviewFingerprint(tree: PlayableStoryTree): string {
+  const sectionIds = tree.chapters.flatMap((chapter) =>
+    chapter.episodes.flatMap((episode) =>
+      episode.sections.filter((section) => !section.sourceRemoved).map((section) => section.id),
+    ),
+  );
+  return `v2-${fingerprint(JSON.stringify([formatPlayableScreenplayText(tree), sectionIds]))}`;
+}
+
+export function screenplayOverviewFingerprint(tree: PlayableStoryTree): string {
+  // Tree normalization can change node presentation without changing the imported source.
+  if (tree.source?.screenplayText?.trim()) return `v4-${fingerprint(tree.source.screenplayText)}`;
+  return legacyScreenplayOverviewFingerprint(tree);
+}
+
+export function screenplayOverviewMatchesCurrentSource(tree: PlayableStoryTree): boolean {
+  const savedFingerprint = tree.overview?.sourceFingerprint;
+  if (!savedFingerprint) return false;
+  return savedFingerprint === screenplayOverviewFingerprint(tree) ||
+    (Boolean(tree.source?.screenplayText?.trim()) && savedFingerprint === legacyScreenplayOverviewFingerprint(tree));
+}
 
 export interface PlayableStoryCharacter {
   name: string;

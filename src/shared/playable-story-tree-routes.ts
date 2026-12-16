@@ -252,7 +252,7 @@ function hasRemovedExitTarget(
   );
 }
 
-function resolveSectionNumberedReferences(
+export function resolveSectionNumberedReferences(
   section: PlayableStoryTreeSection,
   active: readonly PlayableStoryTreeSection[],
 ): {

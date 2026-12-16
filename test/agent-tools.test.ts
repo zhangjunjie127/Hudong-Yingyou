@@ -405,6 +405,12 @@ describe("agent tools", () => {
     );
 
     expect(createStory).toHaveBeenCalledWith("写一部记者调查旧案的悬疑互动剧。", undefined);
+    const guided = createAgentTools(story, runner, projects, undefined, undefined, undefined, undefined, undefined, createStory,
+      () => ({ prompt: "Confirmed creative brief:\nLength: Episodes 1–6\nBranches and endings: One line straight to the ending" }))
+      .find(({ name }) => name === "playable_create_story")!;
+    await guided.execute("guided", { brief: "A missing letter" }, undefined, undefined, {} as never);
+    expect(createStory.mock.calls.at(-1)?.[0]).toContain("Episodes 1–6");
+    expect(createStory.mock.calls.at(-1)?.[0]).toContain("One line straight to the ending");
     expect(result.content[0]).toMatchObject({
       type: "text",
       text: expect.stringContaining("editor/creations/story/source-novel.md"),

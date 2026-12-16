@@ -1,6 +1,8 @@
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { adaptPlayableNovel, draftPlayableStorySection, enrichImportedPlayableStoryTree, generateCreativeText, generateDesignDocumentMarkdown, generateDesignTable, generatePlayableStoryNovel, generateProjectName, translatePlayableScreenplay } from "../src/daemon/text-generation.js";
+import { storyTreeGenerationRoutes } from "../src/shared/playable-story-tree-actions.js";
+import { completePlayableStoryTreeRoutes } from "../src/shared/playable-story-tree-routes.js";
 import { createCanvasTable } from "../src/shared/canvas-table.js";
 import {
   parseScreenplayText,
@@ -109,6 +111,22 @@ describe("text generation", () => {
       episode: { number: 1, title: "归来" },
       scene: { number: 2, title: "选择", currentText: "主角发现门锁异常。" },
     });
+  });
+
+  it("validates an AI scene revision against the complete branch, including existing text in continue mode", async () => {
+    const tree = parseScreenplayText([
+      "第1集：到站", "1-1 车门", "选项一：上车", "选项二：下车",
+      "1-2 车厢【分支：上车】", "甲".repeat(116),
+      "1-3 出口【分支：下车】", "下车。", "1-4 远景【汇合】", "乙".repeat(120),
+    ], "story.txt").tree;
+    const section = tree.chapters[0]!.episodes[0]!.sections[1]!;
+    const { runtime } = fixture(assistant("列车开动。"));
+    const input = { sectionId: section.id, instruction: "写出列车启动。" };
+    await expect(draftPlayableStorySection(runtime, model, tree, { ...input, mode: "revise" }))
+      .rejects.toThrow(/1-2.*30 seconds/);
+    const result = await draftPlayableStorySection(runtime, model, tree, { ...input, mode: "continue" });
+    expect(result.scriptText).toBe(section.scriptText + "\n\n列车开动。");
+    expect(section.scriptText).toBe("甲".repeat(116));
   });
 
   it("continues without altering the existing scene wording", async () => {
@@ -749,6 +767,136 @@ describe("text generation", () => {
 });
 
 describe("novel adaptation", () => {
+  const gateNovel = "【主线】\n小周在大门前。\n【分支点：怎么走】\n【分支一：走左门】\n他走进花园。\n【分支二：走右门】\n他走进车库。\n【汇合回主线】\n他走到院子里。";
+  const gatePlan = { branchOptionCounts: [2], convergenceCount: 1 };
+  const garden = [
+    "▲他走进花园，鞋底踩到半截断掉的水管。水从泥土里冒出来，沿着石缝流进门槛下的地沟。",
+    "▲他卷起裤脚蹚过水洼，捡起掉在地上的扳手，对准阀门拧了两次，锈死的把手终于松动。",
+    "小周：水停了，您再试试门能不能推开。我在这边扶着，您别踩到那块松动的石头。",
+    "▲老人从另一侧拉开院门，接过他递来的工具，指给他看门后已经松动的石阶。",
+  ].join("\n");
+  const garage = [
+    "▲他走进车库，卷帘门只抬起半米便不再动了。一辆自行车倒在门后，车把卡在导轨里。",
+    "▲小周从门下钻过去，握紧车把往回拉。后轮一转，脚踏板勾住了垂在墙边的电线。",
+    "小周：先把电源关了，等我把车扶起来再开门。门上那个开关不行，得用配电箱里那个。",
+    "▲灯灭了，他解开电线，把车推到一旁，朝开关旁的人挥了挥手，卷帘门终于升起。",
+  ].join("\n");
+  const gateScript = [
+    "第1集：选择", "1-1 大门", "▲他在大门前。", "选项一：走左门", "选项二：走右门",
+    "1-2 花园【分支：走左门】", garden, "1-3 车库【分支：走右门】", garage,
+    "1-4 院子【汇合】", "▲他走到院子里。",
+  ].join("\n");
+  function gateResponses(screenplay: string, reverse = false) {
+    const parsed = parseScreenplayText(screenplay.split("\n"), "gate.txt").tree;
+    const sections = parsed.chapters.flatMap((chapter) => chapter.episodes.flatMap((episode) => episode.sections));
+    const links = parsed.links.map((link, i) => ({
+      fromSectionId: link.fromSectionId, toSectionId: link.toSectionId, status: "confirmed",
+      label: reverse && i < 2 ? parsed.links[1 - i]!.label : link.label,
+    }));
+    return [
+      assistant(JSON.stringify({ outline: "小周寻找出口。", characters: [{ name: "小周", role: "主角", description: "游客。" }], screenplay })),
+      assistant(JSON.stringify({ sections: sections.map(({ id, kind }) => ({ id, kind, objective: "找到出口", prerequisite: "" })), links })),
+    ];
+  }
+
+  it("requests a targeted repair for a short adaptation and stops after one unsuccessful retry", async () => {
+    const short = gateResponses(gateScript.replace(garden, "▲他走进花园。\n时长：60秒\n【操作：长按】"))[0]!;
+    const responses = [short, ...gateResponses(gateScript)];
+    const completeSimple = vi.fn<ModelRuntime["completeSimple"]>(async () => responses.shift()!);
+    const result = await adaptPlayableNovel({ completeSimple } as unknown as ModelRuntime, model, gateNovel, "gate.txt", undefined, "", gatePlan);
+    expect(result.tree.source?.screenplayText).toBe(gateScript);
+    expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain("at least 30 seconds");
+    const retry = JSON.parse(completeSimple.mock.calls[1]![1].messages[0]!.content as string);
+    expect(retry.screenplayIssues).toEqual([expect.stringMatching(/1-2.*走左门.*1.25s.*30 seconds/)]);
+    const failed = fixture(short);
+    await expect(adaptPlayableNovel(failed.runtime, model, gateNovel, "gate.txt", undefined, "", gatePlan))
+      .rejects.toThrow(/1-2.*30 seconds/);
+    expect(failed.completeSimple).toHaveBeenCalledTimes(2);
+  });
+
+  it("rechecks the final analyzed paths and accepts a repaired multi-scene branch before a merge", async () => {
+    const multi = gateScript.replace(garden, "▲小周走进花园。\n后续接1-4")
+      .replace("1-4 院子【汇合】", `后续接1-5\n1-4 水管\n${garden}\n1-5 院子【汇合】`);
+    const [screenplay] = gateResponses(multi);
+    const scenes = parseScreenplayText(multi.split("\n"), "gate.txt").tree.chapters[0]!.episodes[0]!.sections;
+    const analysis = (skip: boolean) => assistant(JSON.stringify({
+      sections: scenes.map(({ id, kind }) => ({ id, kind, objective: "找出口", prerequisite: "" })),
+      links: [[0, 1], [0, 2], [1, skip ? 4 : 3], [2, 4], [3, 4]].map(([from, to]) => ({
+        fromSectionId: scenes[from!]!.id, toSectionId: scenes[to!]!.id,
+        label: from === 0 ? scenes[to!]!.title : "继续", status: "confirmed",
+      })),
+    }));
+    const responses = [screenplay, analysis(true), screenplay, analysis(false)];
+    const completeSimple = vi.fn<ModelRuntime["completeSimple"]>(async () => responses.shift()!);
+    const result = await adaptPlayableNovel({ completeSimple } as unknown as ModelRuntime, model, gateNovel, "gate.txt", undefined, "", gatePlan);
+    expect(completeSimple.mock.calls[2]![1].systemPrompt).toMatch(/1-2.*30 seconds/);
+    expect(result.tree.links).toContainEqual(expect.objectContaining({
+      fromSectionId: scenes[1]!.id, toSectionId: scenes[3]!.id,
+    }));
+  });
+
+  it("aligns swapped generated choices with unambiguous branch headings, including the source baseline", async () => {
+    const responses = gateResponses(gateScript, true);
+    const runtime = { completeSimple: async () => responses.shift()! } as unknown as ModelRuntime;
+    const { tree } = await adaptPlayableNovel(runtime, model, gateNovel, "gate.txt", undefined, "短篇 · 1-5 集", gatePlan);
+    const scenes = tree.chapters[0]!.episodes[0]!.sections;
+    for (const branch of scenes.slice(1, 3)) {
+      const link = tree.links.find((link) => link.toSectionId === branch.id);
+      expect(link?.label).toBe(branch.title);
+      expect(link?.sourceSnapshot?.label).toBe(branch.title);
+    }
+    const routes = storyTreeGenerationRoutes(completePlayableStoryTreeRoutes(tree), scenes[0]!);
+    expect(routes.map((route) => [route.action?.text, route.toSectionId])).toEqual([
+      ["选项一：走左门", scenes[1]!.id], ["选项二：走右门", scenes[2]!.id],
+    ]);
+    expect(tree.source?.screenplayText).toBe(gateScript);
+  });
+
+  it("keeps alternative destinations pending if titles cannot prove the match", async () => {
+    const script = gateScript.replace("分支：走左门", "分支：赏花").replace("分支：走右门", "分支：修车");
+    const responses = gateResponses(script);
+    const runtime = { completeSimple: async () => responses.shift()! } as unknown as ModelRuntime;
+    const { tree } = await adaptPlayableNovel(runtime, model, gateNovel, "gate.txt", undefined, "", gatePlan);
+    expect(tree.links.slice(0, 2).map((route) => route.status)).toEqual(["suggested", "suggested"]);
+  });
+
+  it("uses explicit scene numbers even when alternative titles are different and the model reversed the choices", async () => {
+    const script = gateScript.replace("分支：走左门", "分支：赏花").replace("分支：走右门", "分支：修车")
+      .replace("选项一：走左门", "选项一：走左门，后续接1-2").replace("选项二：走右门", "选项二：走右门，后续接1-3");
+    const responses = gateResponses(script, true);
+    const runtime = { completeSimple: async () => responses.shift()! } as unknown as ModelRuntime;
+    const { tree } = await adaptPlayableNovel(runtime, model, gateNovel, "gate.txt", undefined, "", gatePlan);
+    const scenes = tree.chapters[0]!.episodes[0]!.sections;
+    expect(tree.links.find((link) => link.toSectionId === scenes[1]!.id)?.label).toContain("走左门");
+    expect(tree.links.find((link) => link.toSectionId === scenes[2]!.id)?.label).toContain("走右门");
+  });
+
+  it.each(["请生成第 1–3 集", "Episodes 1–3", "故事共30集，本次只写1-3集", "完整剧本，共三集"])(
+    "retries missing episodes and validates the corrected range: %s", async (brief) => {
+      const full = `${gateScript}\n第2集：相逢\n2-1 门外\n他遇到邻居。\n第3集：回家\n3-1 家中\n他关上门。`;
+      const responses = [gateResponses(gateScript)[0]!, ...gateResponses(full)];
+      const completeSimple = vi.fn<ModelRuntime["completeSimple"]>(async () => responses.shift()!);
+      const result = await adaptPlayableNovel({ completeSimple } as unknown as ModelRuntime, model, gateNovel, "gate.txt", undefined, brief, gatePlan);
+      expect(result.tree.chapters[0]!.episodes.map((episode) => episode.number)).toEqual([1, 2, 3]);
+      expect(completeSimple.mock.calls[1]![1].systemPrompt).toContain("episodes 1-3");
+    },
+  );
+
+  it("does not accept a short result after retry or manufacture decisions for explicit linear mode", async () => {
+    const { runtime, completeSimple } = fixture(gateResponses(gateScript)[0]!);
+    await expect(adaptPlayableNovel(runtime, model, gateNovel, "gate.txt", undefined, "第1至6集", gatePlan))
+      .rejects.toThrow("episodes 1-6");
+    expect(completeSimple).toHaveBeenCalledTimes(2);
+    const brief = "分支与结局：单线直通结局";
+    const responses = [assistant(JSON.stringify({ mainline: [{ type: "prose", text: "小周直接回家。" }] })),
+      ...gateResponses("第1集：回家\n1-1 门外\n小周推开门。\n1-2 房间【结局】\n他回到了家。")];
+    const linear = { completeSimple: async () => responses.shift()! } as unknown as ModelRuntime;
+    const novel = await generatePlayableStoryNovel(linear, model, brief);
+    expect(novel.branchOptionCounts).toEqual([]);
+    const { tree } = await adaptPlayableNovel(linear, model, novel.text, "gate.txt", undefined, brief, novel);
+    expect(tree.links).toHaveLength(1);
+  });
+
   it("writes marked mainline and 2-4 prose branches during the novel stage", async () => {
     const { runtime, completeSimple } = fixture(assistant(JSON.stringify({
       mainline: [
@@ -870,9 +1018,13 @@ describe("novel adaptation", () => {
       "选项一：立即拆开信",
       "选项二：把信交给警方",
       "1-2 拆信【分支：AI补充·待审阅·拆信】",
-      "林夏拆开信，发现里面写着旧城的地址。",
+      "林夏拆开信，发现里面写着旧城的地址。她把信纸铺在窗玻璃上，一行被墨水盖住的小字透了出来。",
+      "▲她拿起铅笔，沿着字迹一笔一画把门牌号描到本子上，又翻开随身带着的旧城地图。",
+      "林夏：这条路十年前就改了名字。你看，门牌编号的顺序也反过来了。要是照现在的地址找过去，我们根本就找不到写信的人。",
       "1-3 交给警方【分支：AI补充·待审阅·警方】",
-      "林夏先拍下信封，再把信交给警方登记。",
+      "林夏先拍下信封，再把信交给警方登记。值班民警递过一张表，让她把收信的时间和地点都写清楚。",
+      "林夏：信箱的钥匙一直在我手里。昨天傍晚我出门前还打开看过，里面什么都没有。能不能查一下昨晚大门口的录像？",
+      "▲民警指着她拍下的邮戳，拿出透明袋封好原件，撕下回执，写上负责人的联系方式。林夏把回执夹进随身的笔记本。",
       "1-4 线索汇合【汇合】",
       "警方登记了线索，林夏继续调查信中地址。",
     ].join("\n");

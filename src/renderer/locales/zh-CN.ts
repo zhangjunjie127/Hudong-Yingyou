@@ -1471,7 +1471,7 @@ const zhCN: typeof en = {
     removePlugin: "移除插件",
     removePluginName: "移除插件：{{name}}",
     writingGuide: {
-      chatStart: "请通过自然对话引导我整理剧本创作需求。每次问一个问题，提供两到三个可以点击的参考选项，并允许我自行填写；根据我的回答灵活追问，已有的信息不要重复问，我也可以随时补充或修改。先不要写剧本或修改项目。整理好后请汇总需求，等我明确确认后再开始创作。",
+      chatStart: "请通过自然对话引导我整理剧本创作需求。每次问一个问题，提供两到三个可以点击的参考选项，并允许我自行填写；根据我的回答灵活追问，已有的信息不要重复问，我也可以随时补充或修改。询问本次写作范围时，提供第 1–3 集、第 1–6 集、完整剧本三个选项。选择完整剧本且未说明总集数时，先问总集数。先不要写剧本或修改项目。整理好后请汇总需求，等我明确确认后再开始创作。",
       previousBrief: "之前填写的需求，请继续参考",
       previousRevision: "之前提出的待确认修改",
       revisedBriefNotice: "下方需求稿包含最新修改，可以直接编辑或让 AI 继续调整。",
@@ -3413,6 +3413,10 @@ const zhCN: typeof en = {
     reanalyzeScreenplay: "重新分析",
     screenplayAnalysis: "剧本分析",
     screenplayAnalysisTab: "分析",
+    interactions: {
+      title: "互动类型", choice: "选项", click: "点击", swipe: "滑动", hold: "长按", drag: "拖动",
+      "timed-operation": "限时操作", affection: "好感度", "text-input": "输入", operation: "其他操作", none: "无互动",
+    },
     overviewEmpty: "还没有可显示的分析结果。点击下方“AI 分析剧本”开始分析。",
     overviewNoModel: "请先选择一个语言模型，再分析剧本。",
     saveBeforeScreenplayAnalysis: "先保存剧情树或处理未保存的剧本草稿，再开始分析。",
@@ -3722,7 +3726,7 @@ const zhCN: typeof en = {
       pixel: "像素风",
     },
     promptHeader: "已确认的创作简报：",
-    promptInstruction: "请按这份简报开始创作互动剧剧本，先用一句话复述你的理解，再开始写。",
+    promptInstruction: "请按这份简报的篇幅和分支要求创作互动剧剧本。如果选择完整剧本但没写总集数，先问我总集数。正文直接保存到剧本栏，对话里只显示进度和结果。",
   },
 };
 

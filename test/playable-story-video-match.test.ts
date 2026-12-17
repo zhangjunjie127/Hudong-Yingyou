@@ -9,6 +9,16 @@ describe("playable story video matching", () => {
     sceneTitle: "初遇",
   };
 
+  it("prioritizes exact episode, scene and suffix over titles without reusing other cuts", () => {
+    const scene = { ...context, sceneNumber: 4, sceneSuffix: "A" };
+    for (const name of ["02-04A_初遇.mp4", "01-04B_初遇.mp4", "01-04_初遇.mp4"]) {
+      expect(rankPlayableStoryVideos(scene, [{ id: "other", name }]).recommendedAssetId).toBeUndefined();
+    }
+    expect(rankPlayableStoryVideos(scene, [
+      { id: "by-title", name: "初遇.mp4" }, { id: "by-code", name: "01-04a.mp4" },
+    ]).recommendedAssetId).toBe("by-code");
+  });
+
   it("ranks videos by scene, episode, and chapter names", () => {
     const result = rankPlayableStoryVideos(context, [
       { id: "wrong-episode", name: "第2集_初遇.mp4" },

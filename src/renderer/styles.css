@@ -19311,6 +19311,26 @@ button {
   gap: 14px;
   padding-bottom: 14px;
 }
+.story-check-items {
+  display: grid;
+  gap: 4px;
+  max-height: 140px;
+  overflow: auto;
+}
+.story-check-items button {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 6px 8px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  cursor: pointer;
+}
+.story-check-items button:hover { border-color: var(--accent); }
+.playable-settings-export-scroll summary { cursor: pointer; }
 .playable-settings-export-scroll {
   min-height: 0;
   flex: 1 1 auto;

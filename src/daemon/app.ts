@@ -3008,6 +3008,32 @@ export function createApp(options: AppOptions = {}) {
     return [...providers, ...directProviders].sort((left, right) => left.name.localeCompare(right.name));
   };
   app.get("/settings/providers", providerSummaries);
+  app.post<{ Body: AgentModelRef }>("/settings/models/check-screenplay", async (request, reply) => {
+    if (!isAgentModelRef(request.body)) return reply.code(400).send({ error: "Invalid model" });
+    const { provider, id } = request.body;
+    if (!providerEnabled(provider)) return { result: "disabled" };
+    try {
+      const runtime = await getModelRuntime();
+      if (!runtime.hasConfiguredAuth(provider)) return { result: "auth" };
+      const model = resolveModel(runtime, runtime.getModel(provider, id));
+      if (!model) return { result: "unavailable" };
+      const text = await generateCreativeText(runtime, model,
+        'Write a tiny scene at a station. Return JSON only: {"action":"one short action","choices":["one choice","a different choice"]}.', undefined, [], 512);
+      let sample;
+      try { sample = JSON.parse(text ?? ""); } catch { return { result: "format" }; }
+      const ok = typeof sample?.action === "string" && sample.action.trim() &&
+        Array.isArray(sample.choices) && sample.choices.length === 2 &&
+        sample.choices.every((s: unknown) => typeof s === "string" && s.trim()) &&
+        sample.choices[0].trim() !== sample.choices[1].trim();
+      return { result: ok ? "ok" : "format" };
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "";
+      return { result: /credentials were rejected/.test(message) ? "auth" :
+        /permission was denied/.test(message) ? "unavailable" :
+        /quota/.test(message) ? "quota" : /rate-limited/.test(message) ? "rate" :
+        /timed out/.test(message) ? "timeout" : /output limit/.test(message) ? "format" : "failed" };
+    }
+  });
   registerOpenAIImageRoutes(app, openAIImages, imageConnection, options.modelDiscoveryFetch);
   app.get("/settings/onboarding", async () => {
     if (!onboarding.initialized) {

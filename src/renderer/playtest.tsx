@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getNodeRuntime, listProjectActivity, playableSandboxUrl } from "./api.js";
 import { createMemoryStorage, NodePlayer } from "./playable-player.js";
 import { PlaytestOverlay, playtestSaveKey, takePlaytestStart, usePlaytestStartRequests, type PlaytestStart } from "./playable-playtest.js";
+import { recordExits } from "./story-coverage.js";
 import { DEFAULT_BACKDROP_OVERLAY } from "../shared/playable-backdrop.js";
 import { PlayableStateHistory, playableDebugRecord } from "../shared/playable-debug.js";
 import { playableNodeContext, playableNodeReferences } from "../shared/playable-chat-context.js";
@@ -79,6 +80,9 @@ export function PlaytestPage({ projectId, conversationId: initialConversationId 
   }, []);
 
   const graph = playable.status === "ready" ? playable.definition.graph : undefined;
+  useEffect(() => {
+    if (graph && snapshot) recordExits(projectId, graph, snapshot);
+  }, [graph, projectId, snapshot]);
   const nodeId = snapshot?.currentNodeId;
   const surface = useMemo(() => {
     if (!graph || !nodeId) return undefined;

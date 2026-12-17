@@ -9,6 +9,8 @@ export interface PlayableStoryVideoMatchContext {
   episodeTitle: string;
   episodeNumber: number;
   sceneTitle: string;
+  sceneNumber?: number;
+  sceneSuffix?: string;
 }
 
 export interface RankedPlayableStoryVideo {
@@ -28,12 +30,18 @@ export function rankPlayableStoryVideos(
   const chapterTitle = normalize(context.chapterTitle);
   const ranked = assets
     .map((asset) => {
-      const name = normalize(asset.name.replace(/\.[^.]+$/u, ""));
+      const stem = asset.name.replace(/\.[^.]+$/u, "").normalize("NFKC").trim();
+      const name = normalize(stem);
+      const code = /^(\d+)[-－—](\d+)([a-z]?)(?=$|[\s_.-])/iu.exec(stem);
+      const numbered = !!code && context.sceneNumber !== undefined;
+      const exact = numbered && Number(code[1]) === context.episodeNumber &&
+        Number(code[2]) === context.sceneNumber &&
+        code[3]!.toUpperCase() === (context.sceneSuffix ?? "").toUpperCase();
       const sceneMatch =
         sceneTitle.length > 1 &&
         (name === sceneTitle || includesSceneTitle(name, sceneTitle));
       const episodes = namedEpisodes(asset.name);
-      const episodeConflict = episodes.some((number) => number !== context.episodeNumber);
+      const episodeConflict = (numbered && !exact) || episodes.some((number) => number !== context.episodeNumber);
       const episodeMatch =
         !episodeConflict &&
         (episodes.includes(context.episodeNumber) ||
@@ -43,10 +51,10 @@ export function rankPlayableStoryVideos(
       return {
         asset,
         score:
-          (sceneMatch ? (name === sceneTitle ? 100 : 90) : 0) +
+          (exact ? 150 : sceneMatch ? (name === sceneTitle ? 100 : 90) : 0) +
           (episodeMatch ? 15 : 0) +
           (chapterMatch ? 5 : 0),
-        sceneMatch,
+        sceneMatch: exact || sceneMatch,
         episodeConflict,
       };
     })

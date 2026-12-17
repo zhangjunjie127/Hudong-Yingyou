@@ -1129,8 +1129,9 @@ these settings to matching buttons. A project-wide font still overrides the
 per-element font. Text embedded in video or image pixels is not a selectable
 scene element.
 
-Button text accepts explicit line breaks. Image presets keep the artwork's
-dimensions when the label changes. On the built-in Industrial option image,
+Button text accepts explicit line breaks. Centered labels on rectangular
+image presets wrap at the available width after scaling, without changing
+the artwork's dimensions or the saved font size. On the built-in Industrial option image,
 labels start just after the double chevrons and stay vertically centered,
 including while pressed. The Industrial click prompt uses separate circular
 idle and pressed images. Only the corner frame pulses, even when a Scene

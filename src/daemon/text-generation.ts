@@ -109,6 +109,8 @@ function creativeTextFailure(code: ReturnType<typeof assistantMessageError>["cod
     case "rate_limited": return "The language model is rate-limited. Try again later.";
     case "quota_exceeded": return "The language model has no available quota.";
     case "authentication_failed": return "The language model credentials were rejected.";
+    case "access_denied":
+    case "model_unavailable": return "The language model is unavailable or permission was denied.";
     default: return "The language model service failed. Try again or choose another model.";
   }
 }

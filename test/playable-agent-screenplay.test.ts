@@ -5,11 +5,19 @@ import { expect, it } from "vitest";
 import { fillAgentScreenplayScenes, saveAgentScreenplay } from "../src/daemon/playable-agent-screenplay.js";
 import { readPlayableStoryTree, writePlayableStoryTree } from "../src/daemon/playable-story-tree-store.js";
 import { parseScreenplayText, playableStoryTreeSections } from "../src/shared/playable-story-tree.js";
-import { requestedEpisodes, screenplayAssignment, screenplayContinuationContext } from "../src/daemon/generated-screenplay.js";
+import { generatedScreenplayIssues, parseGeneratedScreenplay, requestedEpisodes, screenplayAssignment, screenplayContinuationContext } from "../src/daemon/generated-screenplay.js";
 import { screenplayOverviewFingerprint } from "../src/shared/playable-story-generation.js";
 import { createAgentTools, projectPiToolNames } from "../src/daemon/agent-tools.js";
 import { ProjectManager } from "../src/daemon/projects.js";
 import { ToolRunner } from "../src/daemon/tools.js";
+
+it("flags identical branches even when both meet the text duration threshold", () => {
+  const body = "他取出信封，递给身旁的值班员。".repeat(12);
+  const lines = ["第1集：出站", "1-1 门口", "选项一：上楼", "选项二：离开",
+    "1-2 楼梯【分支：上楼】", body, "1-3 出口【分支：离开】", body, "1-4 天台【汇合】", "天亮了。"];
+  const { tree } = parseGeneratedScreenplay(lines, "sample.txt");
+  expect(generatedScreenplayIssues(lines.join("\n"), tree)).toEqual([expect.stringMatching(/1-2 and 1-3.*identical/)]);
+});
 
 it("only counts a route's own action and dialogue toward 30 seconds when continuing", async () => {
   const workspace = await mkdtemp(path.join(tmpdir(), "screenplay-timing-"));

@@ -830,6 +830,10 @@ export function PlayableNodeWorkbench({
               : selection.endSeconds;
         return { ...selection, delaySeconds, endSeconds };
       });
+      if (mediaState.duration > 0 && edits.some(edit => edit.delaySeconds > mediaState.duration)) {
+        showToast({ tone: "warning", text: t("playableWorkbench.timingOutsideVideo", { seconds: mediaState.duration.toFixed(2) }) });
+        return false;
+      }
       if (interactionTimingEditsAreUnchanged(interactionSelections, edits))
         return true;
       if (
@@ -885,6 +889,7 @@ export function PlayableNodeWorkbench({
     },
     [
       interactionSelections,
+      mediaState.duration,
       onWriteInteractionTimings,
       reserveRuntimeRefreshSkip,
       showToast,
@@ -2759,6 +2764,17 @@ export function PreviewToolbar({
       playablePickKey(motionSelection) ? (
       <div className="playable-preview-motion-timing">
         <strong>{t("playableWorkbench.showTiming")}</strong>
+        {mediaState.duration > 0 && <div style={{ display: "grid", gap: 5 }}>
+          <div style={{ height: 6, background: "var(--border)", position: "relative", overflow: "hidden" }}>
+            <div style={{ position: "absolute", insetBlock: 0, background: "var(--accent)",
+              left: `${100 * draftStart / mediaState.duration}%`,
+              width: `${100 * Math.max(0, (draftEnd ?? mediaState.duration) - draftStart) / mediaState.duration}%` }} />
+            <div style={{ position: "absolute", insetBlock: 0, width: 2, background: "currentColor",
+              left: `${100 * mediaState.currentTime / mediaState.duration}%` }} />
+          </div>
+          <small>{formatMediaTime(mediaState.currentTime)} / {formatMediaTime(mediaState.duration)}</small>
+          {draftStart > mediaState.duration && <small role="alert">{t("playableWorkbench.timingOutsideVideo", { seconds: mediaState.duration.toFixed(2) })}</small>}
+        </div>}
         <label className="playable-preview-motion-timing-row">
           <span>{t("playableWorkbench.appearTime")}</span>
           <input

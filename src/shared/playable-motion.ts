@@ -1300,19 +1300,36 @@ function buttonFrameStyle({ style }: HTMLElement) {
   };
 }
 
-const mountedButtonFrames = new WeakMap<HTMLElement, ReturnType<typeof buttonFrameStyle>>();
+const mountedButtonFrames = new WeakMap<HTMLElement, {
+  original: ReturnType<typeof buttonFrameStyle>;
+  fitLabel: () => void;
+}>();
 
 // A pasted button must not mistake the measured PNG size for an authored size.
 export function restoreCopiedButtonFrame(source: HTMLElement, copy: HTMLElement): void {
   const frame = mountedButtonFrames.get(source);
-  if (frame) Object.assign(copy.style, frame);
+  if (frame) Object.assign(copy.style, frame.original);
+}
+
+function fitCenteredButtonLabel(label: HTMLElement, width: number, height: number): number {
+  label.style.maxWidth = `${width}px`;
+  const wrappedHeight = label.offsetHeight;
+  if (wrappedHeight <= height) return 1;
+
+  // CSS wraps before applying transforms. Give the fitted text its full visual
+  // width, but don't shrink a long paragraph into a single line.
+  label.style.maxWidth = "none";
+  const twoLineFit = height / Math.min(wrappedHeight, 2 * label.offsetHeight);
+  label.style.maxWidth = `${width / twoLineFit}px`;
+  const factor = Math.min(twoLineFit, height / label.offsetHeight);
+  if (factor < twoLineFit) label.style.maxWidth = `${width / factor}px`;
+  return factor;
 }
 
 // The player scales the whole project viewport. One image pixel is one layout
 // pixel here; user transforms and image scale controls remain separate.
 function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageElement): () => void {
   const original = buttonFrameStyle(element);
-  mountedButtonFrames.set(element, original);
   const image = typeof source === "string" ? element.ownerDocument.createElement("img") : source;
   const legacyFrame =
     (element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) === "back" &&
@@ -1344,22 +1361,37 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
   const previousTransform = label?.style.transform ?? "";
   const industrialOption = source === playableButtonArt().industrial.optionDefault;
   const industrialPrompt = source === playableButtonArt().industrial.promptIndicator;
-  const previousLayout = industrialOption && existingLabel ? {
+  const centered = element.hasAttribute("data-putenggame-button-preset") &&
+    !industrialOption && !industrialPrompt &&
+    element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonShape) !== "circle";
+  const previousLayout = existingLabel ? {
     marginLeft: existingLabel.style.marginLeft,
     marginRight: existingLabel.style.marginRight,
     maxWidth: existingLabel.style.maxWidth,
+    flexShrink: existingLabel.style.flexShrink,
     textAlign: existingLabel.style.textAlign,
     transformOrigin: existingLabel.style.transformOrigin,
   } : undefined;
   if (industrialOption && label)
     Object.assign(label.style, INDUSTRIAL_OPTION_LABEL_STYLE);
+  if (centered && label)
+    Object.assign(label.style, { flexShrink: "0", textAlign: "center" });
   const view = element.ownerDocument.defaultView;
-  // Only the label fits the frame. Its transform cannot feed back into layout.
   const fitLabel = () => {
-    if (!label?.offsetHeight || !element.clientHeight) return;
+    if (!label?.offsetHeight || !element.clientHeight || !element.clientWidth) return;
     const scale = playableButtonAssetScales(element);
-    let maxWidth = element.clientWidth * 0.86;
     let maxHeight = element.clientHeight * 0.76;
+    if (centered) {
+      const custom = element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset);
+      const factor = fitCenteredButtonLabel(
+        label,
+        element.clientWidth * 0.95 * (custom ? scale.x / 100 : 1),
+        maxHeight * (custom ? scale.y / 100 : 1),
+      );
+      label.style.transform = factor < 1 ? `scale(${factor})` : previousTransform;
+      return;
+    }
+    let maxWidth = element.clientWidth * 0.86;
     if (industrialOption && image.naturalWidth && image.naturalHeight) {
       // Follow the contained image, not empty space in a resized frame.
       const fit = Math.min(element.clientWidth / image.naturalWidth, element.clientHeight / image.naturalHeight);
@@ -1384,7 +1416,21 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     );
     label.style.transform = factor < 1 ? `scale(${factor})` : previousTransform;
   };
-  const observer = label && view?.ResizeObserver ? new view.ResizeObserver(fitLabel) : undefined;
+  mountedButtonFrames.set(element, { original, fitLabel });
+  // Fit before paint. A new wrap width can resize the label itself, so resume
+  // observing it next frame instead of feeding that change back into this pass.
+  let resumeObservation: number | undefined;
+  const observer = label && view?.ResizeObserver ? new view.ResizeObserver((_, resize) => {
+    const previousWidth = label.style.maxWidth;
+    fitLabel();
+    if (centered && label.style.maxWidth !== previousWidth) {
+      resize.unobserve(label);
+      resumeObservation ??= view.requestAnimationFrame(() => {
+        resumeObservation = undefined;
+        resize.observe(label);
+      });
+    }
+  }) : undefined;
   if (label && observer) {
     observer.observe(element);
     observer.observe(label);
@@ -1395,7 +1441,7 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     element.style.aspectRatio = `${width} / ${height}`;
     if (!keepWidth) element.style.width = keepHeight ? "auto" : `${width}px`;
     if (!keepHeight) element.style.height = keepWidth ? "auto" : `${height}px`;
-    if (industrialOption || industrialPrompt) fitLabel();
+    if (centered || industrialOption || industrialPrompt) fitLabel();
     if (view && element.isConnected)
       element.dispatchEvent(new view.Event("putenggame:button-sized", { bubbles: true, composed: true }));
   };
@@ -1405,6 +1451,7 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
   return () => {
     image.removeEventListener("load", size);
     observer?.disconnect();
+    if (resumeObservation !== undefined) view?.cancelAnimationFrame(resumeObservation);
     if (existingLabel) Object.assign(existingLabel.style, previousLayout, { transform: previousTransform });
     else unwrapButtonLabel(label);
     mountedButtonFrames.delete(element);
@@ -2422,6 +2469,7 @@ export function updatePlayableButtonLabelScale(button: HTMLElement): void {
   if (!label) return;
   const { x, y } = playableButtonAssetScales(button);
   label.style.scale = `${100 / x} ${100 / y}`;
+  mountedButtonFrames.get(button)?.fitLabel();
 }
 
 function circularProgressMaskPath(progress: number): string {

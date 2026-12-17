@@ -16,6 +16,7 @@ import {
   type StoryExportFormat,
 } from "../shared/story-download-formats.js";
 import { ApiError } from "./api.js";
+import { ProjectInspection, type SceneSources } from "./project-inspection.js";
 import { CanvasFormatOptions } from "./canvas-format-options.js";
 import { Download, FolderOpen, LoaderCircle, Smartphone } from "./icons.js";
 import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
@@ -66,6 +67,8 @@ function formatExportStage(
 const ExportPhoneSimulator = lazy(() => import("./douyin-web-preview.js").then(module => ({ default: module.ExportPhoneSimulator })));
 
 export function PlayableProjectSettingsDialog({
+  scenes,
+  onInspectNode,
   project,
   graph,
   exporting,
@@ -78,6 +81,8 @@ export function PlayableProjectSettingsDialog({
   onClose,
 }: {
   project: ProjectState;
+  scenes?: SceneSources;
+  onInspectNode?: (id: string) => void;
   graph: NodeGraph;
   exporting: boolean;
   exportStage?: StoryExportStage;
@@ -326,6 +331,8 @@ export function PlayableProjectSettingsDialog({
             )}
           </div>
           <div className="playable-settings-export-scroll">
+            {onInspectNode && <ProjectInspection graph={graph} projectId={project.id}
+              scenes={scenes} disabled={busy || changed} onOpen={onInspectNode} />}
             <fieldset
               className="project-settings-section"
               disabled={busy}

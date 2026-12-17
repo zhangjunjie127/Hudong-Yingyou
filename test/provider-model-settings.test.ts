@@ -24,6 +24,23 @@ async function fixture() {
 const model = { id: "custom/test", name: "Custom test", api: "openai-completions", contextWindow: 32_000, maxTokens: 4_000, reasoning: true, supportsImages: true };
 
 describe("provider model settings", () => {
+  it("checks two distinct choices without transmitting project text or exposing provider errors", async () => {
+    const { directory } = await fixture();
+    const completeSimple = vi.fn();
+    const runtime = { getModel: () => ({ ...model, provider: "sample", reasoning: false }),
+      listCredentials: async () => [], registerProvider: vi.fn(), hasConfiguredAuth: () => true, completeSimple } as unknown as ModelRuntime;
+    const app = createApp({ dataDirectory: directory, piAgentDirectory: directory, createModelRuntime: async () => runtime });
+    apps.push(app);
+    const check = () => app.inject({ method: "POST", url: "/settings/models/check-screenplay", payload: { provider: "sample", id: model.id } });
+    for (const choices of [["stay", "go"], ["stay", "stay"]]) {
+      completeSimple.mockResolvedValueOnce({ stopReason: "stop", content: [{ type: "text", text: JSON.stringify({ action: "Wait", choices }) }] });
+      expect((await check()).json()).toEqual({ result: choices[0] === choices[1] ? "format" : "ok" });
+    }
+    completeSimple.mockRejectedValueOnce(new Error("invalid_api_key sensitive-example"));
+    const response = await check();
+    expect(response.body).not.toContain("sensitive-example");
+    expect(response.json().result).toBe("auth");
+  });
   it("persists visibility per provider and serializes simultaneous updates", async () => {
     const { directory, store } = await fixture();
     await store.load();

@@ -45,6 +45,31 @@ afterEach(async () => {
 });
 
 describe("Playable project settings dialog", () => {
+  it("keeps export available when the measured branch is short and opens the flagged scene", async () => {
+    const graph = createNodeGraphFixture();
+    graph.assets.film = { type: "video", source: { kind: "library", assetId: "sample" } };
+    const scenes = { menu: { html: "" }, archive: { html: "" },
+      lobby: { html: '<div data-media="backdrop" data-asset="film" data-type="video"></div>' } };
+    const onExport = vi.fn(async () => {});
+    const onInspectNode = vi.fn();
+    const src = vi.spyOn(HTMLMediaElement.prototype, "src", "set").mockImplementation(function (this: HTMLMediaElement) {
+      Object.defineProperty(this, "duration", { value: 18 });
+      queueMicrotask(() => this.dispatchEvent(new Event("loadedmetadata")));
+    });
+    try {
+      await act(async () => root.render(<PlayableProjectSettingsDialog
+        beforeWebPreview={vi.fn(async () => {})} project={{ id: "sample", name: "Sample" } as never}
+        graph={graph} scenes={scenes} onInspectNode={onInspectNode}
+        exporting={false} canExport onSave={vi.fn(async () => {})} onExport={onExport} onClose={vi.fn()} />));
+      const warning = Array.from(container.querySelectorAll<HTMLButtonElement>(".story-check-items button"))
+        .find(item => item.textContent?.includes("18 秒"));
+      expect(warning).toBeTruthy();
+      await act(async () => warning!.click());
+      expect(onInspectNode).toHaveBeenCalledWith("lobby");
+      await act(async () => container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click());
+      expect(onExport).toHaveBeenCalledOnce();
+    } finally { src.mockRestore(); }
+  });
   it.each([
     [new TypeError("Failed to fetch"), "导出请求未完成，请检查网络连接或服务状态后重试。"],
     [new Error("Build service unavailable"), "Build service unavailable"],

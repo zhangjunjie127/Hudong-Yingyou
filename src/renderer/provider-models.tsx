@@ -4,6 +4,7 @@ import { addCustomProviderModel, getProviderModels, listModels, removeCustomProv
 import { Check, ChevronDown, ExternalLink, LoaderCircle, Pencil, Plus, Search, Trash2, X } from "./icons.js";
 import { SegmentedControl } from "./segmented-control.js";
 import { t } from "./i18n.js";
+import { request } from "./api.js";
 
 const MODEL_FILTER_OPTIONS = [
   { value: "all", label: t("common.all") },
@@ -22,6 +23,21 @@ export function ProviderModels({ providerId, onEditModels }: { providerId: strin
   const [deleting, setDeleting] = useState<ModelRef>();
   const [defaultModel, setDefaultModel] = useState<ModelRef>();
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [probe, setProbe] = useState("");
+  async function check(model: ModelRef) {
+    if (busy || !window.confirm(t("providers.checkCost", { name: model.id }))) return;
+    setBusy(true);
+    setProbe("");
+    try {
+      const { result } = await request<{ result: "ok" | "auth" | "disabled" | "unavailable" | "quota" | "rate" | "timeout" | "format" | "failed" }>(
+        "/settings/models/check-screenplay", { method: "POST", body: JSON.stringify({ provider: model.provider, id: model.id }) });
+      if (providerRef.current === providerId) setProbe(`${model.id}: ${t(`providers.probe.${result}`)}`);
+    } catch {
+      if (providerRef.current === providerId) setProbe(`${model.id}: ${t("providers.probe.failed")}`);
+    } finally {
+      if (providerRef.current === providerId) setBusy(false);
+    }
+  }
   const providerRef = useRef(providerId);
   useEffect(() => {
     let active = true;
@@ -33,6 +49,7 @@ export function ProviderModels({ providerId, onEditModels }: { providerId: strin
   useEffect(() => {
     let active = true, sequence = 0;
     setSettings(undefined);
+    setProbe("");
     setEditing(false);
     setAdding(false);
     setDeleting(undefined);
@@ -104,6 +121,7 @@ export function ProviderModels({ providerId, onEditModels }: { providerId: strin
       </div> : null}
     </div>
     {error ? <p className="settings-error" role="alert">{error}</p> : null}
+    {probe && <p className="settings-detail-hint" role="status">{probe}</p>}
     {settings?.catalogNotice ? <details className="settings-detail-hint provider-catalog-info"><summary>{t("models.catalogInfo")}</summary><p>{settings.catalogNotice}</p>{settings.catalogDocsUrl ? <a href={settings.catalogDocsUrl} target="_blank" rel="noreferrer">{t("models.officialVersions")} <ExternalLink size={11} /></a> : null}</details> : null}
     {adding && settings ? <CustomModelForm key={providerId} settings={settings} busy={busy} onCancel={() => { setAdding(false); setError(undefined); }} onAdd={async (model) => {
       if (await update(() => addCustomProviderModel(providerId, model))) { setAdding(false); setQuery(""); setFilter("all"); }
@@ -130,6 +148,9 @@ export function ProviderModels({ providerId, onEditModels }: { providerId: strin
             </label> : <div className="provider-model-readonly">{copy}</div>}
             {model.capabilities ? <span className="custom-model-usage-badges">{model.capabilities.length ? model.capabilities.map((usage) => <small key={usage}>{t(`capability.${usage}`)}</small>) : <small>{t("models.unassigned")}</small>}</span> : model.custom ? <small className="provider-model-custom">{t("models.filter.custom")}</small> : null}
             {model.source ? <small className="provider-model-custom">{model.source === "preset" ? t("models.source.official") : t("models.filter.custom")}</small> : null}
+            {!editing && model.visible && (!model.capabilities || model.capabilities.includes("language")) &&
+              <button type="button" className="settings-secondary-button" disabled={busy}
+                onClick={() => void check(model)}>{t("providers.checkScript")}</button>}
             {editing && model.custom ? selected(deleting) ? <div className="provider-model-delete-confirm">
               <button type="button" className="settings-danger-button" disabled={busy} onClick={() => void update(() => removeCustomProviderModel(model.provider, model.id)).then((removed) => { if (removed) setDeleting(undefined); })}>{t("common.delete")}</button>
               <button type="button" className="icon-button" title={t("models.cancelDeletion")} aria-label={t("models.cancelDeletion")} disabled={busy} onClick={() => setDeleting(undefined)}><X size={13} /></button>

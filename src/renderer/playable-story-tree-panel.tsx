@@ -1,3 +1,4 @@
+import { workspaceStorageKey } from "./local-tenant-session.js";
 import {
   useContext,
   useEffect,
@@ -228,8 +229,18 @@ export function PlayableStoryTreePanel({
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
   const [diff, setDiff] = useState<PlayableStoryTreeDiff>();
   const [pendingImport, setPendingImport] = useState<ParsedPlayableStoryTree>();
-  const [pendingScreenplayDraft, setPendingScreenplayDraft] =
+  const [pendingScreenplayDraft, updatePendingDraft] =
     useState<PlayableScreenplayDraft>();
+  const draftKey = workspaceStorageKey(`screenplay-section-draft:${projectId}`);
+  function setPendingScreenplayDraft(draft?: PlayableScreenplayDraft) {
+    updatePendingDraft(draft);
+    try {
+      if (draft) localStorage.setItem(draftKey, JSON.stringify(draft));
+      else localStorage.removeItem(draftKey);
+    } catch {
+      if (draft) setError(t("storyTree.screenplayDraftStorageUnavailable"));
+    }
+  }
   const [warnings, setWarnings] = useState<PlayableStoryTreeWarning[]>([]);
   const [confirmations, setConfirmations] = useState<Confirmation[]>([]);
   const [videoMatchReview, setVideoMatchReview] =
@@ -351,6 +362,7 @@ export function PlayableStoryTreePanel({
   useEffect(() => {
     let disposed = false;
     setLoading(true);
+    updatePendingDraft(undefined);
     setPendingImport(undefined);
     setScreenplaySyncSuggested(false);
     setError("");
@@ -370,6 +382,17 @@ export function PlayableStoryTreePanel({
         }
         setSelectedSectionId(undefined);
         setEditingSectionId(undefined);
+        try {
+          const cached: PlayableScreenplayDraft | null = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+          const section = playableStoryTreeSections(loadedTree).find(s => s.id === cached?.sectionId && !s.sourceRemoved);
+          if (cached && section && cached.baseScriptText === section.scriptText &&
+            typeof cached.scriptText === "string" && Array.isArray(cached.beats)) {
+            updatePendingDraft(cached);
+            setSelectedSectionId(section.id);
+            setEditingSectionId(section.id);
+            setNotice(t("storyTree.restoredSectionDraft", { name: section.title }));
+          } else if (cached) localStorage.removeItem(draftKey);
+        } catch { /* Unavailable browser storage must not prevent opening a project. */ }
         setOpenItems(openAllStoryTreeItems(loadedTree));
       })
       .catch((cause) => {
@@ -732,6 +755,19 @@ export function PlayableStoryTreePanel({
     }
   }
 
+  function downloadVideoList() {
+    const rows = sections.filter(s => !s.sourceRemoved).map(s => [
+      `${s.episodeNumber}-${s.sceneNumber}${s.sceneSuffix ?? ""}.mp4`, s.title,
+      s.beats.filter(b => b.kind === "plot").map(b => b.text).join("\n"),
+      s.beats.filter(b => b.kind === "choice" || b.kind === "operation").map(b => b.text).join("\n"),
+      s.kind === "branch" ? t("storyTree.branchBudget") : "",
+      s.canvasNodeId ?? "", "",
+    ]);
+    const csv = [t("storyTree.deliveryColumns").split(","), ...rows].map(row =>
+      row.map(value => `"${(/^\s*[=+@-]/u.test(value) ? "'" : "") + value.replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    downloadAssetBlob(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), `${t("storyTree.deliveryList")}.csv`);
+  }
+
   async function downloadScreenplay(format: "word" | "text"): Promise<void> {
     if (!tree || !sections.length) return;
     setOperation("chapters");
@@ -771,7 +807,6 @@ export function PlayableStoryTreePanel({
     setOperation("chapters");
     setError("");
     setNotice("");
-    setPendingScreenplayDraft(undefined);
     try {
       const draft = await writePlayableScreenplaySection(
         projectId,
@@ -917,6 +952,7 @@ export function PlayableStoryTreePanel({
         .map(({ id, name, videoContentSha256 }) => ({ id, name, videoContentSha256 }));
       const assignments: Record<string, string> = {};
       const candidates: VideoMatchCandidate[] = [];
+      const proposed = new Map<string, VideoMatchCandidate[]>();
       let unmatched = 0;
       for (const chapter of tree.chapters) {
         for (const episode of chapter.episodes) {
@@ -928,16 +964,20 @@ export function PlayableStoryTreePanel({
                 episodeTitle: episode.title,
                 episodeNumber: section.episodeNumber,
                 sceneTitle: section.title,
+                sceneNumber: section.sceneNumber,
+                sceneSuffix: section.sceneSuffix,
               },
               videos,
             );
-            if (match.recommendedAssetId) {
-              assignments[section.id] = match.recommendedAssetId;
-              continue;
-            }
             const possible = match.candidates.filter(
               (candidate) => candidate.score >= 90,
             );
+            if (match.recommendedAssetId) {
+              const group = proposed.get(match.recommendedAssetId) ?? [];
+              group.push({ sectionId: section.id, title: `${section.episodeNumber}-${section.sceneNumber}${section.sceneSuffix ?? ""} ${section.title}`, candidates: possible });
+              proposed.set(match.recommendedAssetId, group);
+              continue;
+            }
             if (possible.length) {
               candidates.push({
                 sectionId: section.id,
@@ -949,6 +989,10 @@ export function PlayableStoryTreePanel({
             }
           }
         }
+      }
+      for (const [asset, group] of proposed) {
+        if (group.length === 1) assignments[group[0]!.sectionId] = asset;
+        else candidates.push(...group);
       }
       const assignmentResult = Object.keys(assignments).length
         ? await assignPlayableStoryTreeVideos(projectId, revision, assignments)
@@ -2112,6 +2156,11 @@ export function PlayableStoryTreePanel({
                     >
                       <Download size={14} aria-hidden="true" />
                       {t("storyTree.downloadText")}
+                    </button>
+                    <button type="button" role="menuitem" disabled={screenplayDraftPending}
+                      onClick={() => { setScreenplayDownloadMenuOpen(false); downloadVideoList(); }}>
+                      <Download size={14} aria-hidden="true" />
+                      {t("storyTree.deliveryList")}
                     </button>
                   </div>
                 ) : null}

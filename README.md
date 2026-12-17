@@ -11,6 +11,12 @@ Browser edition for creating interactive stories, films, and games with local pr
 - Preview interactive experiences and browser games, then export your work.
 - Add model providers when you need AI features. The app can be opened without model credentials.
 
+## Checking an interactive film
+
+Use **Project settings → Project check** to review scene links, video timing and unplayed exits. The 30-second video minimum applies to a whole independent branch before convergence, not to each scene. Short or unmeasured branches are advisory only. Simulated transitions check links, not gestures. Actual playtest coverage is local to this browser.
+
+Download the **Video delivery list** from the screenplay download menu. Match filenames such as `01-04A.mp4` to episode 1, scene 4A. Multiple scenes competing for the same file require confirmation. The model list's **Test writing** sends a small, potentially billable sample only after confirmation; it does not send the project script.
+
 ## Run from source
 
 Requirements: Bun 1.4.2 or newer and Node.js 22.19 or newer. Windows 10/11 is the documented development environment.

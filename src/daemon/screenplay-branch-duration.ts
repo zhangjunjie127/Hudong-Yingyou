@@ -73,6 +73,35 @@ export function branchDurationIssues(
   const entries = new Set<string>();
   const decisionByEntry = new Map<string, string>();
   const issues: string[] = [];
+  for (const [parent, targets] of outgoing) {
+    if (targets.size < 2 || byId.get(parent)?.kind === "ending") continue;
+    const bodies = new Map<string, { ref: string; changed: boolean }>();
+    for (const target of targets) {
+      const visited = new Set([parent]);
+      const lines: string[] = [];
+      let changed = !edits;
+      let id: string | undefined = target;
+      while (id && !visited.has(id)) {
+        const scene: PlayableStoryTreeSection = byId.get(id)!;
+        if (scene.kind === "merge" || (incoming.get(id) ?? 0) > 1) break;
+        visited.add(id);
+        changed ||= replacements.has(id);
+        for (const beat of scene.beats) {
+          if (beat.kind === "plot" && !/^(?:后续接|跳转到|转至|→)/u.test(beat.text.trim()))
+            lines.push(beat.text);
+        }
+        const next: Set<string> = outgoing.get(id)!;
+        id = scene.kind !== "ending" && next.size === 1 ? next.values().next().value : undefined;
+      }
+      const body = lines.join("").normalize("NFKC").replace(/\s/gu, "");
+      if (!body) continue;
+      const ref = sceneRef(byId.get(target)!);
+      const previous = bodies.get(body);
+      if (previous && (changed || previous.changed))
+        issues.push(`Branches ${previous.ref} and ${ref} have identical action and dialogue. Rewrite their distinct consequences before convergence.`);
+      bodies.set(body, { ref, changed: changed || !!previous?.changed });
+    }
+  }
   for (const scene of scenes) {
     const targets = outgoing.get(scene.id)!;
     if (scene.kind === "ending") targets.clear();

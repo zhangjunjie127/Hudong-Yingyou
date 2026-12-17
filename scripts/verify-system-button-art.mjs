@@ -5,7 +5,7 @@ const { chromium } = require("playwright");
 const browser = await chromium.launch({ headless: true, channel: "msedge" });
 try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
-  await page.goto("http://127.0.0.1:43120/", { waitUntil: "domcontentloaded" });
+  await page.goto(process.env.PLAYABLE_DEV_URL || "http://127.0.0.1:43120/", { waitUntil: "domcontentloaded" });
   const result = await page.evaluate(async () => {
     const motion = await import("/src/shared/playable-motion.ts");
     document.body.innerHTML = "";
@@ -15,11 +15,14 @@ try {
       background: "#232629", color: "#fff", padding: "36px",
       fontFamily: "sans-serif", minHeight: "100vh", boxSizing: "border-box",
     });
-    document.body.append(root);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const surface = host.attachShadow({ mode: "open" });
+    surface.append(root);
     const names = ["countdown", "hold-charge", "swipe", "click", "ripple",
       "new-game", "continue", "story-map", "back"];
     const context = {
-      root,
+      root: surface,
       assets: { url: () => "" },
       navigation: { connected: () => false, emit: async () => {}, fail: async () => {} },
       lifecycle: { signal: new AbortController().signal },
@@ -58,6 +61,39 @@ try {
   console.log(JSON.stringify(result));
   await page.screenshot({ path: "output/imagegen/system-button-presets/runtime-preview.png", fullPage: true });
   if (result.count !== 9 || !result.hasEmbeddedImage) process.exitCode = 1;
+  const wraps = await page.locator("button").filter({ hasText: /^click$/ }).evaluate(async (button) => {
+    const label = button.querySelector("[data-putenggame-button-label]");
+    Object.assign(button.style, {
+      display: "inline-flex", alignItems: "center", justifyContent: "center",
+      width: "512px", height: "136px", fontFamily: "sans-serif", lineHeight: "1.32",
+    });
+    const measure = async (text, fontSize = "72px") => {
+      button.style.fontSize = fontSize;
+      label.textContent = text;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const frame = button.getBoundingClientRect();
+      const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+      return {
+        lines: lines.length,
+        centered: lines.every(rect => Math.abs(rect.left + rect.right - frame.left - frame.right) < 2),
+        fits: lines.every(rect => rect.left >= frame.left && rect.right <= frame.right),
+        unchanged: frame.width === 512 && frame.height === 136 && getComputedStyle(label).fontSize === fontSize,
+      };
+    };
+    const choice = "【先到车站等朋友回来】";
+    return {
+      fitted: await measure(choice),
+      long: await measure("【先到车站等朋友回来，再一起去看电影】"),
+      manual: await measure("先到车站\n等朋友"),
+      resized: await measure(choice, "42px"),
+    };
+  });
+  console.log("button label layout:", wraps);
+  if (wraps.fitted.lines !== 1 || wraps.long.lines < 2 || wraps.manual.lines !== 2 ||
+      wraps.resized.lines !== 1 || Object.values(wraps).some(r => !r.centered || !r.fits || !r.unchanged))
+    process.exitCode = 1;
   const previews = await page.evaluate(async () => {
     const motion = await import("/src/shared/playable-motion.ts");
     const preview = await import("/src/renderer/playable-node-button-preview.tsx");

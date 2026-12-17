@@ -58,7 +58,19 @@ export function screenplayContinuationContext(tree: PlayableStoryTree): string {
         status: link.status,
       })),
   }));
-  const data = { background, recent };
+  // Retain older decision points and state changes with their original path references.
+  const earlier = scenes.slice(0, -10).flatMap(scene => {
+    const facts = scene.beats.filter(beat => beat.kind === "choice" || beat.kind === "state")
+      .slice(0, 4).map(beat => beat.text.slice(0, 70));
+    if (!facts.length && scene.kind === "scene") return [];
+    return [{ ref: refs.get(scene.id), kind: scene.kind, facts,
+      consequence: scene.beats.filter(b => b.kind === "plot").at(-1)?.text.slice(-100),
+      routes: tree.links.filter(link => link.fromSectionId === scene.id && refs.has(link.toSectionId))
+        .slice(0, 4).map(link => ({ to: refs.get(link.toSectionId), status: link.status })) }];
+  }).slice(-16);
+  const data = { background, recent, earlier };
+  while (earlier.length && (JSON.stringify(earlier).length > 3000 || JSON.stringify(data).length > 11_500))
+    earlier.shift();
   // Drop entire records, never cut JSON or combine independent endings into one timeline.
   while (JSON.stringify(data).length > 11_500 && recent.length > 1)
     recent.shift();

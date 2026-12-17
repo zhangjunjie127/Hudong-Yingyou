@@ -33,7 +33,7 @@ export interface DemoSegment {
   wait: boolean;
 }
 
-function readControls(node: PlayableNode, html: string) {
+export function readControls(node: PlayableNode, html: string) {
   const template = document.createElement("template");
   template.innerHTML = html;
   const controls: DemoControl[] = [];

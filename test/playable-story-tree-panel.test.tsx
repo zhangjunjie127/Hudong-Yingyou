@@ -1682,6 +1682,23 @@ it("downloads the full story tree screenplay as Word and TXT", async () => {
   );
 });
 
+it("restores a pending AI scene without changing the original after remount", async () => {
+  const original = tree.chapters[0]!.episodes[0]!.sections[0]!;
+  const key = "screenplay-section-draft:restore-scene";
+  const draft = { sectionId: original.id, baseScriptText: original.scriptText, scriptText: "尚未采纳的对白",
+    beats: [], detectedChoices: 0, detectedOperations: 0 };
+  localStorage.setItem(key, JSON.stringify(draft));
+  vi.spyOn(api, "getPlayableStoryTree").mockResolvedValue({ tree: structuredClone(tree) as PlayableStoryTree, revision: "revision-1" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  try {
+    await act(async () => root?.render(createElement(PlayableStoryTreePanel, { projectId: "restore-scene", visible: true })));
+    expect(host.querySelector(".story-tree-screenplay-draft pre")?.textContent).toBe(draft.scriptText);
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="剧本原文"]')?.value).toBe(original.scriptText);
+  } finally { localStorage.removeItem(key); }
+});
+
 it("keeps an AI screenplay draft separate until the author adopts it", async () => {
   const writingTree = structuredClone(tree) as PlayableStoryTree;
   writingTree.chapters[0]!.episodes[0]!.sections[0]!.scriptText =

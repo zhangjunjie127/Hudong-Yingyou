@@ -3370,6 +3370,11 @@ export function PlayableEditorWorkspace({
       {projectSettingsOpen && codebase ? (
         <PlayableProjectSettingsDialog
           project={project}
+          scenes={currentPreviewNodes}
+          onInspectNode={(id) => {
+            setProjectSettingsOpen(false);
+            openNode(id);
+          }}
           graph={codebase.graph}
           exporting={building}
           exportStage={exportStage}

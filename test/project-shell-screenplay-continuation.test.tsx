@@ -178,6 +178,7 @@ describe("ProjectShell screenplay continuation", () => {
     const body = sentMessages[0]!;
     expect(String(body.prompt)).toContain("I want to continue the interactive screenplay");
     expect(String(body.prompt)).toContain("currently has 1 episodes");
+    expect(body.replyLanguage).toBe("zh-CN");
     expect(String(body.prompt)).not.toContain("我想续写");
     expect(body.contexts).toBeUndefined();
     expect(body.references).toBeUndefined();

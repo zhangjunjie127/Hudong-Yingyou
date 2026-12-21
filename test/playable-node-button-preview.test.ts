@@ -373,3 +373,17 @@ it("keeps node button preview dimensions fixed regardless of label length", asyn
   container.remove();
   styleElement.remove();
 });
+
+it("shows system artwork on the script-driven template controls, including generated affection choices", async () => {
+  const { playablePreset } = await import("../src/daemon/playable-presets.js");
+  for (const [id, frames] of Object.entries({
+    choice: ["click", "click"], qte: ["click"], hotspot: ["ripple", "ripple"],
+    ending: ["new-game"], "story-map": ["back"], affection: ["click", "click"],
+  })) {
+    const previews = getPlayableNodeButtonPreviews(playablePreset(id)!.source("Example").html, {});
+    expect(previews.map(button => button.theme), id).toEqual(frames.map(() => "system"));
+    frames.forEach((frame, index) => {
+      expect(previews[index]?.style.backgroundImage?.includes(SYSTEM_BUTTON_ART[frame]!.default), id).toBe(true);
+    });
+  }
+});

@@ -1255,6 +1255,11 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     return undefined;
   const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
   const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
+  if (element.getAttribute("data-putenggame-button-preset") === "script") {
+    if (element.hasAttribute("data-back")) return playableButtonArt().system.back;
+    if (element.hasAttribute("data-restart")) return playableButtonArt().system["new-game"];
+    if (element.classList.contains("hotspot")) return playableButtonArt().system.ripple;
+  }
   const name = isPlayableMenuButtonAction(action) || action === "back"
     ? action
     : feedback === "ripple-hint"
@@ -1399,7 +1404,7 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     overflow: "visible",
-    backgroundSize: "contain",
+    backgroundSize: element.getAttribute("data-putenggame-button-preset") === "script" ? "100% 100%" : "contain",
     backgroundPosition: "center",
     backgroundRepeat: "no-repeat",
   });

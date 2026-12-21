@@ -1,3 +1,4 @@
+import { readPlayableAffectionConfig } from "../shared/playable-affection.js";
 import type { CSSProperties } from "react";
 import type { PlayableAssetDefinition } from "../shared/playable-nodes.js";
 import {
@@ -29,14 +30,27 @@ export function getPlayableNodeButtonPreviews(
   assets: Readonly<Record<string, PlayableAssetDefinition>>,
 ): PlayableNodeButtonPreview[] {
   const document = new DOMParser().parseFromString(html, "text/html");
+  // Affection choices are created by the template at mount time.
+  const choices = document.querySelector("[data-system-choices]");
+  if (choices) {
+    for (const choice of readPlayableAffectionConfig(html)?.choices ?? []) {
+      const button = document.createElement("button");
+      button.dataset.putenggameButtonPreset = "script";
+      button.dataset.putenggameSystemArt = "";
+      button.dataset.putenggameButtonTheme = "system";
+      button.textContent = choice.label;
+      choices.append(button);
+    }
+  }
   return Array.from(
     document.querySelectorAll<HTMLButtonElement>(
-      `button[data-signal], button[${PLAYABLE_MOTION_ATTRIBUTES.buttonAction}]`,
+      `button[data-signal], button[${PLAYABLE_MOTION_ATTRIBUTES.buttonAction}], button[data-putenggame-button-preset="script"]`,
     ),
   ).flatMap((button, index) => {
     const action = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
     const key = button.getAttribute("data-signal")?.trim() ||
-      (isPlayableMenuButtonAction(action) ? action : undefined);
+      (isPlayableMenuButtonAction(action) ? action : undefined) ||
+      (button.dataset.putenggameButtonPreset === "script" ? "script" : undefined);
     if (!key) return [];
 
     const label =

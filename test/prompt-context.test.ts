@@ -40,3 +40,15 @@ describe("Editor prompt context", () => {
     expect(promptContextLabels(promptContextBlock([], "Automatic metadata"))).toEqual([]);
   });
 });
+
+it.each([["zh-CN", "Simplified Chinese"], ["en", "English"]] as const)(
+  "keeps %s reply preferences private when project context is refreshed",
+  (language, expected) => {
+    const block = promptContextBlock([], undefined, language);
+    const refreshed = withProjectDesignContext(block, "Current design");
+    expect(refreshed).toContain("questions in " + expected);
+    expect(withProjectDesignContext(refreshed)).toBe(block);
+    expect(promptContextLabels(refreshed)).toEqual([]);
+    expect(splitPromptContext("Move this" + refreshed).rest).toBe("Move this");
+  },
+);

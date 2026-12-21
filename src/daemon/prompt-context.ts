@@ -1,4 +1,4 @@
-import type { PromptContext, PromptContextLabel } from "../shared/contracts.js";
+import type { PromptContext, PromptContextLabel, PromptRequest } from "../shared/contracts.js";
 
 /**
  * Editor context travels with the private part of a prompt, after any local
@@ -8,15 +8,24 @@ const OPENING = "\n\n<editor-context>\n";
 const CLOSING = "\n</editor-context>";
 const INSTRUCTION = "The user attached private context to this message. Use it to interpret or guide this request, but do not assume it requests project edits unless the visible request or context explicitly calls for them.";
 
-export function promptContextBlock(contexts: readonly PromptContext[], projectDesign?: string): string {
-  if (!contexts.length && !projectDesign) return "";
-  return `${OPENING}${JSON.stringify({ instruction: INSTRUCTION, items: contexts, ...(projectDesign ? { projectDesign } : {}) })}${CLOSING}`;
+export function promptContextBlock(
+  contexts: readonly PromptContext[],
+  projectDesign?: string,
+  replyLanguage?: PromptRequest["replyLanguage"],
+): string {
+  if (!contexts.length && !projectDesign && !replyLanguage) return "";
+  const instruction = replyLanguage
+    ? `${INSTRUCTION} Write all user-facing replies, progress updates and questions in ${replyLanguage === "zh-CN" ? "Simplified Chinese" : "English"} unless the user explicitly requests another language. Editor-generated English requests do not indicate the user's language. Preserve code, identifiers and the language of project content.`
+    : INSTRUCTION;
+  return `${OPENING}${JSON.stringify({ instruction, items: contexts, replyLanguage, ...(projectDesign ? { projectDesign } : {}) })}${CLOSING}`;
 }
 
 export function withProjectDesignContext(privateContext: string, projectDesign?: string): string {
   const { rest, block } = splitPromptContext(privateContext);
-  const items: PromptContext[] = block ? JSON.parse(block.slice(OPENING.length, -CLOSING.length)).items : [];
-  return `${rest}${promptContextBlock(items, projectDesign)}`;
+  const { items, replyLanguage } = block
+    ? JSON.parse(block.slice(OPENING.length, -CLOSING.length))
+    : { items: [] };
+  return `${rest}${promptContextBlock(items, projectDesign, replyLanguage)}`;
 }
 
 /** Separates a trailing editor context block from the rest of a prompt. */

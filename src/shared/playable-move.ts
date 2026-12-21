@@ -238,6 +238,7 @@ export const PLAYABLE_TEXT_STROKE = "--putenggame-text-stroke";
 export const PLAYABLE_TEXT_STROKE_COLOR = "--putenggame-text-stroke-color";
 
 export type PlayableElementStyleProperty =
+  | import("./playable-text-effects.js").TextEffectVariable
   | typeof PLAYABLE_TEXT_SIZE
   | typeof PLAYABLE_TEXT_COLOR
   | typeof PLAYABLE_TEXT_STROKE

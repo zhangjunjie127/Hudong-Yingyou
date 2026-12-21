@@ -1,3 +1,4 @@
+import { effectVariables, validTextEffect } from "../shared/playable-text-effects.js";
 import {
   ArrowDownUp,
   House,
@@ -1459,6 +1460,12 @@ export function PlayableEditorWorkspace({
     ) return false;
     let cssProperty: PlayableElementStyleProperty;
     switch (property) {
+      case "textGlow":
+      case "textShadow":
+      case "textGradient":
+        if (value && !validTextEffect(property, value)) return false;
+        cssProperty = effectVariables[property];
+        break;
       case "fontFamily":
         if (value && (value.length > 120 || /[;{}<>]/.test(value))) return false;
         cssProperty = "font-family";
@@ -1696,6 +1703,7 @@ export function PlayableEditorWorkspace({
         ? {
             "data-putenggame-system-art":
               config?.buttonTheme === "system" ||
+              config?.buttonTheme === "modern" ||
               config?.buttonTheme === "industrial"
                 ? ""
                 : undefined,

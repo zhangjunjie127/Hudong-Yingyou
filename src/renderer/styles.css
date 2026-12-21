@@ -17574,6 +17574,16 @@ button {
   from { opacity: 0.25; }
   to { opacity: 1; }
 }
+.playable-node-button-preview-prompt[data-modern] {
+  animation: playable-modern-prompt-pulse 1150ms ease-in-out infinite alternate;
+}
+@keyframes playable-modern-prompt-pulse {
+  from { opacity: 0.18; filter: brightness(0.9); }
+  to { opacity: 1; filter: brightness(1.18); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .playable-node-button-preview-prompt[data-modern] { animation: none; }
+}
 
 .playable-node-button-preview.is-ancient > span,
 .playable-node-button-preview[data-industrial-option] > span {
@@ -19027,6 +19037,22 @@ button {
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
 }
+.playable-text-effect {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.playable-text-effect label {
+  display: grid;
+  grid-template-columns: minmax(72px, 38%) minmax(0, 1fr);
+  align-items: center;
+  font-size: 11px;
+  gap: 6px;
+}
+.playable-text-effect input[type="checkbox"] { justify-self: start; margin: 0; }
+.playable-text-effect input[type="range"] { min-width: 0; width: 100%; flex: 1; }
+.playable-text-effect input[type="range"] + span { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .playable-preview-text-style-color {
   display: flex;
   min-width: 0;
@@ -19245,6 +19271,74 @@ button {
   font-weight: 400 !important;
 }
 
+.story-workbench-preview.has-side-panels .playable-preview-inspector .playable-preview-motion-library {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.playable-preview-inspector .playable-preview-motion-library > .inspector-heading {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  text-align: left;
+}
+.story-workbench-preview.has-side-panels .playable-preview-inspector .playable-preview-motion-library
+  :is(summary > strong, .inspector-heading, .playable-preview-motion-section-title, .playable-preview-motion-timing > strong) {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 18px;
+  text-align: left;
+}
+.story-workbench-preview.has-side-panels .playable-preview-inspector .playable-preview-motion-library
+  :is(.inspector-heading, .playable-preview-motion-section-title, .playable-preview-motion-timing > strong)::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 11px;
+  margin-right: 7px;
+  border-radius: 2px;
+  background: var(--accent);
+  vertical-align: -1px;
+}
+.story-workbench-preview.has-side-panels .playable-preview-inspector .playable-preview-motion-library small {
+  color: var(--text-muted) !important;
+  line-height: 1.5;
+  text-align: left;
+}
+.playable-preview-inspector .playable-preview-motion-preset-options {
+  border: 0;
+  padding: 0;
+}
+.playable-preview-inspector .playable-preview-motion-library .playable-text-effect > label:first-child {
+  min-height: 26px;
+  cursor: pointer;
+}
+.playable-preview-inspector .playable-text-effect input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.playable-preview-inspector .playable-preview-motion-command-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--story-editor-surface);
+  padding-block: 9px;
+}
+.playable-preview-inspector .playable-preview-motion-command-actions button {
+  min-height: 34px;
+}
+.playable-preview-inspector .playable-preview-motion-command-actions
+  :is(.playable-preview-motion-apply-button, .playable-preview-disabled-button-tooltip > button):not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 15%, var(--story-editor-surface));
+  border-color: var(--accent);
+}
 .story-workbench-preview.is-capturing
   :is(
     .playable-preview-toolbar,

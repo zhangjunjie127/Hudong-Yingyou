@@ -38,6 +38,9 @@ export interface PlayablePickResult {
   textColor?: string;
   textStroke?: string;
   textStrokeColor?: string;
+  textGlow?: string;
+  textShadow?: string;
+  textGradient?: string;
   tag: string;
   /** The element shows media: an image, a video, or a `data-media` slot for one. */
   media?: true;

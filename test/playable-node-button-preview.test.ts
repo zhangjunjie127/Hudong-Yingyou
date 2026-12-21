@@ -42,13 +42,16 @@ it.each(["scifi", "cartoon", "realistic"])(
   },
 );
 
-it("shows the translucent modern theme under the node", () => {
+it("shows modern glass artwork and prompt overlay under the node", async () => {
+  const { MODERN_BUTTON_ART } = await import("../src/shared/modern-button-art.generated.js");
   const previews = getPlayableNodeButtonPreviews(
-    '<button data-signal="choice" data-putenggame-button-theme="modern">Choose</button>',
+    `<button data-signal="choice" data-putenggame-button-theme="modern" data-putenggame-button-variant="option">Choose</button>
+     <button data-signal="tap" data-putenggame-button-theme="modern" data-putenggame-button-variant="prompt">Tap</button>`,
     {},
   );
-  expect(previews[0]?.style.background).toContain("rgba");
-  expect(previews[0]?.style.background).toContain("0.22");
+  expect(previews[0]?.style.backgroundImage).toContain(MODERN_BUTTON_ART.optionDefault);
+  expect(previews[1]?.style.backgroundImage).toContain(MODERN_BUTTON_ART.promptIndicator);
+  expect(previews[1]?.promptFrame).toBe(MODERN_BUTTON_ART.promptFrame);
   expect(previews[0]?.style.backdropFilter).toBeUndefined();
 });
 
@@ -319,6 +322,8 @@ it("keeps node button preview dimensions fixed regardless of label length", asyn
   expect(items[2]?.classList.contains("is-ancient")).toBe(true);
   const optionLabel = getComputedStyle(items[3]!.querySelector("span")!);
   expect(optionLabel.marginLeft).toBe("15.5%");
+  expect(optionLabel.position).toBe("relative");
+  expect(optionLabel.top).toContain("-1.5%");
   expect(optionLabel.maxWidth).toBe("78.5%");
   expect(optionLabel.textAlign).toBe("left");
   for (const item of [items[4]!, items[5]!])

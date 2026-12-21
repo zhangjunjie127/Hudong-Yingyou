@@ -2495,7 +2495,7 @@ it("creates shared outcomes and uses them for a new QTE preset when selected", a
   );
   expect(container.querySelector(".playable-preview-motion-library")).not.toBeNull();
   expect(
-    container.querySelector(".playable-preview-secondary-text")?.textContent,
+    container.querySelector(".playable-preview-motion-shared-exits .playable-preview-secondary-text")?.textContent,
   ).toBe("（多选项/多点击时公用一个出口）");
   await act(async () =>
     [...container.querySelectorAll<HTMLButtonElement>("button")]
@@ -3444,6 +3444,10 @@ it("edits font, text color and outline of only the selected text", async () => {
     setColor(strokeColor()!, "#ffffff");
   });
   expect(onTextStyle).toHaveBeenLastCalledWith(pick, "textStrokeColor", "#ffffff");
+  const toggles = container.querySelectorAll<HTMLInputElement>('.playable-text-effect input[type="checkbox"]');
+  expect(toggles).toHaveLength(3);
+  await act(async () => toggles[0]!.click());
+  expect(onTextStyle).toHaveBeenLastCalledWith(pick, "textGlow", "#7dd3fc 80 10");
 
   await act(async () => {
     container.querySelector<HTMLButtonElement>('button[aria-label="恢复默认"]')!.click();
@@ -3506,7 +3510,8 @@ it("keeps the selected element's proportional scale visible and commits it", asy
     scaleGroup?.querySelector(".playable-preview-selected-element-name")
       ?.textContent,
   ).toBe("Continue");
-  expect(functionSettings?.children[1]).toBe(scaleGroup);
+  expect(functionSettings!.querySelector("select")!.compareDocumentPosition(scaleGroup!)
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await act(async () => {
     Object.defineProperty(slider, "value", {
       configurable: true,

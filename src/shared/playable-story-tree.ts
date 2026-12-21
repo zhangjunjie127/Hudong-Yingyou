@@ -1898,6 +1898,45 @@ export function parseScreenplayText(
 
 const CHOICE_PREFIX_RE = /^(?:[△▲]\s*)?(?:选项\s*[A-ZＡ-Ｚ一二三四五六七八九十\d]+|选择\s*[A-Z]?\d+\s*[:：、.．)）])/iu;
 
+// Only consume a contiguous choice preamble. A separate gesture earlier in
+// the same scene (including a standalone QTE heading) must remain playable.
+export function choicePreambleLines(lines: readonly string[]): Set<number> {
+  const result = new Set<number>();
+  let start = -1;
+  let list = false;
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^[△▲]?\s*[【{｛]\s*(?:互动|交互)节点[^】}｝]*[】}｝]\s*[:：]?$/u.test(line)) {
+      start = index;
+      list = false;
+      continue;
+    }
+    if (start < 0) continue;
+    if (/^(?:交互形式|互动形式|操作说明|分支结果|选项说明|交互说明)\s*[:：]/u.test(line)) continue;
+    const classified = classifyStoryTreeBeatLine(line, list);
+    if (classified.nextInChoiceList && classified.kind !== "choice") {
+      list = true;
+      continue;
+    }
+    if (classified.kind === "choice") {
+      for (let i = start; i < index; i++) result.add(i);
+    }
+    start = -1;
+  }
+  return result;
+}
+
+export function correctChoicePreambles(beats: PlayableStoryTreeBeat[]): void {
+  for (const index of choicePreambleLines(beats.map(beat => beat.text))) {
+    const beat = beats[index]!;
+    if (beat.kind === "operation" || beat.kind === "plot") {
+      beat.kind = "plot";
+      delete beat.interaction;
+    }
+  }
+}
+
 /** Classify a single screenplay line and attach an interaction record when warranted. */
 export function classifyStoryTreeBeatLine(
   line: string,
@@ -1972,7 +2011,9 @@ export function parsePlayableStoryTreeBeats(
       beat,
     ]);
   }
-  return classifyStoryTreeBeats(sectionId, scriptText.split(/\r?\n/u)).map(
+  const beats = classifyStoryTreeBeats(sectionId, scriptText.split(/\r?\n/u));
+  correctChoicePreambles(beats);
+  return beats.map(
     (beat) => {
       const previous = previousByContent
         .get(`${beat.kind}\u0000${beat.text}`)

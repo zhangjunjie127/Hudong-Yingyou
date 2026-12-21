@@ -207,6 +207,9 @@ export const PLAYABLE_BUTTON_PRESET_STYLE = {
 const INDUSTRIAL_OPTION_INSET = 0.155;
 const INDUSTRIAL_OPTION_WIDTH = 0.785;
 export const INDUSTRIAL_OPTION_LABEL_STYLE = {
+  // Align the glyphs with the visible frame (center y=65 of 134).
+  position: "relative",
+  top: "calc(-1.5% - 0.04em)",
   marginLeft: `${INDUSTRIAL_OPTION_INSET * 100}%`,
   marginRight: "auto",
   maxWidth: `${INDUSTRIAL_OPTION_WIDTH * 100}%`,
@@ -860,6 +863,7 @@ export function insertPlayableButtonPreset(
 ): { html: string; source: string } | undefined {
   const isRippleHint = config?.feedback === "ripple-hint";
   const useSystemArt =
+    config?.buttonTheme === "modern" ||
     config?.buttonTheme === "system" ||
     config?.buttonTheme === "industrial";
   if (
@@ -1064,9 +1068,10 @@ export function mountPlayableMotionElement(
       ),
     );
   }
-  const industrialPrompt = art?.default === playableButtonArt().industrial.promptIndicator || isIndustrialPrompt(config);
+  const modernPrompt = config?.buttonTheme === "modern" && config.buttonVariant === "prompt";
+  const industrialPrompt = art?.default === playableButtonArt().industrial.promptIndicator || isIndustrialPrompt(config) || modernPrompt;
   if (industrialPrompt)
-    cleanups.push(mountIndustrialPromptLayer(element));
+    cleanups.push(mountIndustrialPromptLayer(element, modernPrompt));
   const holdChargePrompt = config?.kind === "hold-charge";
   const idleClickPrompt =
     config?.kind === "button-feedback" &&
@@ -1175,8 +1180,9 @@ export function mountPlayableMotionElement(
 
 export function playableSystemButtonArt(element: HTMLElement): { default: string; focus: string; pressed: string } | undefined {
   const theme = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme);
+  if (theme === "modern" && /url\s*\(/i.test(element.style.backgroundImage)) return undefined;
   if (
-    theme === "industrial" &&
+    (theme === "industrial" || theme === "modern") &&
     !element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset) &&
     !element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.pressedAsset)
   ) {
@@ -1184,13 +1190,27 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     const variant = element.getAttribute(
       PLAYABLE_MOTION_ATTRIBUTES.buttonVariant,
     );
-    const art = playableButtonArt().industrial;
+    const art = playableButtonArt()[theme];
     if (kind === "swipe-button")
       return { default: art.swipeBase, focus: art.swipeBase, pressed: art.swipeBase };
+    if (theme === "modern") {
+      const modern = playableButtonArt().modern;
+      const states = (normal: string, pressed = normal) => ({ default: normal, focus: normal, pressed });
+      const circle = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonShape) === "circle";
+      if (kind === "progress-ring" || (circle && (kind === "countdown" || kind === "hold-charge")))
+        return states(modern.ringBase);
+      if (kind === "progress-bar") return states(modern.barBase);
+      if (kind === "countdown") return states(modern.clockDefault, modern.clockPressed);
+      if (kind === "hold-charge") return states(modern.holdDefault, modern.holdPressed);
+      if (element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback) === "ripple-hint")
+        return states(modern.rippleDefault, modern.ripplePressed);
+    }
     if (variant === "option")
       return { default: art.optionDefault, focus: art.optionDefault, pressed: art.optionPressed };
     if (variant === "prompt")
       return { default: art.promptIndicator, focus: art.promptIndicator, pressed: art.promptPressed };
+    if (theme === "modern")
+      return { default: art.clickDefault, focus: art.clickDefault, pressed: art.clickPressed };
     const interaction = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.interaction);
     const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
     const plainClick =
@@ -1200,11 +1220,11 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
       (!interaction || interaction === "click") &&
       feedback !== "ripple-hint" &&
       feedback !== "idle-pulse-hover-press";
-    const defaultImage = plainClick ? art.clickDefault : art.sharedDefault;
+    const defaultImage = plainClick ? art.clickDefault : playableButtonArt().industrial.sharedDefault;
     return {
       default: defaultImage,
       focus: defaultImage,
-      pressed: plainClick ? art.clickPressed : art.sharedPressed,
+      pressed: plainClick ? art.clickPressed : playableButtonArt().industrial.sharedPressed,
     };
   }
   const legacyTheme = theme !== null && LEGACY_BUTTON_THEMES.has(theme);
@@ -1241,7 +1261,25 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
   return playableButtonArt().system[name];
 }
 
-function mountIndustrialPromptLayer(element: HTMLElement): () => void {
+function allowsModernMotion(element: HTMLElement): boolean {
+  return !element.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+// Clip the light to the PNG, leaving the label, transparent corners and hit area alone.
+function modernHighlight(parent: HTMLElement, source: string, size = "contain") {
+  const light = parent.ownerDocument.createElement("span");
+  light.setAttribute("aria-hidden", "true");
+  light.dataset.putenggameHighlight = "";
+  Object.assign(light.style, {
+    position: "absolute", inset: "0", pointerEvents: "none", opacity: "0",
+    mask: `url("${source}") center / ${size} no-repeat`,
+    background: "linear-gradient(108deg, transparent 43%, #ffe1a966 48%, #fff9e8 50%, #ffe1a966 52%, transparent 57%) center / 260% 100% no-repeat",
+  });
+  parent.append(light);
+  return light;
+}
+
+function mountIndustrialPromptLayer(element: HTMLElement, modern: boolean): () => void {
   const previousPosition = element.style.position;
   if (element.ownerDocument.defaultView?.getComputedStyle(element).position === "static")
     element.style.position = "relative";
@@ -1250,12 +1288,14 @@ function mountIndustrialPromptLayer(element: HTMLElement): () => void {
   frame.setAttribute("aria-hidden", "true");
   frame.alt = "";
   frame.draggable = false;
-  frame.src = playableButtonArt().industrial.promptFrame;
+  frame.src = playableButtonArt()[modern ? "modern" : "industrial"].promptFrame;
   Object.assign(frame.style, INDUSTRIAL_PROMPT_FRAME_STYLE);
   element.append(frame);
-  const animation = frame.animate?.(
-    [{ opacity: 0.25 }, { opacity: 1 }],
-    { duration: 900, iterations: Infinity, direction: "alternate", easing: "ease-in-out" },
+  const animation = modern && !allowsModernMotion(element) ? undefined : frame.animate?.(
+    modern
+      ? [{ opacity: 0.18, filter: "brightness(0.9)" }, { opacity: 1, filter: "brightness(1.18)" }]
+      : [{ opacity: 0.25 }, { opacity: 1 }],
+    { duration: modern ? 1150 : 900, iterations: Infinity, direction: "alternate", easing: "ease-in-out" },
   );
   if (animation) void animation.finished.catch(() => {});
   const onKeyDown = (event: KeyboardEvent) => {
@@ -1360,11 +1400,17 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
   const label = existingLabel ?? wrapButtonLabel(element);
   const previousTransform = label?.style.transform ?? "";
   const industrialOption = source === playableButtonArt().industrial.optionDefault;
-  const industrialPrompt = source === playableButtonArt().industrial.promptIndicator;
+  const modern = playableButtonArt().modern;
+  const industrialPrompt = source === playableButtonArt().industrial.promptIndicator ||
+    source === modern.promptIndicator || source === modern.ringBase;
+  const labelWidth = source === modern.clickDefault || source === modern.clockDefault || source === modern.holdDefault
+    ? 0.64 : source === modern.optionDefault || source === modern.barBase ? 0.76 : 0.95;
   const centered = element.hasAttribute("data-putenggame-button-preset") &&
     !industrialOption && !industrialPrompt &&
     element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonShape) !== "circle";
   const previousLayout = existingLabel ? {
+    position: existingLabel.style.position,
+    top: existingLabel.style.top,
     marginLeft: existingLabel.style.marginLeft,
     marginRight: existingLabel.style.marginRight,
     maxWidth: existingLabel.style.maxWidth,
@@ -1385,7 +1431,7 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
       const custom = element.hasAttribute(PLAYABLE_MOTION_ATTRIBUTES.asset);
       const factor = fitCenteredButtonLabel(
         label,
-        element.clientWidth * 0.95 * (custom ? scale.x / 100 : 1),
+        element.clientWidth * labelWidth * (custom ? scale.x / 100 : 1),
         maxHeight * (custom ? scale.y / 100 : 1),
       );
       label.style.transform = factor < 1 ? `scale(${factor})` : previousTransform;
@@ -1466,6 +1512,12 @@ function mountSystemButtonArt(
 ): () => void {
   const ancient = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "ancient";
   const industrialFrame = art.default === playableButtonArt().industrial.sharedDefault;
+  const modern = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "modern";
+  const clickLight = modern && allowsModernMotion(element) &&
+    element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind) === "button-feedback" &&
+    element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback) !== "ripple-hint"
+    ? modernHighlight(element, art.pressed) : undefined;
+  let flash: Animation | undefined;
   const previous = {
     background: element.style.background,
     backgroundColor: element.style.backgroundColor,
@@ -1498,7 +1550,22 @@ function mountSystemButtonArt(
   });
   const onEnter = () => { hovered = true; update(); };
   const onLeave = () => { hovered = false; pressed = false; update(); };
-  const onDown = () => { pressed = true; update(); };
+  const onDown = () => {
+    if (pressed || isDisabledContinue(element)) return;
+    pressed = true;
+    update();
+    if (!clickLight) return;
+    flash?.cancel();
+    flash = clickLight.animate?.([
+      { backgroundPosition: "100% 50%", opacity: 0 },
+      { backgroundPosition: "74% 50%", opacity: 0.85, offset: 0.23 },
+      { backgroundPosition: "0% 50%", opacity: 0 },
+    ], { duration: 360, easing: "ease-out" });
+  };
+  const syncHold = () => {
+    pressed = element.hasAttribute(PLAYABLE_MOTION_HOLDING_ATTRIBUTE);
+    update();
+  };
   const onUp = () => { pressed = false; update(); };
   const onFocus = () => { focused = true; update(); };
   const onBlur = () => { focused = false; pressed = false; update(); };
@@ -1513,6 +1580,8 @@ function mountSystemButtonArt(
     element.addEventListener("pointerleave", onLeave);
   }
   element.addEventListener("pointerdown", onDown);
+  if (modern && element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind) === "hold-charge")
+    element.addEventListener(PLAYABLE_MOTION_TIMING_UPDATE_EVENT, syncHold);
   element.addEventListener("pointerup", onUp);
   element.addEventListener("pointercancel", onUp);
   element.addEventListener("focus", onFocus);
@@ -1526,6 +1595,9 @@ function mountSystemButtonArt(
       element.removeEventListener("pointerleave", onLeave);
     }
     element.removeEventListener("pointerdown", onDown);
+    element.removeEventListener(PLAYABLE_MOTION_TIMING_UPDATE_EVENT, syncHold);
+    flash?.cancel();
+    clickLight?.remove();
     element.removeEventListener("pointerup", onUp);
     element.removeEventListener("pointercancel", onUp);
     element.removeEventListener("focus", onFocus);
@@ -1538,6 +1610,7 @@ function mountSystemButtonArt(
 }
 
 function mountPlayableRippleHint(element: HTMLElement): () => void {
+  const modern = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) === "modern";
   const previousPosition = element.style.position;
   if (element.ownerDocument.defaultView?.getComputedStyle(element).position === "static")
     element.style.position = "relative";
@@ -1550,7 +1623,9 @@ function mountPlayableRippleHint(element: HTMLElement): () => void {
       position: "absolute",
       inset: "-0.14cqw",
       boxSizing: "border-box",
-      border: "0.14cqw solid currentColor",
+      ...(modern
+        ? { background: `center / contain no-repeat url("${playableButtonArt().modern.rippleWave}")` }
+        : { border: "0.14cqw solid currentColor" }),
       borderRadius: "50%",
       pointerEvents: "none",
       zIndex: "1",
@@ -2563,9 +2638,9 @@ function mountMotion(
       // A missing optional swipe thumb image leaves the thumb transparent.
     }
   }
-  if (config.kind === "swipe-button" && config.buttonTheme === "industrial") {
-    resolvedSwipeAssetUrl ??= playableButtonArt().industrial.swipeRail;
-    resolvedSwipeThumbAssetUrl ??= playableButtonArt().industrial.swipeThumb;
+  if (config.kind === "swipe-button" && (config.buttonTheme === "industrial" || config.buttonTheme === "modern")) {
+    resolvedSwipeAssetUrl ??= playableButtonArt()[config.buttonTheme].swipeRail;
+    resolvedSwipeThumbAssetUrl ??= playableButtonArt()[config.buttonTheme].swipeThumb;
   }
   const previousPosition = element.style.position;
   const previousCursor = element.style.cursor;
@@ -2610,9 +2685,10 @@ function mountMotion(
   const verticalSwipe =
     swipeDirection === "swipe-up" || swipeDirection === "swipe-down";
   const twoWaySwipe = isTwoWaySwipe(config, element);
-  const industrialSwipe = config.kind === "swipe-button" &&
-    config.buttonTheme === "industrial" && !floatingSwipe && !verticalSwipe;
-  const industrialTrack = industrialSwipe && !hasButtonBaseAsset;
+  const layeredSwipe = config.kind === "swipe-button" &&
+    (config.buttonTheme === "industrial" || config.buttonTheme === "modern") && !floatingSwipe && !verticalSwipe;
+  const industrialSwipe = layeredSwipe && config.buttonTheme === "industrial";
+  const industrialTrack = layeredSwipe && !hasButtonBaseAsset;
   const swipeInset = industrialTrack ? 6 : 12;
   const swipeStartPosition = twoWaySwipe
     ? verticalSwipe ? 50 : swipeInset
@@ -2667,6 +2743,9 @@ function mountMotion(
     config.kind === "countdown" && config.buttonShape === "circle";
   const circularHoldCharge =
     config.kind === "hold-charge" && config.buttonShape === "circle";
+  const modernRing = config.buttonTheme === "modern" && !resolvedRingAssetUrl && !resolvedBarAssetUrl &&
+    (config.kind === "progress-ring" || circularCountdown || circularHoldCharge);
+  if (modernRing) resolvedRingAssetUrl = playableButtonArt().modern.ringFill;
   const track = element.ownerDocument.createElement("span");
   Object.assign(track.style, {
     position: "relative",
@@ -2683,12 +2762,15 @@ function mountMotion(
   let ringImage: HTMLImageElement | undefined;
   let ringMaskPath: SVGPathElement | undefined;
   let swipeFill: HTMLSpanElement | undefined;
+  const modernMotion = config.buttonTheme === "modern" && allowsModernMotion(element);
+  let swipeLight: HTMLElement | undefined;
+  let swipeFlow: Animation | undefined;
   if (
     config.kind === "progress-ring" ||
     circularCountdown ||
     circularHoldCharge
   ) {
-    if (config.kind === "progress-ring" && resolvedRingAssetUrl) {
+    if ((config.kind === "progress-ring" || modernRing) && resolvedRingAssetUrl) {
       ringImage = element.ownerDocument.createElement("img");
       ringImage.dataset.putenggameMotionRing = "";
       ringImage.src = resolvedRingAssetUrl;
@@ -2824,13 +2906,13 @@ function mountMotion(
       alignItems: "center",
       justifyContent: "flex-end",
       borderRadius: resolvedSwipeAssetUrl ? "0" : "999px",
-      background: industrialSwipe ? "transparent" : railBackground,
+      background: layeredSwipe ? "transparent" : railBackground,
       boxSizing: "border-box",
       overflow: "visible",
       visibility: floatingSwipe ? "hidden" : "inherit",
     });
-    if (industrialSwipe) {
-      // The base already contains the empty groove. Clip only the red artwork, not the handle.
+    if (layeredSwipe) {
+      // The base contains the empty groove. Clip only the fill, not the handle.
       swipeFill = element.ownerDocument.createElement("span");
       swipeFill.dataset.putenggameSwipeFill = "";
       Object.assign(swipeFill.style, {
@@ -2839,6 +2921,11 @@ function mountMotion(
         background: railBackground,
       });
       rail.append(swipeFill);
+      if (modernMotion && resolvedSwipeAssetUrl === playableButtonArt().modern.swipeRail) {
+        swipeLight = modernHighlight(swipeFill, resolvedSwipeAssetUrl, "100% 100%");
+        swipeLight.style.backgroundImage =
+          "linear-gradient(105deg, transparent 40%, #a24b1266 45%, #fff 49%, #fff 51%, #a24b1266 55%, transparent 60%)";
+      }
     }
     const thumb = element.ownerDocument.createElement("span");
     thumb.dataset.putenggameSwipeThumb = "";
@@ -2863,7 +2950,9 @@ function mountMotion(
     rail.append(thumb);
     track.append(rail);
   } else {
-    const systemProgress =
+    const modernProgress = config.buttonTheme === "modern" && !resolvedBarAssetUrl;
+    const progressArt = modernProgress ? playableButtonArt().modern : playableButtonArt().progress;
+    const systemProgress = modernProgress ||
       (element.hasAttribute("data-putenggame-system-art") ||
         LEGACY_BUTTON_THEMES.has(element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonTheme) ?? "")) &&
       (!config.buttonTheme || config.buttonTheme === "system") &&
@@ -2872,13 +2961,13 @@ function mountMotion(
     const rail = element.ownerDocument.createElement("span");
     Object.assign(rail.style, {
       position: "absolute",
-      left: "8%",
-      right: "8%",
-      bottom: "0.2em",
-      height: config.kind === "countdown" ? "8%" : "0.18em",
+      left: modernProgress ? "17%" : "8%",
+      right: modernProgress ? "17%" : "8%",
+      bottom: modernProgress ? "17%" : "0.2em",
+      height: modernProgress ? "6%" : config.kind === "countdown" ? "8%" : "0.18em",
       borderRadius: "999px",
       background: systemProgress
-        ? `center / 100% 100% no-repeat url("${playableButtonArt().progress.track}")`
+        ? `center / 100% 100% no-repeat url("${progressArt.track}")`
         : resolvedBarAssetUrl
         ? "transparent"
         : "color-mix(in srgb, currentColor 28%, transparent)",
@@ -2891,7 +2980,7 @@ function mountMotion(
       width: "100%",
       height: "100%",
       background: systemProgress
-        ? `center / 100% 100% no-repeat url("${playableButtonArt().progress.fill}")`
+        ? `center / 100% 100% no-repeat url("${progressArt.fill}")`
         : resolvedBarAssetUrl ? "transparent" : "currentColor",
       transformOrigin: fillsFromLeft ? "left center" : "right center",
       transform: `scaleX(${fillsFromLeft ? 0 : 1})`,
@@ -2996,6 +3085,15 @@ function mountMotion(
     swipeFill.style.clipPath = fromRight
       ? `inset(0 0 0 ${clipped}%)`
       : `inset(0 ${clipped}% 0 0)`;
+    if (clipped === 100) {
+      swipeFlow?.cancel();
+      swipeFlow = undefined;
+    } else if (swipeLight && !swipeFlow) {
+      swipeFlow = swipeLight.animate?.([
+        { backgroundPosition: "100% 50%", opacity: 0.85 },
+        { backgroundPosition: "0% 50%", opacity: 0.85 },
+      ], { duration: 950, iterations: Infinity, direction: fromRight ? "reverse" : "normal" });
+    }
   };
   setSwipePosition(swipeStartPosition);
   const floatingBaseLeft = previousLeft || computedStyle.left || "50%";
@@ -3066,7 +3164,13 @@ function mountMotion(
   const ringReveals =
     config.ringFill === "reveal" || fillsFromLeft;
   const ringCircumference = 2 * Math.PI * 44;
+  const chargeLayer = modernMotion && config.kind === "hold-charge" && !resolvedBarAssetUrl
+    ? (modernRing ? ringImage : fill) : undefined;
   const setRingProgress = (progress: number) => {
+    if (chargeLayer)
+      chargeLayer.style.filter = progress > 0
+        ? `brightness(${1 + progress * 0.35}) drop-shadow(0 0 ${progress * 4}px #ffcd75)`
+        : "";
     if (ringMaskPath) {
       ringMaskPath.setAttribute("d", circularProgressMaskPath(progress));
       ringMaskPath.style.visibility = progress > 0 ? "visible" : "hidden";
@@ -3119,7 +3223,7 @@ function mountMotion(
   const finish = () => {
     if (finished) return;
     finished = true;
-    if (industrialSwipe) setSwipePosition(swipeStartPosition);
+    if (layeredSwipe) setSwipePosition(swipeStartPosition);
     setHolding(false);
     if (config.mode === "visual") emit(config.signal);
     else if (config.timeoutSignal && context.navigation.connected(config.timeoutSignal))
@@ -3130,7 +3234,7 @@ function mountMotion(
   const fail = () => {
     if (finished) return;
     finished = true;
-    if (industrialSwipe) setSwipePosition(swipeStartPosition);
+    if (layeredSwipe) setSwipePosition(swipeStartPosition);
     setHolding(false);
     if (config.timeoutSignal && context.navigation.connected(config.timeoutSignal))
       void context.navigation.fail(config.timeoutSignal).catch(() => {});
@@ -3138,6 +3242,8 @@ function mountMotion(
   const succeed = () => {
     if (finished) return;
     finished = true;
+    swipeFlow?.cancel();
+    swipeFlow = undefined;
     setHolding(false);
     element.dispatchEvent(new view.Event(PLAYABLE_MOTION_SUCCESS_EVENT));
     if (config.kind === "swipe-button" && config.disappearAfterSwipe)
@@ -3430,7 +3536,7 @@ function mountMotion(
     floatingPointerStartCenter = undefined;
   };
   const pointerCancel = () => {
-    if (industrialSwipe && pointerStart && !finished)
+    if (layeredSwipe && pointerStart && !finished)
       setSwipePosition(swipeStartPosition);
     if (floatingSwipe)
       setFloatingSwipeOffset(
@@ -3558,6 +3664,7 @@ function mountMotion(
     element.removeEventListener("pointercancel", pressEnd, true);
     element.removeEventListener("click", pressEnd, true);
     demoHoldProgress.delete(element);
+    swipeFlow?.cancel();
     overlay.remove();
     if (bottomLayerLabel && previousBottomLayerLabelStyle) {
       bottomLayerLabel.style.position = previousBottomLayerLabelStyle.position;

@@ -11,6 +11,7 @@ import {
   playableSystemButtonArt,
 } from "../shared/playable-motion.js";
 import { INDUSTRIAL_BUTTON_ART } from "../shared/industrial-button-art.generated.js";
+import { MODERN_BUTTON_ART } from "../shared/modern-button-art.generated.js";
 import { useWorkspaceAssetUrl } from "./use-workspace-asset-url.js";
 
 export interface PlayableNodeButtonPreview {
@@ -117,8 +118,8 @@ export function getPlayableNodeButtonPreviews(
         ...(systemArt?.default === INDUSTRIAL_BUTTON_ART.optionDefault
           ? { industrialOption: true }
           : {}),
-        ...(buttonTheme === "industrial" && buttonVariant === "prompt"
-          ? { promptFrame: INDUSTRIAL_BUTTON_ART.promptFrame }
+        ...((buttonTheme === "industrial" || buttonTheme === "modern") && buttonVariant === "prompt"
+          ? { promptFrame: (buttonTheme === "modern" ? MODERN_BUTTON_ART : INDUSTRIAL_BUTTON_ART).promptFrame }
           : {}),
         style,
       },
@@ -174,6 +175,7 @@ function PlayableNodeButtonPreviewItem({
       {preview.promptFrame ? (
         <img
           className="playable-node-button-preview-prompt"
+          data-modern={preview.theme === "modern" ? "" : undefined}
           aria-hidden="true"
           style={INDUSTRIAL_PROMPT_FRAME_STYLE}
           src={preview.promptFrame}

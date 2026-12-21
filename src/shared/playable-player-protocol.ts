@@ -173,6 +173,7 @@ export interface PlayableTextCreate {
 
 /** A text style property changed on the selected text element. */
 export type PlayableTextStyleProperty =
+  | import("./playable-text-effects.js").TextEffect
   | "fontFamily"
   | "fontSize"
   | "textColor"
@@ -188,6 +189,9 @@ export interface PlayableTextSelection {
   textColor?: string;
   textStroke?: string;
   textStrokeColor?: string;
+  textGlow?: string;
+  textShadow?: string;
+  textGradient?: string;
   /** The selected element owns a source location that can be edited directly. */
   inPlace: boolean;
 }
@@ -595,6 +599,7 @@ export function isPlayableHostMessage(
           isRecord(value.buttonArt.system) &&
           isRecord(value.buttonArt.progress) &&
           isRecord(value.buttonArt.ancient) &&
+          isRecord(value.buttonArt.modern) &&
           isRecord(value.buttonArt.industrial))) &&
       (value.pauseMenuEnabled === undefined ||
         typeof value.pauseMenuEnabled === "boolean") &&
@@ -676,7 +681,10 @@ export function isPlayableHostMessage(
         command.property === "fontSize" ||
         command.property === "textColor" ||
         command.property === "textStroke" ||
-        command.property === "textStrokeColor") &&
+        command.property === "textStrokeColor" ||
+        command.property === "textGlow" ||
+        command.property === "textShadow" ||
+        command.property === "textGradient") &&
       typeof command.value === "string"
     );
   }

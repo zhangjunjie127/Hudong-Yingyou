@@ -116,6 +116,7 @@ import {
 } from "../shared/playable-move.js";
 import { parsePlayableSourceLocation } from "../shared/playable-text-edit.js";
 import { readLanguage, t, translateText } from "./i18n.js";
+import { effectFields, effectLimits, textEffectDefaults, type TextEffect } from "../shared/playable-text-effects.js";
 
 const ASSET_UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm";
 const BACKDROP_MEDIA_ACCEPT = ".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm";
@@ -406,6 +407,7 @@ export function PlayableNodeWorkbench({
   const appearanceTimingSequence = useRef(0);
   const [textStyleCommand, setTextStyleCommand] = useState<PlayableTextStyleCommand>();
   const textStyleSequence = useRef(0);
+  const pendingEffectWrites = useRef(new Map<string, number>());
   const [motionCommand, setMotionCommand] = useState<PlayableMotionCommand>();
   const [motionRingAsset, setMotionRingAsset] = useState<{
     id: string;
@@ -651,26 +653,22 @@ export function PlayableNodeWorkbench({
     property: PlayableTextStyleProperty,
     value: string,
   ) => {
-    const current =
-      property === "fontFamily" ? pick.fontFamily ?? "" :
-      property === "fontSize" ? pick.fontSize ?? "" :
-      property === "textColor" ? pick.textColor ?? "" :
-      property === "textStroke" ? pick.textStroke ?? "" :
-      pick.textStrokeColor ?? "";
+    const current = pick[property] ?? "";
     if (!pick.source || value === current) return;
     const key = playablePickKey(pick);
-    setTextStyleCommand({
-      sequence: ++textStyleSequence.current, pick, property, value,
-    });
+    const sequence = ++textStyleSequence.current;
+    setTextStyleCommand({ sequence, pick, property, value });
+    const effectKey = property in effectFields ? `${key}:${property}` : undefined;
+    if (effectKey) pendingEffectWrites.current.set(effectKey, sequence);
     setPicks((items) => items.map((item) => {
       if (playablePickKey(item) !== key) return item;
-      if (property === "fontFamily") return { ...item, fontFamily: value };
-      if (property === "fontSize") return { ...item, fontSize: value };
-      if (property === "textColor") return { ...item, textColor: value };
-      if (property === "textStroke") return { ...item, textStroke: value };
-      return { ...item, textStrokeColor: value };
+      return { ...item, [property]: value };
     }));
     moveWriteQueue.current = moveWriteQueue.current.then(async () => {
+      if (effectKey) {
+        if (pendingEffectWrites.current.get(effectKey) !== sequence) return;
+        pendingEffectWrites.current.delete(effectKey);
+      }
       const releaseRefreshSkip = reserveRuntimeRefreshSkip();
       try {
         if (await onWriteTextStyle(pick, property, value)) return;
@@ -2969,6 +2967,31 @@ export function PreviewToolbar({
                 />
               </span>
             </label>
+            {(Object.keys(effectFields) as TextEffect[]).map(effect => {
+              const value = textStyleSelection[effect];
+              const parts = (value || textEffectDefaults[effect]).split(" ");
+              const change = (next: string) => onTextStyle!(textStyleSelection, effect, next);
+              return <div key={effect} className="playable-text-effect">
+                <label>
+                  <span>{t(`playableWorkbench.${effect}` as const)}</span>
+                  <input type="checkbox" disabled={disabled} checked={!!value}
+                    onChange={event => change(event.currentTarget.checked ? textEffectDefaults[effect] : "")} />
+                </label>
+                {value && effectFields[effect].map((field, index) => {
+                  const max = effectLimits[field as keyof typeof effectLimits];
+                  const label = t(`playableWorkbench.${field}` as const);
+                  return <label key={field}>
+                    <span>{label}</span>
+                    <span className="playable-preview-text-style-color">
+                      <input type={max ? "range" : "color"} aria-label={label}
+                        min={max ? 0 : undefined} max={max} disabled={disabled} value={parts[index]}
+                        onChange={event => change(parts.map((part, i) => i === index ? event.currentTarget.value : part).join(" "))} />
+                      {max && <span>{parts[index]}{max === 360 ? "°" : max === 100 ? "%" : "px"}</span>}
+                    </span>
+                  </label>;
+                })}
+              </div>;
+            })}
           </div>
         ) : null}
         <section
@@ -4041,16 +4064,8 @@ function MotionLibraryPopover({
     );
   };
 
-  return (
-    <details
-      className={`playable-preview-motion-library${selection ? " is-selected" : " is-creating"}`}
-      aria-label={t("playableWorkbench.gameFunctionSettings")}
-      open
-    >
-      <summary>
-        <strong>{t("playableWorkbench.gameFunctionSettings")}</strong>
-      </summary>
-      {elementScaleControl}
+  const sharedExits = (
+    <>
       {onCreateSharedAnswerSignals ? (
         <div className="playable-preview-motion-shared-exits">
           <strong>
@@ -4107,6 +4122,10 @@ function MotionLibraryPopover({
           ) : null}
         </div>
       ) : null}
+    </>
+  );
+  const contentControls = (
+    <>
       {selection ? (
         <small className="playable-preview-motion-scope">
           {translateText(
@@ -4133,6 +4152,11 @@ function MotionLibraryPopover({
           </label>
         </>
       ) : null}
+      {elementScaleControl}
+    </>
+  );
+  const buttonExits = (
+    <>
       {selectedButton ? (
         <>
           <label>
@@ -4257,6 +4281,10 @@ function MotionLibraryPopover({
           ) : null}
         </>
       ) : null}
+    </>
+  );
+  const presetControls = (
+    <>
       {(selection?.tag === "button" || !selection) ? (
         <label>
           <span>{t("playableWorkbench.buttonTheme")}</span>
@@ -4348,6 +4376,17 @@ function MotionLibraryPopover({
           ) : null}
         </select>
       </label>
+      {elementScaleControl || !selection || selection.tag === "button" ? (
+        <strong className="inspector-heading">{t("playableWorkbench.contentGroup")}</strong>
+      ) : null}
+      {contentControls}
+    </>
+  );
+  const feedbackControls = (
+    <>
+      {!selection || selection.tag === "button" || kind !== "button-feedback" || canChooseClickFeedback || isBounceClickPreset ? (
+        <strong className="inspector-heading">{t("playableWorkbench.feedbackGroup")}</strong>
+      ) : null}
       {(!selection || selection.tag === "button") ? (
         <div className="playable-button-sound">
           <label>
@@ -4588,6 +4627,18 @@ function MotionLibraryPopover({
           ) : null}
         </>
       ) : null}
+    </>
+  );
+  return (
+    <details
+      className={`playable-preview-motion-library${selection ? " is-selected" : " is-creating"}`}
+      aria-label={t("playableWorkbench.gameFunctionSettings")}
+      open
+    >
+      <summary>
+        <strong>{t("playableWorkbench.gameFunctionSettings")}</strong>
+      </summary>
+      {presetControls}
       <div className="playable-preview-motion-section playable-preview-motion-material-section">
         <strong className="playable-preview-motion-section-title">{translateText("Button assets")}</strong>
         {kind === "progress-ring" ? (
@@ -4878,7 +4929,13 @@ function MotionLibraryPopover({
         </div>
       ) : null}
       </div>
+      {feedbackControls}
       {timingControls}
+      {selectedButton || !selection || onCreateSharedAnswerSignals ? (
+        <strong className="inspector-heading">{t("playableWorkbench.exitGroup")}</strong>
+      ) : null}
+      {buttonExits}
+      {sharedExits}
       {selection &&
       selection.tag !== "button" &&
       kind !== "button-feedback" &&

@@ -62,7 +62,34 @@ it.each(["scifi", "cartoon", "realistic"])(
   },
 );
 
-it("uses translucent modern styling without overriding custom imagery", () => {
+it("selects distinct modern artwork for all nine presets", async () => {
+  const { MODERN_BUTTON_ART: art } = await import("../src/shared/modern-button-art.generated.js");
+  const cases = [
+    ["countdown", "", "", art.clockDefault],
+    ["hold-charge", "", "", art.holdDefault],
+    ["progress-ring", "", "", art.ringBase],
+    ["progress-bar", "", "", art.barBase],
+    ["swipe-button", "", "", art.swipeBase],
+    ["button-feedback", "", "", art.clickDefault],
+    ["button-feedback", "option", "", art.optionDefault],
+    ["button-feedback", "prompt", "", art.promptIndicator],
+    ["button-feedback", "", "ripple-hint", art.rippleDefault],
+  ] as const;
+  expect(new Set(cases.map(row => row[3])).size).toBe(9);
+  for (const [kind, variant, feedback, normal] of cases) {
+    const button = document.createElement("button");
+    button.setAttribute("data-putenggame-button-theme", "modern");
+    button.setAttribute("data-putenggame-motion", kind);
+    if (variant) button.setAttribute("data-putenggame-button-variant", variant);
+    if (feedback) button.setAttribute("data-putenggame-motion-feedback", feedback);
+    expect(playableSystemButtonArt(button)?.default).toBe(normal);
+    button.setAttribute("data-putenggame-button-asset", "custom");
+    expect(playableSystemButtonArt(button)).toBeUndefined();
+  }
+});
+
+it("uses modern glass PNG states without overriding custom imagery", async () => {
+  const { MODERN_BUTTON_ART } = await import("../src/shared/modern-button-art.generated.js");
   const result = insertPlayableButtonPreset(
     "<main></main>", "scene.html", "putenggame-button-modern", "next",
     "Next", {
@@ -74,14 +101,26 @@ it("uses translucent modern styling without overriding custom imagery", () => {
   root.innerHTML = result!.html;
   const button = root.querySelector("button")!;
   const cleanup = mountPlayableMotionElement(button, {} as never);
-  expect(button.style.background).toContain("rgba");
-  expect(button.style.background).toContain("0.22");
+  expect(button.style.backgroundImage).toContain(MODERN_BUTTON_ART.clickDefault);
+  const light = button.querySelector<HTMLElement>("[data-putenggame-highlight]")!;
+  expect(light.style.pointerEvents).toBe("none");
+  const cancel = vi.fn();
+  const animate = vi.fn(() => ({ cancel }));
+  Object.defineProperty(light, "animate", { value: animate });
+  button.dispatchEvent(new Event("pointerdown"));
+  expect(animate).toHaveBeenCalledTimes(1);
+  expect(button.style.backgroundImage).toContain(MODERN_BUTTON_ART.clickPressed);
+  button.dispatchEvent(new Event("pointerup"));
+  expect(button.style.backgroundImage).toContain(MODERN_BUTTON_ART.clickDefault);
   expect(button.style.backdropFilter).toBe("");
   cleanup();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(button.querySelector("[data-putenggame-highlight]")).toBeNull();
   expect(button.style.backdropFilter).toBe("");
   button.style.backgroundImage = 'url("custom.png")';
   const cleanupCustom = mountPlayableMotionElement(button, {} as never);
   expect(button.style.backgroundImage).toContain("custom.png");
+  expect(button.querySelector("[data-putenggame-highlight]")).toBeNull();
   expect(button.style.backdropFilter).toBe("");
   cleanupCustom();
 });

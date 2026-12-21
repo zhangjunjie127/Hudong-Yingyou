@@ -464,11 +464,17 @@ it("persists font, text color and outline overrides on one text element only", a
     expect(await write(title, "textStrokeColor", "#000000")).toBe(true);
     expect(await write(title, "textColor", "red; opacity: 0")).toBe(false);
     expect(await write(title, "textStroke", "2em")).toBe(false);
+    expect(await write(title, "textGlow", "#abcdef 80 10")).toBe(true);
+    expect(await write(title, "textShadow", "#000000 65 180 4 6")).toBe(true);
+    expect(await write(title, "textGradient", "#abcdef #ffffff 90")).toBe(true);
+    expect(await write(title, "textGradient", "#abcdef #ffffff 90; color:red")).toBe(false);
+    expect(await write(title, "textGlow", "#abcdef 101 10")).toBe(false);
   });
   expect(htmlSource).toContain(
     '<h1 style="color: inherit; font-family: Microsoft YaHei, sans-serif; ' +
     '--putenggame-text-color: #ff0000; --putenggame-text-stroke: 2px; ' +
-    '--putenggame-text-stroke-color: #000000">Title</h1><p>Line</p>',
+    '--putenggame-text-stroke-color: #000000; --putenggame-text-glow: #abcdef 80 10; ' +
+    '--putenggame-text-shadow: #000000 65 180 4 6; --putenggame-text-gradient: #abcdef #ffffff 90">Title</h1><p>Line</p>',
   );
 });
 

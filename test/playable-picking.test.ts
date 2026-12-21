@@ -1674,12 +1674,22 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     expect(styled.style.getPropertyValue("--putenggame-text-color")).toBe("#ff3366");
     expect(styled.style.getPropertyValue("--putenggame-text-stroke")).toBe("3px");
     expect(styled.style.getPropertyValue("--putenggame-text-stroke-color")).toBe("#000000");
+    host.updateTextStyle({ sequence: 6, pick: stylePick, property: "textGlow", value: "#abcdef 80 10" });
+    host.updateTextStyle({ sequence: 7, pick: stylePick, property: "textShadow", value: "#000000 50 180 4 6" });
+    host.updateTextStyle({ sequence: 8, pick: stylePick, property: "textGradient", value: "#abcdef #ffffff 90" });
+    expect(styled.style.getPropertyValue("--pt-gradient")).toContain("linear-gradient(90deg");
+    expect(styled.style.getPropertyValue("--pt-shadows")).toContain("#abcdefcc");
+    expect(styled.style.getPropertyValue("--pt-shadows")).toContain("4.00px 6px #00000080");
+    expect(styled.style.getPropertyValue("--pt-drop")).toBe("");
+    host.updateTextStyle({ sequence: 9, pick: stylePick, property: "textGradient", value: "" });
+    expect(styled.style.getPropertyValue("--pt-gradient")).toBe("");
+    expect(styled.style.getPropertyValue("--pt-shadows")).toContain("#abcdefcc");
     const sandboxStyle = surface.shadowRoot!.querySelector("style")?.textContent ?? "";
     expect(
       sandboxStyle.match(/var\(--putenggame-text-stroke-color, #000\)/g),
     ).toHaveLength(16);
     expect(sandboxStyle).toContain("calc(var(--putenggame-text-stroke) * 0.7071)");
-    host.updateTextStyle({ sequence: 6, pick: stylePick, property: "fontSize", value: "" });
+    host.updateTextStyle({ sequence: 10, pick: stylePick, property: "fontSize", value: "" });
     expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("");
     expect(styled.style.fontFamily).toBe("Arial");
     expect(onTextSelect).toHaveBeenLastCalledWith(

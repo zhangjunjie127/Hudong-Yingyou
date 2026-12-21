@@ -3,6 +3,8 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs
 import path from "node:path";
 import {
   isPlayableStoryTree,
+  correctChoicePreambles,
+  playableStoryTreeSections,
   sortPlayableStoryTreeEpisodes,
   type PlayableStoryTree,
 } from "../shared/playable-story-tree.js";
@@ -48,6 +50,11 @@ async function readStoryTree(workspacePath: string): Promise<PlayableStoryTreeDe
   }
   if (!isPlayableStoryTree(value)) {
     throw new PlayableStoryTreeError("The saved story tree does not match its schema.");
+  }
+  for (const section of playableStoryTreeSections(value)) {
+    correctChoicePreambles(section.beats);
+    correctChoicePreambles(section.sourceSnapshot.beats);
+    if (section.sourcePending) correctChoicePreambles(section.sourcePending.beats);
   }
   return { tree: sortPlayableStoryTreeEpisodes(value), revision: revisionOf(content) };
 }

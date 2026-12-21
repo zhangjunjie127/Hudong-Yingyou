@@ -1,5 +1,6 @@
 import { ANCIENT_BUTTON_ART } from "./ancient-button-art.generated.js";
 import { INDUSTRIAL_BUTTON_ART } from "./industrial-button-art.generated.js";
+import { MODERN_BUTTON_ART } from "./modern-button-art.generated.js";
 import {
   SYSTEM_BUTTON_ART,
   SYSTEM_BUTTON_PROGRESS,
@@ -10,6 +11,7 @@ export interface PlayableButtonArt {
   progress: typeof SYSTEM_BUTTON_PROGRESS;
   ancient: typeof ANCIENT_BUTTON_ART;
   industrial: typeof INDUSTRIAL_BUTTON_ART;
+  modern: typeof MODERN_BUTTON_ART;
 }
 
 // Only the editor preview build omits the PNGs. The canvas already has them,
@@ -24,6 +26,7 @@ let frameArt: PlayableButtonArt | undefined =
         progress: SYSTEM_BUTTON_PROGRESS,
         ancient: ANCIENT_BUTTON_ART,
         industrial: INDUSTRIAL_BUTTON_ART,
+        modern: MODERN_BUTTON_ART,
       };
 
 export function installFrameButtonArt(art: PlayableButtonArt): void {

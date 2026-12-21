@@ -18,6 +18,20 @@ import {
 } from "../src/shared/interaction-contract.js";
 
 describe("playable story tree", () => {
+  it("counts only actual options under an interaction heading without hiding separate gestures", () => {
+    const lines = [
+      "【互动节点 挤入人群・滑动 QTE】", "交互形式：连续向前滑动", "滑动达标：挤到前排",
+      "【互动节点 挺身而出・决策选择】", "交互形式：二选一", "操作说明：点击选择方案", "分支结果：",
+      "选项1：【直接高喊“我有办法”（主线）】：", "选项2：【先找父亲小声说方案】",
+      "【操作：长按】", "【点击钥匙】",
+    ];
+    const [scene] = playableStoryTreeSections(parseScreenplayText(["第1集", "1-1 车间", ...lines], "test.txt").tree);
+    expect(scene!.beats.filter(b => b.kind === "operation").map(b => b.text))
+      .toEqual([lines[0], lines[9], lines[10]]);
+    expect(scene!.beats.filter(b => b.kind === "choice")).toHaveLength(2);
+    expect(scene!.beats.slice(3, 7).every(b => !b.interaction)).toBe(true);
+    expect(scene!.scriptText).toContain(lines[3]);
+  });
   it("detects newly repeated choice and operation wording without flagging existing repeats", () => {
     expect(findNewPlayableScreenplayDuplicates(
       "选项一：推门\n选项二：离开\n【操作：长按】门把手",

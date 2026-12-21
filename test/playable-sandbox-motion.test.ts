@@ -311,6 +311,8 @@ it("anchors industrial option labels after the chevrons in both button states", 
       button.dispatchEvent(new PointerEvent(event));
       const style = getComputedStyle(label);
       expect(style.marginLeft).toBe("15.5%");
+      expect(style.position).toBe("relative");
+      expect(style.top).toContain("-1.5%");
       expect(style.marginRight).toBe("auto");
       expect(style.maxWidth).toBe("78.5%");
       expect(style.textAlign).toBe("left");

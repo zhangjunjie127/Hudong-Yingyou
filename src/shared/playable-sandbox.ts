@@ -1,4 +1,5 @@
 import type { CompiledPlayableSurface } from "./playable-compiled.js";
+import { effectVariables, readTextEffects, renderTextEffects, validTextEffect } from "./playable-text-effects.js";
 import { isButtonSound, playButtonSound } from "./playable-button-sound.js";
 import type { PlayableCleanup, PlayableNodeContext } from "./playable-nodes.js";
 import {
@@ -369,6 +370,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       element.setAttribute("data-putenggame-button-preset", "");
       if (
         command.motion?.buttonTheme === "system" ||
+        command.motion?.buttonTheme === "modern" ||
         command.motion?.buttonTheme === "industrial"
       )
         element.setAttribute("data-putenggame-system-art", "");
@@ -390,6 +392,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         transform: "translate(-50%, -50%)",
         ...(command.buttonAction === "back" &&
         (command.motion?.buttonTheme !== "system" &&
+          command.motion?.buttonTheme !== "modern" &&
           command.motion?.buttonTheme !== "industrial" ||
           command.assetId)
           ? {
@@ -1653,6 +1656,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
               "[data-putenggame-button-asset-image]",
               "[data-putenggame-button-pressed-image]",
               "[data-putenggame-industrial-prompt]",
+              "[data-putenggame-highlight]",
               "[data-putenggame-motion-ui]",
               "[data-putenggame-motion-progress-preview]",
               "[data-putenggame-motion-bar-preview]",
@@ -2047,6 +2051,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
             ?.trim()
             .replace(/^['"]|['"]$/g, "") || "sans-serif",
         fontSize: computed.fontSize,
+        ...readTextEffects(element),
         ...(element.style.getPropertyValue(PLAYABLE_TEXT_COLOR).trim()
           ? { textColor: element.style.getPropertyValue(PLAYABLE_TEXT_COLOR).trim() }
           : {}),
@@ -2315,8 +2320,11 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         setLocal(PLAYABLE_TEXT_COLOR, value);
       } else if (property === "textStroke") {
         setLocal(PLAYABLE_TEXT_STROKE, value);
-      } else {
+      } else if (property === "textStrokeColor") {
         setLocal(PLAYABLE_TEXT_STROKE_COLOR, value);
+      } else if (!value || validTextEffect(property, value)) {
+        setLocal(effectVariables[property], value);
+        renderTextEffects(element);
       }
       this.#picking?.refresh();
     } catch {
@@ -2411,6 +2419,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     if (command.applyButtonPreset && element.tagName.toLowerCase() === "button") {
       if (
         command.config?.buttonTheme === "system" ||
+        command.config?.buttonTheme === "modern" ||
         command.config?.buttonTheme === "industrial"
       )
         element.setAttribute("data-putenggame-system-art", "");
@@ -2604,8 +2613,35 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   color: var(${PLAYABLE_TEXT_COLOR}) !important;
 }
 [style*="${PLAYABLE_TEXT_STROKE}:"] {
-  text-shadow:
-    ${playableTextStrokeShadow()} !important;
+  --pt-outline: ${playableTextStrokeShadow()};
+  text-shadow: var(--pt-outline), var(--pt-shadows, 0 0 transparent) !important;
+}
+[style*="--pt-shadows:"]:not([style*="${PLAYABLE_TEXT_STROKE}:"]) {
+  text-shadow: var(--pt-shadows) !important;
+}
+[data-pt-relative] { position: relative; }
+/* Only the fill is duplicated. The original glyphs still paint the exact
+   same outline, glow and shadow, with no chained drop-shadow filters. */
+[data-pt-fill] {
+  -webkit-text-fill-color: transparent !important;
+}
+[data-pt-fill]::after {
+  content: attr(data-pt-fill) / "";
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  box-sizing: border-box;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  white-space: inherit;
+  text-align: inherit;
+  pointer-events: none;
+  background-image: var(--pt-gradient) !important;
+  background-clip: text !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
 }
 [data-putenggame-button-preset] {
   white-space: pre-wrap;
@@ -2928,6 +2964,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         const cleanup = mountPlayableMotionElement(element, nodeContext);
         this.#motionCleanups.set(element, cleanup);
       }
+      root.querySelectorAll<HTMLElement>('[style*="--putenggame-text-"]').forEach(renderTextEffects);
       if (stage?.hasAttribute("data-putenggame-awaiting-input"))
         this.#pauseSurface(host, root);
       this.#observeMedia(root);
@@ -3058,7 +3095,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       if (animation.playState !== "running") continue;
       const target = (animation.effect as KeyframeEffect | null)?.target;
       // Waiting freezes the scene, not the cue asking the player to click.
-      if (waiting && target?.hasAttribute("data-putenggame-industrial-prompt")) continue;
+      if (waiting && target?.matches("[data-putenggame-industrial-prompt], [data-putenggame-highlight]")) continue;
       // A control must not wait for its own click on the transparent first frame.
       if (
         waiting &&
@@ -4032,6 +4069,7 @@ function pickForElement(element: HTMLElement): PlayablePickResult | undefined {
         ...(textColor ? { textColor } : {}),
         ...(textStroke ? { textStroke } : {}),
         ...(textStrokeColor ? { textStrokeColor } : {}),
+        ...readTextEffects(element),
         ...(buttonText !== undefined || isFrameText(element) || element.matches('[role="button"]')
           ? { fontSize: fontSize.endsWith("px") ? fontSize : "" }
           : {}),

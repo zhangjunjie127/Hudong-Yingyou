@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { classifyStoryTreeBeatLine, formatPlayableScreenplayText, playableStoryTreeSections, type PlayableStoryTree } from "../shared/playable-story-tree.js";
+import { choicePreambleLines, classifyStoryTreeBeatLine, formatPlayableScreenplayText, playableStoryTreeSections, type PlayableStoryTree } from "../shared/playable-story-tree.js";
 import type { AgentModelRef } from "../shared/contracts.js";
 import {
   type PlayableScreenplayTranslationDirection,
@@ -238,10 +238,11 @@ export function ScreenplayEditor({ projectId, tree, revision, busy, treeDirty, m
     <div className="screenplay-editor-text-layer" style={maximized ? undefined : { height: editorHeight }}>
       <pre ref={highlightRef} className="screenplay-editor-highlight" aria-hidden="true">{(() => {
         let inChoiceList = false;
+        const preamble = choicePreambleLines(lines);
         return lines.map((line, index) => {
           const classified = classifyStoryTreeBeatLine(line, inChoiceList);
           inChoiceList = classified.nextInChoiceList;
-          const kind = classified.kind === "choice" || classified.kind === "operation" ? classified.kind : undefined;
+          const kind = !preamble.has(index) && (classified.kind === "choice" || classified.kind === "operation") ? classified.kind : undefined;
           return <span key={index} className={kind ? `screenplay-line-${kind}` : undefined}>{line || " "}{index < lines.length - 1 ? "\n" : ""}</span>;
         });
       })()}</pre>

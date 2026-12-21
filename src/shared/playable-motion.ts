@@ -978,6 +978,7 @@ export function mountPlayableMotionElement(
   barAssetUrl?: string,
   swipeAssetUrl?: string,
   swipeThumbAssetUrl?: string,
+  previewFeedback = false,
 ): () => void {
   const cleanups: (() => void)[] = [];
   clearRemovedButtonEffectAttributes(element);
@@ -1126,6 +1127,7 @@ export function mountPlayableMotionElement(
             | "ripple-hint"
             | "none"
           >,
+          previewFeedback,
         ),
       );
     } else if (floatingSwipePrompt || holdChargePrompt || idleClickPrompt) {
@@ -1134,7 +1136,6 @@ export function mountPlayableMotionElement(
           element,
           false,
           true,
-          idleClickPrompt,
           floatingSwipePrompt,
           holdChargePrompt || floatingSwipePrompt,
         ),
@@ -1150,8 +1151,8 @@ export function mountPlayableMotionElement(
           false,
           false,
           false,
-          false,
           !hasArtwork,
+          previewFeedback,
         ),
       );
     if (
@@ -1869,10 +1870,10 @@ function mountPlayableFeedback(
   element: HTMLElement,
   bounce = false,
   idlePrompt = false,
-  stopOnClick = false,
   idleGlow = false,
   suppressPressScale = false,
   allowShapeChange = true,
+  previewPress = false,
 ): () => void {
   const view = element.ownerDocument.defaultView;
   if (!view) return () => {};
@@ -2101,15 +2102,18 @@ function mountPlayableFeedback(
   element.addEventListener("keyup", keyUp);
   if (idlePrompt)
     element.addEventListener(PLAYABLE_MOTION_SUCCESS_EVENT, onMotionSuccess);
-  if (stopOnClick)
-    element.addEventListener("click", onClick, true);
+  const previewTimer = previewPress && !view.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? view.setTimeout(() => { down(); }, 60) : undefined;
+  const releaseTimer = previewTimer === undefined ? undefined : view.setTimeout(up, 260);
   return () => {
+    if (previewTimer !== undefined) view.clearTimeout(previewTimer);
+    if (releaseTimer !== undefined) view.clearTimeout(releaseTimer);
     idlePromptDisposed = true;
     element.removeEventListener("pointerenter", enter);
     element.removeEventListener("pointerleave", leave);
     element.removeEventListener("pointermove", move);
     element.removeEventListener("pointerdown", down, true);
-    if (stopOnClick) element.removeEventListener("click", onClick, true);
+    element.removeEventListener("click", onClick, true);
     view.removeEventListener("pointerup", up, idlePrompt);
     view.removeEventListener("pointercancel", up, idlePrompt);
     element.removeEventListener("keydown", keyDown);
@@ -2137,6 +2141,7 @@ function mountPlayableExtendedFeedback(
     | "ripple-hint"
     | "none"
   >,
+  preview: boolean,
 ): () => void {
   const view = element.ownerDocument.defaultView;
   const host = element.ownerDocument.body;
@@ -2275,6 +2280,7 @@ function mountPlayableExtendedFeedback(
       pressed = false;
       updateLift();
     };
+    if (preview) onFocus();
     element.addEventListener("pointerenter", onPointerEnter);
     element.addEventListener("pointerleave", onPointerLeave);
     element.addEventListener("focus", onFocus);
@@ -2367,6 +2373,8 @@ function mountPlayableExtendedFeedback(
         removeAfter(outline, 500);
       }
     };
+    // Play the visual directly: dispatching a click would also invoke the scene script.
+    if (preview) timers.add(view.setTimeout(onClick, 60));
     element.addEventListener("click", onClick, true);
     return () => {
       element.removeEventListener("click", onClick, true);
@@ -2396,6 +2404,7 @@ function mountPlayableExtendedFeedback(
       selected = !selected;
       applySelected();
     };
+    if (preview) selected = true;
     applySelected();
     element.addEventListener("click", onClick);
     return () => {

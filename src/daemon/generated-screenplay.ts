@@ -9,6 +9,14 @@ import { screenplayOverviewMatchesCurrentSource } from "../shared/playable-story
 import { resolveSectionNumberedReferences } from "../shared/playable-story-tree-routes.js";
 import { branchDurationIssues } from "./screenplay-branch-duration.js";
 
+// Retrieve source passages, not assertions: dialogue may lie and routes may conflict.
+const continuityCues = {
+  clue: /伏笔|线索|证据|真相|揭开|揭晓|谜底|回收|\b(?:clue|evidence|revealed|solved)\b/iu,
+  knowledge: /秘密|知情|得知|知道|发现|目睹|听见|瞒着|认出|\b(?:secret|knows?|knew|learned|witnessed|discovered)\b/iu,
+  possession: /交给|交还|拿走|藏起|丢失|归还|销毁|捡起|钥匙|\b(?:gave|handed|lost|hid|destroyed|returned|key)\b/iu,
+  character: /好感|受伤|重伤|身亡|死亡|失踪|苏醒|背叛|结盟|承诺|答应|发誓|\b(?:injured|died|missing|betrayed|promised|swore)\b/iu,
+};
+
 /** A short reading aid, not a substitute for the source or an assumption about which path was played. */
 export function screenplayContinuationContext(tree: PlayableStoryTree): string {
   const scenes = playableStoryTreeSections(tree).filter(
@@ -34,10 +42,71 @@ export function screenplayContinuationContext(tree: PlayableStoryTree): string {
       .map(({ name, role, description }) =>
         `${name}: ${role} ${description}`.slice(0, 145),
       ),
-    clues: list(overview.clues),
+    clues: list(overview.clues?.length ? overview.clues : overview.clueSummary),
+    props: list(overview.props),
+    narrativeRules: list(overview.narrativeRules),
     conflicts: list(overview.conflicts),
     alternativeEndings: list(overview.endings),
   };
+  const incoming = new Map<string, PlayableStoryTree["links"]>();
+  const outgoing = new Map<string, PlayableStoryTree["links"]>();
+  for (const link of tree.links) {
+    if (!refs.has(link.fromSectionId) || !refs.has(link.toSectionId)) continue;
+    const before = incoming.get(link.toSectionId) ?? [];
+    before.push(link);
+    incoming.set(link.toSectionId, before);
+    const after = outgoing.get(link.fromSectionId) ?? [];
+    after.push(link);
+    outgoing.set(link.fromSectionId, after);
+  }
+  const evidence = new Map<string, string[]>();
+  for (const item of overview?.evidence ?? []) {
+    if (!item.matched || item.kind === "inference" || !item.quote.trim() ||
+        (item.theme !== "clues" && item.theme !== "characters")) continue;
+    const quotes = evidence.get(item.sectionId) ?? [];
+    if (quotes.length < 4) quotes.push(item.quote);
+    evidence.set(item.sectionId, quotes);
+  }
+  const passages = scenes.flatMap(scene => {
+    const parents = incoming.get(scene.id) ?? [];
+    const quotes = evidence.get(scene.id) ?? [];
+    return scene.scriptText.split(/\r?\n/u).flatMap((line) => {
+      const text = line.trim();
+      if (!text || /^(?:选项|操作|【操作)/u.test(text)) return [];
+      const topics = Object.entries(continuityCues).filter(([, cue]) => cue.test(text)).map(([topic]) => topic);
+      if (quotes.some(quote => text.includes(quote))) topics.push("source");
+      if (!topics.length) return [];
+      return [{
+        ref: refs.get(scene.id), kind: scene.kind, topics,
+        title: scene.title.slice(0, 36),
+        quote: text.length > 140 ? `${text.slice(0, 140)}…` : text,
+        from: parents.slice(0, 3).map(link => ({
+          ref: refs.get(link.fromSectionId), via: link.label.slice(0, 32), status: link.status,
+        })),
+        moreParents: parents.length > 3 || undefined,
+      }];
+    });
+  });
+  // Reserve both setup and latest evidence per topic before filling with recent changes.
+  const selected = new Set<typeof passages[number]>();
+  let remaining = 3000;
+  function retain(entry: typeof passages[number] | undefined) {
+    if (!entry || selected.has(entry)) return;
+    const size = JSON.stringify(entry).length + 1;
+    if (size > remaining) return;
+    selected.add(entry);
+    remaining -= size;
+  }
+  const newest = [...passages].reverse();
+  for (const topic of [...Object.keys(continuityCues), "source"]) {
+    retain(passages.find(item => item.topics.includes(topic)));
+    retain(newest.find(item => item.topics.includes(topic)));
+  }
+  for (const entry of newest) {
+    if (remaining < 40) break;
+    retain(entry);
+  }
+  const memory = passages.filter(entry => selected.has(entry));
   const recent = scenes.slice(-10).map((scene) => ({
     ref: refs.get(scene.id),
     kind: scene.kind,
@@ -47,10 +116,7 @@ export function screenplayContinuationContext(tree: PlayableStoryTree): string {
       .filter((beat) => beat.kind === "choice")
       .slice(0, 7)
       .map((beat) => beat.text.slice(0, 60)),
-    routes: tree.links
-      .filter(
-        (link) => link.fromSectionId === scene.id && refs.has(link.toSectionId),
-      )
+    routes: (outgoing.get(scene.id) ?? [])
       .slice(0, 7)
       .map((link) => ({
         label: link.label.slice(0, 60),
@@ -65,15 +131,22 @@ export function screenplayContinuationContext(tree: PlayableStoryTree): string {
     if (!facts.length && scene.kind === "scene") return [];
     return [{ ref: refs.get(scene.id), kind: scene.kind, facts,
       consequence: scene.beats.filter(b => b.kind === "plot").at(-1)?.text.slice(-100),
-      routes: tree.links.filter(link => link.fromSectionId === scene.id && refs.has(link.toSectionId))
+      routes: (outgoing.get(scene.id) ?? [])
         .slice(0, 4).map(link => ({ to: refs.get(link.toSectionId), status: link.status })) }];
-  }).slice(-16);
-  const data = { background, recent, earlier };
+  });
+  // Anchor the first decision while keeping the latest consequences in order.
+  const firstDecision = earlier.find(entry => entry.facts.length);
+  if (earlier.length > 16) earlier.splice(0, earlier.length - 16);
+  if (firstDecision && !earlier.includes(firstDecision)) {
+    earlier[0] = firstDecision;
+  }
+  const data = { background, recent, earlier, memory };
   while (earlier.length && (JSON.stringify(earlier).length > 3000 || JSON.stringify(data).length > 11_500))
-    earlier.shift();
+    earlier.splice(earlier.length > 1 && earlier[0] === firstDecision ? 1 : 0, 1);
   // Drop entire records, never cut JSON or combine independent endings into one timeline.
   while (JSON.stringify(data).length > 11_500 && recent.length > 1)
     recent.shift();
+  while (memory.length && JSON.stringify(data).length > 11_500) memory.shift();
   if (JSON.stringify(data).length > 11_500) data.background = undefined;
   return JSON.stringify(data);
 }

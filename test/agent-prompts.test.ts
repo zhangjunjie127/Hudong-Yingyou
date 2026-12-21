@@ -98,6 +98,8 @@ describe("PuTeng Game system prompt", () => {
     const text = prompt({ type: "interactive-story" });
 
     expect(text).toContain("playable_create_story");
+    expect(text).toContain("first 3 seconds");
+    expect(text).toContain("never restart a scene in progress");
     expect(text).toContain("empty story tree");
     expect(text).toContain("Do not generate canvas nodes");
     expect(text).toContain("playable_add_node");

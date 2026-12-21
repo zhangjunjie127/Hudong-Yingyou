@@ -1,4 +1,5 @@
 import type { ProjectPreviewSettings } from "./preview-settings.js";
+import type { StoryForm } from "./interaction-contract.js";
 import type { WebSearchToolMetadata } from "./web-search.js";
 import type { DiffHunk } from "./line-diff.js";
 import type { AgentRuntimeId, ApprovalDecision, ApprovalRequestDetails } from "./agent-runtimes.js";
@@ -313,6 +314,8 @@ export interface ProjectState extends ProjectPreviewSettings {
   /** Missing on legacy projects, which are not automatically renamed. */
   nameSource?: ProjectNameSource;
   type: ProjectType;
+  /** Authoring form. Missing on legacy projects, which keep the serial behavior. */
+  storyForm?: StoryForm;
   updatedAt: string;
   workspacePath: string;
   /** Read-only compatibility metadata for projects created before game studios were removed. */

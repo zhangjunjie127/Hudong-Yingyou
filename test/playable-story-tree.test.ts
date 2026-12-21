@@ -11,6 +11,11 @@ import {
   reconcilePlayableStoryTree,
   removePlayableStoryTreeEpisode,
 } from "../src/shared/playable-story-tree.js";
+import {
+  createInteractionRecord,
+  effectiveStoryForm,
+  isInteractionRecord,
+} from "../src/shared/interaction-contract.js";
 
 describe("playable story tree", () => {
   it("detects newly repeated choice and operation wording without flagging existing repeats", () => {
@@ -625,5 +630,79 @@ describe("playable story tree", () => {
     expect(tree.chapters[0]!.episodes.map((episode) => episode.sections[0]!.scriptText)).toEqual([
       "第一集的正文。", "第二集的正文。", "第三集的正文。",
     ]);
+  });
+
+  it("records explicit interactions as confirmed and prose verbs as review candidates", () => {
+    const parsed = parseScreenplayText([
+      "第1集",
+      "1-1 门前",
+      "【操作：长按】门把手 → 1-2A",
+      "△他点击屏幕继续，随后按住门把手。",
+      "【特写·手】",
+      "【画外音：他走了】",
+      "选项一：推门 → 1-2A",
+      "选项二：离开",
+    ], "interactions.txt");
+    const beats = playableStoryTreeSections(parsed.tree)[0]!.beats;
+
+    expect(beats.map((beat) => beat.kind)).toEqual([
+      "operation", "plot", "plot", "plot", "choice", "choice",
+    ]);
+    expect(beats[0]!.interaction).toMatchObject({
+      status: "confirmed",
+      origin: "explicit",
+      gestures: ["hold"],
+      targetRef: "1-2A",
+      consequence: "route",
+    });
+    expect(beats[1]!.interaction).toMatchObject({
+      status: "candidate",
+      origin: "inferred",
+      consequence: "in-scene",
+    });
+    expect(beats[1]!.interaction!.gestures).toEqual(expect.arrayContaining(["click", "hold"]));
+    expect(beats[2]!.interaction).toBeUndefined();
+    expect(beats[3]!.interaction).toBeUndefined();
+    expect(beats[4]!.interaction).toMatchObject({
+      kind: "choice",
+      status: "confirmed",
+      targetRef: "1-2A",
+      consequence: "route",
+    });
+    expect(isPlayableStoryTree(parsed.tree)).toBe(true);
+  });
+
+  it("accepts leading action brackets without promoting arbitrary descriptive brackets", () => {
+    const parsed = parseScreenplayText([
+      "第1集",
+      "1-1 场地",
+      "【长按门把手2秒打开门】",
+      "△【按钮：扔石头】",
+      "【手机震动】",
+      "按钮：【操作一：点头】",
+    ], "brackets.txt");
+    const beats = playableStoryTreeSections(parsed.tree)[0]!.beats;
+
+    expect(beats.map((beat) => beat.kind)).toEqual(["operation", "operation", "plot", "operation"]);
+    expect(beats[0]!.interaction).toMatchObject({
+      status: "confirmed",
+      gestures: ["hold"],
+      params: { durationSeconds: 2 },
+    });
+    expect(beats[2]!.interaction).toBeUndefined();
+  });
+
+  it("validates interaction records and keeps legacy projects on the serial form", () => {
+    const record = createInteractionRecord({
+      id: "beat-1",
+      kind: "operation",
+      text: "【操作：点击】",
+      explicit: true,
+    });
+
+    expect(isInteractionRecord(record)).toBe(true);
+    expect(isInteractionRecord({ ...record, status: "unknown" })).toBe(false);
+    expect(effectiveStoryForm(undefined)).toBe("serial");
+    expect(effectiveStoryForm("single-episode")).toBe("single-episode");
   });
 });

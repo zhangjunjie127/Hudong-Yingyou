@@ -41,6 +41,7 @@ describe("text generation", () => {
     expect(request.systemPrompt).toMatch(/North American English/iu);
     expect(request.systemPrompt).toMatch(/Localize idioms and slang/iu);
     expect(request.systemPrompt).toMatch(/proofread/iu);
+    expect(request.systemPrompt).not.toContain("first 3 seconds");
     expect(JSON.parse(request.messages[0]!.content as string)).toEqual({
       direction,
       scriptText: sourceText,
@@ -104,6 +105,8 @@ describe("text generation", () => {
     expect(request.systemPrompt).toContain("concrete want, resistance, and change");
     expect(request.systemPrompt).toContain("End on a consequence or newly revealed fact");
     expect(request.systemPrompt).toContain("plant fair clues before a reversal");
+    expect(request.systemPrompt).toContain("hold to sustain effort");
+    expect(request.systemPrompt).toContain("A change of heart needs a visible trigger");
     expect(JSON.parse(request.messages[0]!.content as string)).toMatchObject({
       mode: "draft",
       instruction: "写出进入木屋后发现门锁异常的互动场景。",
@@ -937,6 +940,8 @@ describe("novel adaptation", () => {
     expect(novel.text).toContain("【分支三：先调查寄件人】");
     expect(novel.text).toContain("【汇合回主线】");
     expect(novel.branchOptionCounts).toEqual([3]);
+    expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain("swapping the outcomes");
+    expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain("Never add branches to a linear story");
     expect(completeSimple.mock.calls[0]![1].systemPrompt).toContain(
       "Each meaningful branch point has 2 to 4 branches",
     );
@@ -1109,6 +1114,8 @@ describe("novel adaptation", () => {
     expect(adaptationInput.novel).toContain("信件揭开旧案真相");
     expect(completeSimple.mock.calls[3]![1].systemPrompt)
       .toContain("novel already contains the complete branch structure");
+    expect(completeSimple.mock.calls[3]![1].systemPrompt)
+      .toContain("Source fidelity overrides any craft suggestion");
     expect(completeSimple.mock.calls[3]![1].systemPrompt)
       .toContain("every choice and player operation must have distinct wording");
     expect(completeSimple.mock.calls[4]![1].systemPrompt)

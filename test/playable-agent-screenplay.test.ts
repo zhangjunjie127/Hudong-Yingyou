@@ -124,6 +124,44 @@ it("uses the chosen range, not the example ranges listed by the guide or a short
   expect(requestedEpisodes("共30集，本次只写前3集")).toEqual({ first: 1, last: 3 });
 });
 
+it("retains old route-specific clues and refreshed character evidence without merging alternatives", () => {
+  const tree = parseScreenplayText([
+    "第1集：岔路", "1-1 车站", "选项一：跟上", "选项二：离开",
+    "1-2 车厢【分支：跟上】", "林雨拿走了钥匙。", "她得知了秘密。",
+    "1-3 站台【分支：离开】", "林雨没有听见秘密。",
+    ...Array.from({ length: 40 }, (_, i) => [
+      `第${i + 2}集：调查`, `${i + 2}-1 路口`, `线索编号${i}。`, `阿青受伤第${i}天。`,
+    ]).flat(),
+    "林雨归还了钥匙。",
+  ], "story.txt").tree;
+  const snapshot = screenplayContinuationContext(tree);
+  expect(snapshot.length).toBeLessThanOrEqual(11500);
+  const { memory } = JSON.parse(snapshot);
+  expect(memory).toEqual(expect.arrayContaining([
+    expect.objectContaining({ ref: "1-2", quote: "林雨拿走了钥匙。",
+      from: expect.arrayContaining([expect.objectContaining({ ref: "1-1", status: "suggested" })]) }),
+    expect.objectContaining({ ref: "1-3", quote: "林雨没有听见秘密。" }),
+    expect.objectContaining({ quote: "线索编号0。" }),
+    expect.objectContaining({ quote: "线索编号39。" }),
+    expect.objectContaining({ quote: "阿青受伤第39天。" }),
+    expect.objectContaining({ quote: "林雨归还了钥匙。" }),
+  ]));
+  playableStoryTreeSections(tree)[1]!.sourceRemoved = true;
+  expect(screenplayContinuationContext(tree)).not.toContain("林雨拿走了钥匙");
+});
+
+it("keeps the opening decision and latest consequences across a long season", () => {
+  const tree = parseScreenplayText(Array.from({ length: 50 }, (_, i) => [
+    `第${i + 1}集：证据`, `${i + 1}-1 车站`, `选项一：交出第${i + 1}封信`, "选项二：保密",
+  ]).flat(), "story.txt").tree;
+  const context = screenplayContinuationContext(tree);
+  expect(context.length).toBeLessThanOrEqual(11500);
+  const { earlier, recent } = JSON.parse(context);
+  expect(earlier[0].facts.join("")).toContain("交出第1封信");
+  expect(earlier.at(-1).ref).toBe("40-1");
+  expect(recent.at(-1).ref).toBe("50-1");
+});
+
 it("keeps continuation context bounded, separates routes, and excludes stale analysis and deleted scenes", () => {
   const tree = parseScreenplayText([
     "第1集：起点", "1-1 站台", "这是第一集。", "第24集：分岔", "24-1 车厢", "选项一：上车", "选项二：留下",

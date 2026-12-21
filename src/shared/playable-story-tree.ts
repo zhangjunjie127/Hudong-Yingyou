@@ -1,5 +1,13 @@
 import { playableStoryTreeExitLabel, resolveExplicitScreenplayRoutes } from "./playable-story-tree-routes.js";
 import { affectionCharacterId } from "./playable-affection.js";
+import {
+  createInteractionRecord,
+  hasInteractionCandidate,
+  isExplicitInteractionLine,
+  isInteractionRecord,
+  type InteractionRecord,
+  type InteractionKind,
+} from "./interaction-contract.js";
 
 export type PlayableStoryTreeBeatKind =
   | "plot"
@@ -45,6 +53,7 @@ export interface PlayableStoryTreeBeat {
   kind: PlayableStoryTreeBeatKind;
   text: string;
   affection?: PlayableStoryTreeAffectionChange;
+  interaction?: InteractionRecord;
 }
 
 export interface PlayableStoryTreeBeatGroup {
@@ -961,7 +970,8 @@ function isBeatList(value: unknown): value is PlayableStoryTreeBeat[] {
       validText(beat.id, 160) &&
       ["plot", "operation", "state", "choice"].includes(String(beat.kind)) &&
       validText(beat.text, 20_000) &&
-      (beat.affection === undefined || isAffectionChange(beat.affection))
+      (beat.affection === undefined || isAffectionChange(beat.affection)) &&
+      (beat.interaction === undefined || isInteractionRecord(beat.interaction))
   );
 }
 
@@ -1886,23 +1896,18 @@ export function parseScreenplayText(
   return { tree: resolveExplicitScreenplayRoutes(tree), warnings };
 }
 
-const NARRATIVE_BRACKET_RE =
-  /^【\s*(?:闪回|闪出|回忆|结束回忆|转场|切镜|切换|黑屏|白屏|字幕|旁白|画外音|音效|背景音|配乐|特写|近景|远景|全景|空镜|慢镜头|定格|时间|地点|人物|主线|汇合|汇合回[^】]*|结局|结尾|剧终|终|完|尾声|序幕|楔子|彩蛋|片头|片尾|第[一二三四五六七八九十\d]+[场集幕章](?:[（(][^）)]*[）)])?|分支[^】]*|选项)\s*】$/u;
 const CHOICE_PREFIX_RE = /^(?:[△▲]\s*)?(?:选项\s*[A-ZＡ-Ｚ一二三四五六七八九十\d]+|选择\s*[A-Z]?\d+\s*[:：、.．)）])/iu;
-const EXPLICIT_OPERATION_PREFIX_RE =
-  /^(?:[△▲]\s*)?(?:按钮|操作|互动|QTE)(?:\s*[A-Z]?\d+|\s*[一二三四五六七八九十]+)?\s*[:：]/iu;
 
-function hasInteractiveBracket(trimmed: string): boolean {
-  const withoutActionPrefix = trimmed.replace(/^[△▲]\s*/u, "");
-  if (NARRATIVE_BRACKET_RE.test(withoutActionPrefix)) return false;
-  return /【[^】\s][^】]*】|\{[^}\s][^}]*\}|｛[^｝\s][^｝]*｝/u.test(trimmed);
-}
-
-/** Classify a single screenplay line without splitting the full tree. */
+/** Classify a single screenplay line and attach an interaction record when warranted. */
 export function classifyStoryTreeBeatLine(
   line: string,
   inChoiceList = false,
-): { kind: PlayableStoryTreeBeatKind; nextInChoiceList: boolean } {
+  beatId = "",
+): {
+  kind: PlayableStoryTreeBeatKind;
+  nextInChoiceList: boolean;
+  interaction?: InteractionRecord;
+} {
   const trimmed = line.trim();
   const choiceHeading = /^(?:【\s*选项\s*】|\[\s*选项\s*\]|选项\s*[:：])$/u.test(trimmed);
   const choiceListItem = inChoiceList && /^[A-ZＡ-Ｚ一二三四五六七八九\d]+[.、．)）:：]\s*\S/iu.test(trimmed);
@@ -1910,12 +1915,28 @@ export function classifyStoryTreeBeatLine(
   const kind: PlayableStoryTreeBeatKind =
     choiceListItem || CHOICE_PREFIX_RE.test(trimmed)
       ? "choice"
-      : EXPLICIT_OPERATION_PREFIX_RE.test(trimmed) || hasInteractiveBracket(trimmed)
+      : isExplicitInteractionLine(trimmed)
         ? "operation"
         : /好感度|好感\s*[+\-＋－]\s*\d/u.test(line)
           ? "state"
           : "plot";
-  return { kind, nextInChoiceList };
+  let interaction: InteractionRecord | undefined;
+  if (kind === "choice" || kind === "operation") {
+    interaction = createInteractionRecord({
+      id: beatId,
+      kind: kind as InteractionKind,
+      text: trimmed,
+      explicit: true,
+    });
+  } else if (kind === "plot" && hasInteractionCandidate(trimmed)) {
+    interaction = createInteractionRecord({
+      id: beatId,
+      kind: "operation",
+      text: trimmed,
+      explicit: false,
+    });
+  }
+  return { kind, nextInChoiceList, ...(interaction ? { interaction } : {}) };
 }
 
 function classifyStoryTreeBeats(
@@ -1924,14 +1945,16 @@ function classifyStoryTreeBeats(
 ): PlayableStoryTreeBeat[] {
   let inChoiceList = false;
   return lines.filter((line) => line.trim().length > 0).map((text, index) => {
-    const classified = classifyStoryTreeBeatLine(text, inChoiceList);
+    const id = `${sectionId}-beat-${index + 1}`;
+    const classified = classifyStoryTreeBeatLine(text, inChoiceList, id);
     inChoiceList = classified.nextInChoiceList;
     const affection = parsePlayableStoryTreeAffectionChange(text, classified.kind);
     return {
-      id: `${sectionId}-beat-${index + 1}`,
+      id,
       kind: classified.kind,
       text,
       ...(affection ? { affection } : {}),
+      ...(classified.interaction ? { interaction: classified.interaction } : {}),
     };
   });
 }
@@ -1960,6 +1983,7 @@ export function parsePlayableStoryTreeBeats(
           ? {
               id: previous.id,
               ...(previous.affection ? { affection: previous.affection } : {}),
+              ...(previous.interaction ? { interaction: previous.interaction } : {}),
             }
           : {}),
       };

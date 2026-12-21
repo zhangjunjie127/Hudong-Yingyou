@@ -1132,9 +1132,9 @@ In the scene editor, use **Select** to pick a title, paragraph, subtitle text
 element, or button. **Font**, **Font size**, **Text color**, and **Outline**
 change just that element and save immediately. Choose **Default font**,
 **Default size**, clear the color, or choose **No outline** to restore the
-element's original styling. Outline uses a continuous sixteen-direction
-zero-blur text shadow so it survives web and video export without diagonal
-gaps. **Source Han Sans**, **Source Han Serif**, and **LXGW WenKai** are
+element's original styling. Outline follows the glyph contour. Its width is measured
+outside the letter, so increasing it keeps the original fill visible, including
+gradient text. **Source Han Sans**, **Source Han Serif**, and **LXGW WenKai** are
 embedded in the app under SIL OFL 1.1, so exported scenes do not depend on the
 viewer's system fonts. Only an explicit **Apply button appearance** copies
 these settings to matching buttons. A project-wide font still overrides the

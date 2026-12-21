@@ -60,11 +60,11 @@ The workspace keeps the current Interactive Story layout:
   Workbench of one Scene, with a breadcrumb (`Story › Case archive`) to
   return. The tab is named for the whole story it shows, not for one Scene.
 - The editor header holds **Story variables**, **Project settings**, and
-  **Playtest**. **Story variables** opens the project State editor;
+  **Phone playtest**. **Story variables** opens the project State editor;
   **Project settings** holds **Screen size** and **Export**. The **Back** arrow
   returns to the page used to open the project, retaining
   project-list filters, search, and sorting. Opening a project link directly
-  uses **Projects** as the return destination. **Playtest** opens the real
+  uses **Projects** as the return destination. **Phone playtest** opens the real
   Runtime; the chat toggle and **Export** follow it.
 - In **Project settings → Export**, choose **Web playtest (ZIP)** and export
   the selected format. Share the entire archive, not just `index.html`.
@@ -167,6 +167,10 @@ come from a shared component, such as Home, as Navigation.
 The canvas keeps the current editor's mature interactions: Add Scene menu,
 context menu, selection, alignment guides, copy and paste, zoom controls,
 and fit view.
+
+Select one or more Scenes, then press Ctrl+C and Ctrl+V (Command+C and
+Command+V on macOS). You can paste immediately: the canvas waits for the
+selected Scenes' files and copies connections within the selection.
 
 Connecting can happen two ways, and both produce the same edges:
 
@@ -566,7 +570,7 @@ few seconds. Back, Replay, and Continue show the same way.
 The header offers:
 
 - **Replay** to play the Scene again from the start;
-- **Play from here** to open Playtest at this Scene.
+- **Phone playtest** to open Playtest at this Scene.
 
 Both start from a new game, so every Scene must look right without earlier
 progress. To see a Scene as it would be later in the game, play there in
@@ -855,10 +859,16 @@ the wrong way.
 
 ## Playtest
 
-Playtest runs the real Runtime from the Start Scene, with the saved game
-available through the game's Continue action, or from a chosen Scene with a
-new game (**Play from here** in a Workbench). A chosen start runs without
-saving, so the saved game is untouched.
+Choose **Phone playtest** in the canvas header to start the real Runtime at
+the Start Scene, with the saved game available through Continue. Choose the
+same button in a Scene's Workbench to start there without changing the save.
+The browser opens a window while the editor saves. Allow pop-ups for the
+editor site if the browser blocks it.
+
+Playtest reads media as each Scene opens, so an unavailable file on a different
+branch does not prevent startup. Supported Library MP4 backgrounds play in
+segments. If a Scene's media is missing, replace it in the editor and update
+the preview.
 
 The Playtest window places an interactive phone preview beside the project's
 conversation. The current Scene is included as removable context when sending

@@ -143,6 +143,7 @@ export function createFrameVideo(port: MessagePort, onError: () => void) {
     attach,
     dispose() {
       closed = true;
+      port.postMessage("close");
       port.close();
       buffer?.removeEventListener("updateend", pump);
       video?.removeEventListener("seeking", reposition);

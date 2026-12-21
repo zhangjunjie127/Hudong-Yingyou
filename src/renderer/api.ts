@@ -528,7 +528,7 @@ export async function ensureProjectPreview(projectId: string): Promise<{ url: st
 }
 
 export async function getNodeRuntime(projectId: string): Promise<NodeRuntimeResponse> {
-  return request(`/projects/${projectId}/playable`);
+  return readSceneResource(() => request<NodeRuntimeResponse>(`/projects/${projectId}/playable`));
 }
 
 export async function getPlayableNodePreview(projectId: string, nodeId: string, signal?: AbortSignal): Promise<NodeRuntimeResponse> {
@@ -670,7 +670,8 @@ export function getButtonAppearanceSources(projectId: string): Promise<{ revisio
 }
 
 export function getPlayableCanvasValidation(projectId: string, signal?: AbortSignal): Promise<PlayableCanvasValidation> {
-  return request(`/projects/${projectId}/playable/validation?view=canvas`, { signal });
+  const path = `/projects/${projectId}/playable/validation?view=canvas`;
+  return readSceneResource(() => request<PlayableCanvasValidation>(path, { signal }), signal);
 }
 
 export async function addPlayableNode(
@@ -815,6 +816,19 @@ export async function createLibraryImage(input: CreateLibraryImageRequest): Prom
   return request("/library/assets", { method: "POST", body: JSON.stringify(input) });
 }
 
+// A 429 explicitly refused the upload. Never repeat an upload creation
+// after a lost response: it may already have created a file or session.
+async function beginUpload<T>(path: string, init: RequestInit): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request<T>(path, init);
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || cause.status !== 429 || attempt >= 2) throw cause;
+      await reconnectDelay(init.signal ?? undefined, 500 * 2 ** attempt);
+    }
+  }
+}
+
 export async function uploadLibraryAsset(
   file: File,
   mediaType: LibraryUploadMediaType,
@@ -828,7 +842,7 @@ export async function uploadLibraryAsset(
   onProgress?: (uploaded: number, total: number) => void,
 ): Promise<LibraryAsset> {
   if (!source && (!purpose || purpose === "asset") && file.size >= CHUNKED_VIDEO_BYTES && mediaType.startsWith("video/"))
-    return uploadVideoParts(file, mediaType as VideoUploadType, duration, request, onProgress);
+    return uploadVideoParts(file, mediaType as VideoUploadType, duration, request, onProgress, beginUpload);
 
   const query = new URLSearchParams({ name: file.name, mediaType });
   if (duration !== undefined) query.set("duration", String(duration));
@@ -838,7 +852,7 @@ export async function uploadLibraryAsset(
     query.set("sourceKey", source.sourceKey);
     query.set("modifiedAt", source.modifiedAt);
   }
-  return request(
+  return beginUpload(
     `${source ? "/library/assets/source-sync" : "/library/assets/upload"}?${query}`,
     {
       method: "POST",
@@ -850,6 +864,15 @@ export async function uploadLibraryAsset(
 
 export async function getLibraryAsset(assetId: string, signal?: AbortSignal): Promise<Blob> {
   return readAssetBlob(`/library/assets/${encodeURIComponent(assetId)}/content`, signal);
+}
+
+/** Check the destination video before the Runtime leaves the current Scene. */
+export function readVideoStart(url: string, bytes: number, signal: AbortSignal): Promise<Response> {
+  return readSceneResource(async () => {
+    const response = await fetch(url, { headers: { Range: `bytes=0-${bytes - 1}` }, signal });
+    if (!response.ok) throw await responseError(response);
+    return response;
+  }, signal);
 }
 
 /** Copies a Library asset into the project's `assets/imported/` folder; sending the same asset again returns the existing file. */
@@ -1162,7 +1185,7 @@ async function readSceneResource<T>(read: () => Promise<T>, signal?: AbortSignal
       return await read();
     } catch (cause) {
       signal?.throwIfAborted();
-      if (!(cause instanceof TypeError || (cause instanceof ApiError && cause.code === "runtime_unavailable"))) throw cause;
+      if (!(cause instanceof TypeError || (cause instanceof ApiError && (cause.code === "runtime_unavailable" || cause.status === 429)))) throw cause;
       const ms = delays[attempt];
       if (ms === undefined) {
         if (cause instanceof ApiError) throw cause;

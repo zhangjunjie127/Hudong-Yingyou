@@ -192,8 +192,10 @@
   position: absolute;
 }
 .playtest-game .playable-playtest-problem {
+  width: max-content;
   max-width: calc(100% - 20px);
   border-radius: 12px;
+  white-space: normal;
 }
 .playtest-game:has(.published-player-controls) .playable-playtest-problem {
   bottom: calc(52px + env(safe-area-inset-bottom));

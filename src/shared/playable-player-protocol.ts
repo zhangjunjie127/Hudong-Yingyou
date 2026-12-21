@@ -350,6 +350,7 @@ export type PlayableHostMessage =
       instanceId: string;
       requestId: string;
       assets: Record<string, PlayableRuntimeAsset>;
+      videoStream?: { id: string; port: MessagePort };
       error?: string;
     }
   | {
@@ -456,6 +457,7 @@ export type PlayableFrameMessage =
       kind: "putenggame:playable:assets-request";
       instanceId: string;
       requestId: string;
+      nodeId?: string;
       assetIds: string[];
     }
   | {
@@ -621,6 +623,10 @@ export function isPlayableHostMessage(
   if (value.kind === "putenggame:playable:assets-result")
     return (
       typeof value.requestId === "string" &&
+      (value.videoStream === undefined ||
+        (isRecord(value.videoStream) &&
+          typeof value.videoStream.id === "string" &&
+          value.videoStream.port instanceof MessagePort)) &&
       isRecord(value.assets) &&
       Object.values(value.assets).every(
         (asset) =>
@@ -1076,6 +1082,7 @@ export function isPlayableFrameMessage(
   if (value.kind === "putenggame:playable:assets-request")
     return (
       typeof value.requestId === "string" &&
+      (value.nodeId === undefined || typeof value.nodeId === "string") &&
       Array.isArray(value.assetIds) &&
       value.assetIds.length <= 500 &&
       value.assetIds.every(

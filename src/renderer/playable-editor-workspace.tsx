@@ -4,12 +4,13 @@ import {
   House,
   LoaderCircle,
   PanelToggle,
-  Play,
+  Smartphone,
   Settings,
 } from "./icons.js";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -352,8 +353,12 @@ export function PlayableEditorWorkspace({
   const elementClipboardSequence = useRef(0);
   const [canvasContextMenu, setCanvasContextMenu] =
     useState<CanvasContextMenuState>();
-  const [copiedSelection, setCopiedSelection] =
-    useState<CopiedPlayableSelection>();
+  const canvasCopy = useRef<Promise<CopiedPlayableSelection | undefined>>(undefined);
+  const [canPaste, setCanPaste] = useState(false);
+  const insertCopy = useRef(insertNodeCopy);
+  useLayoutEffect(() => {
+    insertCopy.current = insertNodeCopy;
+  });
   const [presets, setPresets] = useState<PlayablePresetSummary[]>([]);
   const contentVersion = useMemo(
     () => ({ projectId, workspaceRevision, codeRevision }),
@@ -555,52 +560,30 @@ export function PlayableEditorWorkspace({
   }, [projectId, openedHtml, openedNode?.id, workspaceRevision, codeRevision, sceneRetry]);
 
   useEffect(() => {
-    const current = latestCodebase.current;
-    if (phase !== "ready" || !current?.graph.nodes.length) return;
-    const originalGraph = current.graph;
-    let disposed = false;
-    void Promise.all(
-      originalGraph.nodes.map(async (node) => {
-        const file = await getWorkspaceFile(projectId, node.source.html);
-        return {
-          node,
-          html:
-            file.content !== undefined && !file.truncated
-              ? file.content
-              : undefined,
-        };
-      }),
-    ).then((sources) => {
-      if (disposed || latestCodebase.current?.graph !== originalGraph) return;
-      const repairedGraph = sources.reduce(
-        (graph, { node, html }) =>
-          html
-            ? repairPlayableSwipeOutcomeSignals(graph, node.id, html)
-            : graph,
-        originalGraph,
-      );
-      if (repairedGraph === originalGraph) return;
-      const repairKey = `graph:${projectId}:${workspaceRevision}:${codeRevision}`;
-      if (repairingSceneSources.current.has(repairKey)) return;
-      repairingSceneSources.current.add(repairKey);
-      void writeSources(
-        repairedGraph,
-        {},
-        {},
-        t("playableWorkbench.historyCleanupButtonExits"),
-      ).then(
-        () => repairingSceneSources.current.delete(repairKey),
-        () => repairingSceneSources.current.delete(repairKey),
-      );
-    }, (cause) => {
-      // Never repair exits against an incomplete set of Scene files.
-      if (!disposed && latestCodebase.current?.graph === originalGraph)
-        setNotice(errorMessage(cause));
-    });
-    return () => {
-      disposed = true;
-    };
-  }, [projectId, phase, codebase?.graph, workspaceRevision, codeRevision]);
+    // Canvas validation already returns the HTML for this content revision.
+    // A drag or selection updates the graph but must not re-fetch every Scene.
+    const original = latestCodebase.current?.graph;
+    if (phase !== "ready" || !original || !currentPreviewNodes) return;
+    if (!original.nodes.every(({ id }) => currentPreviewNodes[id]?.html !== undefined)) return;
+    const repaired = original.nodes.reduce(
+      (graph, { id }) =>
+        repairPlayableSwipeOutcomeSignals(graph, id, currentPreviewNodes[id]!.html),
+      original,
+    );
+    if (repaired === original) return;
+    const key = `graph:${projectId}:${workspaceRevision}:${codeRevision}`;
+    if (repairingSceneSources.current.has(key)) return;
+    repairingSceneSources.current.add(key);
+    void writeSources(
+      repaired,
+      {},
+      {},
+      t("playableWorkbench.historyCleanupButtonExits"),
+    ).then(
+      () => repairingSceneSources.current.delete(key),
+      () => repairingSceneSources.current.delete(key),
+    );
+  }, [projectId, phase, currentPreviewNodes, workspaceRevision, codeRevision]);
 
   // An undo or an Agent edit can remove the open Node; go back to the canvas.
   useEffect(() => {
@@ -619,7 +602,8 @@ export function PlayableEditorWorkspace({
     canvas.current = null;
     resetHistory();
     setCanvasContextMenu(undefined);
-    setCopiedSelection(undefined);
+    canvasCopy.current = undefined;
+    setCanPaste(false);
     void Promise.all([
       getNodeCodebase(projectId),
       listPlayablePresets().catch(() => ({
@@ -640,6 +624,7 @@ export function PlayableEditorWorkspace({
       });
     return () => {
       disposed = true;
+      canvasCopy.current = undefined;
     };
   }, [projectId, workspaceRevision]);
 
@@ -1065,7 +1050,7 @@ export function PlayableEditorWorkspace({
             if (action === "copy") {
               if (!nodes.some((node) => node.selected)) return false;
               event.preventDefault();
-              void copySelection();
+              copySelection();
               return true;
             }
             event.preventDefault();
@@ -1087,7 +1072,7 @@ export function PlayableEditorWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     codebase,
-    copiedSelection,
+    writing,
     nodes,
     projectSettingsOpen,
     openedNodeId,
@@ -2656,7 +2641,7 @@ export function PlayableEditorWorkspace({
     );
   }
 
-  async function copySelection(nodeId?: string): Promise<void> {
+  function copySelection(nodeId?: string): void {
     const selected = nodes.filter((node) => node.selected);
     const sourceNodes = selected.length
       ? selected
@@ -2664,43 +2649,47 @@ export function PlayableEditorWorkspace({
         ? nodes.filter((node) => node.id === nodeId)
         : [];
     if (!sourceNodes.length) return;
-    try {
-      const sources = Object.fromEntries(
-        await Promise.all(
-          sourceNodes.map(
-            async (flowNode) =>
-              [
-                flowNode.id,
-                await readNodeSources(projectId, flowNode.data.node),
-              ] as const,
-          ),
-        ),
-      );
+    // Ctrl+V can arrive before any of the selected Scenes' files have loaded.
+    // Publish the pending copy immediately, not the previous clipboard value.
+    const request: Promise<CopiedPlayableSelection | undefined> = Promise.all(
+      sourceNodes.map(async ({ id, data }) =>
+        [id, await readNodeSources(projectId, data.node)] as const,
+      ),
+    ).then((sources) => {
+      if (canvasCopy.current !== request) return undefined;
       const value = createPlayableClipboard(
         sourceNodes.map((node) => ({ ...node, selected: true })),
         edges,
-        sources,
+        Object.fromEntries(sources),
       );
-      setCopiedSelection(value);
-      void navigator.clipboard
-        ?.writeText(JSON.stringify(value))
-        .catch(() => {});
-    } catch (cause) {
-      setNotice(errorMessage(cause));
-    }
+      void navigator.clipboard?.writeText(JSON.stringify(value)).catch(() => {});
+      return value;
+    }).catch((cause) => {
+      if (canvasCopy.current === request) {
+        setCanPaste(false);
+        setNotice(errorMessage(cause));
+      }
+      return undefined;
+    });
+    canvasCopy.current = request;
+    setCanPaste(true);
   }
 
   async function pasteSelectionAt(position: {
     x: number;
     y: number;
   }): Promise<void> {
-    let copy = copiedSelection;
-    if (!copy) {
-      const text = await navigator.clipboard?.readText().catch(() => "");
-      copy = text ? parsePlayableClipboard(text) : undefined;
-      if (copy) setCopiedSelection(copy);
+    const request = canvasCopy.current;
+    const copy = request
+      ? await request
+      : parsePlayableClipboard(await navigator.clipboard?.readText().catch(() => "") ?? "");
+    if (!copy || canvasCopy.current !== request) return;
+    if (!request) {
+      canvasCopy.current = Promise.resolve(copy);
+      setCanPaste(true);
     }
-    if (copy) await insertNodeCopy(copy, position);
+    // Selection and layout may have changed while the files were loading.
+    await insertCopy.current(copy, position);
   }
 
   /** A paste is a real copy: every source file gets a new Node ID path. */
@@ -2708,7 +2697,7 @@ export function PlayableEditorWorkspace({
     copy: CopiedPlayableSelection,
     position: { x: number; y: number },
   ): Promise<void> {
-    if (!graphMeta || !codebase || writing) return;
+    if (!graphMeta || !codebase || writing || openedNodeId || phase !== "ready") return;
     setWriting(true);
     try {
       commitPendingHistory();
@@ -2785,16 +2774,30 @@ export function PlayableEditorWorkspace({
   /** Opens the browser Playtest page; `start` plays from a Scene instead of the saved game. */
   async function startPlaytest(start?: PlaytestStart): Promise<void> {
     if (!codebase || building || playtesting) return;
+    // Reserve a named window during the user gesture, before a slow save
+    // can expire the browser's popup permission.
+    const popup = window.open("", `putenggame-playtest-${projectId}`);
+    if (!popup) {
+      setNotice(t("workspace.allowPopups"));
+      return;
+    }
+    let fresh = false;
+    try {
+      fresh = popup.location.href === "about:blank";
+      if (fresh) popup.document.body.textContent = t("storyEditor.openingPlaytest");
+    } catch {
+      // A previously opened tab may have navigated to a different origin.
+    }
     setPlaytesting(true);
     if (!start) clearSelection();
     try {
       await save(codebase);
+      if (popup.closed) return;
       if (start) requestPlaytestStart(projectId, start);
-      window.open(
-        new URL(playtestHash(projectId, conversationId), window.location.href).href,
-        `putenggame-playtest-${projectId}`,
-      );
+      popup.location.replace(new URL(playtestHash(projectId, conversationId), window.location.href).href);
+      popup.focus();
     } catch (cause) {
+      if (fresh && !popup.closed) popup.close();
       setNotice(errorMessage(cause));
     } finally {
       setPlaytesting(false);
@@ -3031,22 +3034,22 @@ export function PlayableEditorWorkspace({
             <Settings size={14} />
           </button>
           <button
-            className="icon-button pane-header-action"
+            className="phone-playtest-button"
             type="button"
             data-tooltip={
               playtesting
                 ? t("storyEditor.openingPlaytest")
                 : t("storyEditor.playtestWindow")
             }
-            aria-label={translateText("Playtest")}
             disabled={phase !== "ready" || building || playtesting}
             onClick={() => void startPlaytest()}
           >
             {playtesting ? (
               <LoaderCircle className="spin" size={14} />
             ) : (
-              <Play size={14} />
+              <Smartphone size={15} />
             )}
+            {t("storyEditor.phonePlaytest")}
           </button>
           {chatOnRight && chatCollapsed && onToggleChat ? (
             <button
@@ -3194,7 +3197,7 @@ export function PlayableEditorWorkspace({
               presets={presets}
               canUndo={canUndo}
               canRedo={canRedo}
-              canPaste={Boolean(copiedSelection) && !writing}
+              canPaste={canPaste && !writing}
               busy={writing}
               isEntry={
                 canvasContextMenu.nodeId === codebase?.graph.entryNodeId
@@ -3222,7 +3225,7 @@ export function PlayableEditorWorkspace({
                   openNode(canvasContextMenu.nodeId);
               }}
               onCopy={() => {
-                void copySelection(canvasContextMenu.nodeId);
+                copySelection(canvasContextMenu.nodeId);
               }}
               onDuplicate={() => {
                 if (canvasContextMenu.nodeId)

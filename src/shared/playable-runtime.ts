@@ -98,7 +98,7 @@ export interface NodeRuntimeOptions {
   saveStore: PlayableSaveStore;
   assetUrls: Readonly<Record<string, string>>;
   /** Loads the destination Node's Assets before its surface mounts. */
-  ensureAssets?: (assetIds: readonly string[]) => Promise<void>;
+  ensureAssets?: (assetIds: readonly string[], nodeId: string) => Promise<void>;
   policy?: NodeRuntimePolicy;
   /** Node to enter instead of `entryNodeId`. */
   startNodeId?: string;
@@ -684,7 +684,7 @@ export class NodeRuntime {
         "missing-compiled-surface",
         `Compiled Playable Node "${nodeId}" is missing.`,
       );
-    await this.#ensureAssets?.(node.assets);
+    await this.#ensureAssets?.(node.assets, nodeId);
     this.#assertNotDisposed();
     const token: SurfaceToken = {
       surfaceId: nodeId,

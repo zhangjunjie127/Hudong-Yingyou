@@ -88,6 +88,44 @@ it("shows industrial choice art and the flashing prompt layer under the node", (
   expect(prompt).not.toHaveProperty("promptIndicator");
 });
 
+it("uses the same system artwork in the main menu preview and player for new and saved templates", async () => {
+  const { playablePreset } = await import("../src/daemon/playable-presets.js");
+  const { mountPlayableMotionElement } = await import("../src/shared/playable-motion.js");
+  const html = playablePreset("main-menu")!.source("Story").html;
+  const legacy = html.replaceAll(' data-putenggame-button-theme="system"', "")
+    .replaceAll(" data-putenggame-system-art", "");
+  expect(legacy).not.toBe(html);
+  for (const source of [html, legacy]) {
+    const previews = getPlayableNodeButtonPreviews(source, {});
+    const root = document.createElement("div");
+    root.innerHTML = source;
+    const buttons = root.querySelectorAll("button");
+    expect(previews).toHaveLength(3);
+    for (const [index, action] of ["new-game", "continue", "story-map"].entries()) {
+      const button = buttons[index]!;
+      const art = SYSTEM_BUTTON_ART[action]!;
+      expect(previews[index]?.style.backgroundImage?.includes(art.default)).toBe(true);
+      expect(previews[index]?.theme).toBe("system");
+      const cleanup = mountPlayableMotionElement(button, {} as never);
+      expect(button.style.backgroundImage.includes(art.default)).toBe(true);
+      button.dispatchEvent(new Event("pointerdown"));
+      expect(button.style.backgroundImage.includes(art.pressed)).toBe(true);
+      cleanup();
+    }
+  }
+});
+
+it("does not replace custom menu images, colors or non-preset actions with system frames", () => {
+  const previews = getPlayableNodeButtonPreviews(`
+    <button data-putenggame-button-preset data-putenggame-button-action="continue" style="background-image:url(custom.png)">Resume</button>
+    <button data-putenggame-button-preset data-putenggame-button-action="new-game" style="background-color:red">Play</button>
+    <button data-putenggame-button-action="story-map">Map</button>
+  `, {});
+  expect(previews[0]?.style.backgroundImage).toContain("custom.png");
+  expect(previews[1]?.style.backgroundImage).toBeUndefined();
+  expect(previews[2]?.style.backgroundImage).toBeUndefined();
+});
+
 it("shows the new system image beneath a newly inserted choice", () => {
   const result = insertPlayableButtonPreset(
     "<main></main>", "scene.html", "putenggame-button-choice", "choice",

@@ -1627,6 +1627,7 @@ const zhCN: typeof en = {
     editMessage: "编辑消息",
     copyMessage: "复制消息",
     editorContext: "消息上下文",
+    screenplayContinuation: "当前剧本已有 {{episodes}} 集。请先读完已有剧本和分析，问我想续写多少集，或写到第几集。有分支时先确认续写路线。确认后再按顺序续写并保存到剧本栏，保留已有内容。",
     previewMove: "我在预览中拖动了这个元素，偏移量为 {{offset}}。请保存新位置，并保留原有动画。",
     previewReset: "我在预览中把这个元素拖回了原位。请移除它的位置偏移。",
     previewEdit: "我在预览中将「{{before}}」改成了「{{after}}」。请同步修改源文件。",

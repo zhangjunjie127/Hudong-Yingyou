@@ -658,7 +658,7 @@ describe("renderer project API", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/projects/project-1/conversations/conversation-1/turns", expect.objectContaining({
       method: "POST",
-      body: JSON.stringify({ prompt: "Build a game" }),
+      body: JSON.stringify({ prompt: "Build a game", replyLanguage: "en" }),
       headers: { "content-type": "application/json", "x-workspace-version": "0" },
     }));
   });
@@ -672,7 +672,7 @@ describe("renderer project API", () => {
     await sendPrompt("project-1", "conversation-1", "Use @Godot", [], [], "normal", [mention]);
 
     expect(fetchMock).toHaveBeenCalledWith("/api/projects/project-1/conversations/conversation-1/turns", expect.objectContaining({
-      body: JSON.stringify({ prompt: "Use @Godot", mentions: [mention] }),
+      body: JSON.stringify({ prompt: "Use @Godot", replyLanguage: "en", mentions: [mention] }),
     }));
   });
 
@@ -707,7 +707,7 @@ describe("renderer project API", () => {
     await cancelPlan("project-1", "conversation-1");
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/projects/project-1/conversations/conversation-1/turns", expect.objectContaining({
-      body: JSON.stringify({ prompt: "Plan this", mode: "planning" }),
+      body: JSON.stringify({ prompt: "Plan this", replyLanguage: "en", mode: "planning" }),
     }));
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects/project-1/conversations/conversation-1/plan/approve", expect.objectContaining({ method: "POST" }));
     expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/projects/project-1/conversations/conversation-1/plan/refine", expect.objectContaining({ method: "POST" }));
@@ -863,7 +863,7 @@ describe("renderer project API", () => {
     await sendPrompt("project-1", "conversation-1", "Describe this", [], [image]);
 
     expect(fetchMock).toHaveBeenCalledWith("/api/projects/project-1/conversations/conversation-1/turns", expect.objectContaining({
-      body: JSON.stringify({ prompt: "Describe this", images: [image] }),
+      body: JSON.stringify({ prompt: "Describe this", replyLanguage: "en", images: [image] }),
     }));
   });
 
@@ -876,7 +876,7 @@ describe("renderer project API", () => {
     await removePendingPrompt("project-1", "conversation-1", "turn-2");
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/projects/project-1/conversations/conversation-1/turns", expect.objectContaining({
-      body: JSON.stringify({ prompt: "Review this", references: [{ type: "workspace-file", path: "src/app.ts" }] }),
+      body: JSON.stringify({ prompt: "Review this", replyLanguage: "en", references: [{ type: "workspace-file", path: "src/app.ts" }] }),
     }));
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/projects/project-1/conversations/conversation-1/queue/turn-2", expect.objectContaining({
       method: "DELETE",

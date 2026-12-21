@@ -1246,9 +1246,13 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     element.hasAttribute("data-signal") &&
     Boolean(element.style.background) &&
     element.style.background === defaultStyle.background;
-  if (!legacyTheme && !element.hasAttribute("data-putenggame-system-art") && !isLegacyDefault)
-    return undefined;
   const action = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
+  // Older Main menu templates marked the action and preset but omitted the artwork.
+  const defaultMenu = isPlayableMenuButtonAction(action) &&
+    element.hasAttribute("data-putenggame-button-preset") &&
+    !element.style.background && !element.style.backgroundImage && !element.style.backgroundColor;
+  if (!legacyTheme && !element.hasAttribute("data-putenggame-system-art") && !isLegacyDefault && !defaultMenu)
+    return undefined;
   const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
   const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
   const name = isPlayableMenuButtonAction(action) || action === "back"
@@ -1377,6 +1381,9 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     (element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback) === "ripple-hint" &&
       original.width === "2.2cqw" && original.height === "1.2375cqw");
   const fixed = (value: string) => !!value && !/^(auto|max-content|min-content|fit-content)$/.test(value);
+  const action = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
+  const menuFrame = isPlayableMenuButtonAction(action) &&
+    source === playableButtonArt().system[action]?.default && element.closest(".menu");
   const keepWidth = !legacyFrame && fixed(original.width);
   const keepHeight = !legacyFrame && fixed(original.height);
   Object.assign(element.style, {
@@ -1485,8 +1492,9 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     const { naturalWidth: width, naturalHeight: height } = image;
     if (!width || !height) return;
     element.style.aspectRatio = `${width} / ${height}`;
-    if (!keepWidth) element.style.width = keepHeight ? "auto" : `${width}px`;
-    if (!keepHeight) element.style.height = keepWidth ? "auto" : `${height}px`;
+    // Three stacked menu entries must fit below the title at smaller viewports.
+    if (!keepWidth) element.style.width = keepHeight ? "auto" : menuFrame ? "22cqw" : `${width}px`;
+    if (!keepHeight) element.style.height = keepWidth || menuFrame ? "auto" : `${height}px`;
     if (centered || industrialOption || industrialPrompt) fitLabel();
     if (view && element.isConnected)
       element.dispatchEvent(new view.Event("putenggame:button-sized", { bubbles: true, composed: true }));

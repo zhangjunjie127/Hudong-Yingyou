@@ -669,7 +669,9 @@ always returns to **Play**.
   the interface sound settings. Applying a button's appearance to other buttons
   leaves their sounds unchanged.
 - **Apply appearance to same button type** copies the selected button’s saved
-  appearance across the project. Options with a declared signal match other
+  appearance across the project, including text color, outline, glow, shadow,
+  gradient and element scale. Disabled text effects are cleared on matching
+  buttons. Position and rotation stay local. Options with a declared signal match other
   options; buttons without one match other such buttons. A swipe button’s rail
   and handle artwork are copied only to other matching swipe buttons. Labels,
   exits and timing stay local to each target. Apply pending edits to the current

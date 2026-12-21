@@ -3089,7 +3089,7 @@ const en = {
     buttonThemeIndustrial: "Industrial",
     optionPreset: "Choice button",
     promptClickPreset: "Prompt click",
-    savedAppearanceHint: "Copies the saved appearance. Apply pending edits to the current selection first.",
+    savedAppearanceHint: "Copy the current appearance, including the selected font and images. Labels, actions and timing stay separate.",
     reselectAppearanceButton: "Select the source button again and retry.",
     applyingAppearance: "Checking and updating buttons in this project…",
     appearanceUpdated: "Updated the appearance of {{count}} other button(s).",
@@ -3698,6 +3698,8 @@ const en = {
     loading: "Loading playtest...",
   },
   sceneCard: {
+    menuStart: "Start",
+    menuWithoutSave: "{{title}} No save yet",
     startTitle: "The player starts here",
     start: "Start",
     offMapTitle:

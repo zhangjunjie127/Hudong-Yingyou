@@ -102,6 +102,27 @@
 }
 
 @font-face {
+  font-family: "Puteng Sans SC";
+  src: url("./assets/fonts/noto-sans-sc.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Puteng Serif SC";
+  src: url("./assets/fonts/noto-serif-sc.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Puteng Kai SC";
+  src: url("./assets/fonts/lxgw-wen-kai.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Jersey 20";
   src: url("./assets/home/jersey-20.ttf") format("truetype");
   font-style: normal;

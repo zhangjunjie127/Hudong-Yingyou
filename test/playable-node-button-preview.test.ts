@@ -373,3 +373,52 @@ it("keeps node button preview dimensions fixed regardless of label length", asyn
   container.remove();
   styleElement.remove();
 });
+
+it("shows system artwork on the script-driven template controls, including generated affection choices", async () => {
+  const { playablePreset } = await import("../src/daemon/playable-presets.js");
+  for (const [id, frames] of Object.entries({
+    choice: ["click", "click"], qte: ["click"], hotspot: ["ripple", "ripple"],
+    ending: ["new-game"], "story-map": ["back"], affection: ["click", "click"],
+  })) {
+    const previews = getPlayableNodeButtonPreviews(playablePreset(id)!.source("Example").html, {});
+    expect(previews.map(button => button.theme), id).toEqual(frames.map(() => "system"));
+    frames.forEach((frame, index) => {
+      expect(previews[index]?.style.backgroundImage?.includes(SYSTEM_BUTTON_ART[frame]!.default), id).toBe(true);
+    });
+  }
+});
+
+it.each(["ancient", "industrial", "modern", "system"])(
+  "preserves the selected font when mounting, editing and unmounting a %s button",
+  async theme => {
+    const { mountPlayableMotionElement } = await import("../src/shared/playable-motion.js");
+    const html = `<button data-signal="choice" data-putenggame-button-theme="${theme}"
+      data-putenggame-motion="button-feedback" data-putenggame-motion-mode="visual"
+      data-putenggame-motion-duration="0.1" data-putenggame-motion-feedback="none"
+      style="font-family: Puteng Kai SC, serif">选项</button>`;
+    expect(getPlayableNodeButtonPreviews(html, {})[0]?.style.fontFamily).toContain("Puteng Kai SC");
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    const button = root.querySelector("button")!;
+    const cleanup = mountPlayableMotionElement(button, {} as never);
+    expect(button.style.fontFamily).toContain("Puteng Kai SC");
+    button.style.fontFamily = "Puteng Serif SC, serif";
+    cleanup();
+    expect(button.style.fontFamily).toContain("Puteng Serif SC");
+  },
+);
+
+it("translates the default menu on canvas without translating custom labels or unrelated buttons", async () => {
+  const { playablePreset } = await import("../src/daemon/playable-presets.js");
+  const menu = playablePreset("main-menu")!.source("Story").html;
+  const labels = (html: string, lng: "zh-CN" | "en") =>
+    getPlayableNodeButtonPreviews(html, {}, lng).map(preview => preview.label);
+  const expected = ["开始", "继续（暂无存档）", "故事地图"];
+  expect(labels(menu, "zh-CN")).toEqual(expected);
+  expect(labels(menu.replace(/ data-putenggame-button-action="[^"]+"/g, ""), "zh-CN")).toEqual(expected);
+  expect(labels(menu, "en")).toEqual(["Start", "Continue No save yet", "Story map"]);
+  const custom = menu.replace(">Start<", ">Act I<").replace(">Continue ", ">读取进度 ")
+    .replace(">Story map<", ">章节选择<");
+  expect(labels(custom, "zh-CN")).toEqual(["Act I", "读取进度（暂无存档）", "章节选择"]);
+  expect(labels('<button data-signal="start">Start</button>', "zh-CN")).toEqual(["Start"]);
+});

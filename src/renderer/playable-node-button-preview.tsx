@@ -1,3 +1,4 @@
+import { readPlayableAffectionConfig } from "../shared/playable-affection.js";
 import type { CSSProperties } from "react";
 import type { PlayableAssetDefinition } from "../shared/playable-nodes.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../shared/playable-motion.js";
 import { INDUSTRIAL_BUTTON_ART } from "../shared/industrial-button-art.generated.js";
 import { MODERN_BUTTON_ART } from "../shared/modern-button-art.generated.js";
+import { language, t, type UiLanguage } from "./i18n.js";
 import { useWorkspaceAssetUrl } from "./use-workspace-asset-url.js";
 
 export interface PlayableNodeButtonPreview {
@@ -24,19 +26,53 @@ export interface PlayableNodeButtonPreview {
   style: CSSProperties;
 }
 
+// The canvas reads saved HTML, before the player translates template text.
+function menuPreviewLabel(button: HTMLButtonElement, action: string | null, label: string, lng: UiLanguage) {
+  if (lng === "en") return label;
+  if (action === "new-game" && label === "Start") return t("sceneCard.menuStart", { lng });
+  if (action === "new-game" && label === "Start game") return t("playableWorkbench.newGameButtonText", { lng });
+  if (action === "story-map" && label === "Story map") return t("playableWorkbench.storyMapButtonText", { lng });
+  if (action !== "continue") return label;
+
+  const hint = button.querySelector("small")?.textContent?.trim();
+  const hasHint = hint === "No save yet" && label.endsWith(hint);
+  const name = hasHint ? label.slice(0, -hint.length).trim() : label;
+  const title = name === "Continue" ? t("playableWorkbench.continueButtonText", { lng }) : name;
+  return hasHint ? t("sceneCard.menuWithoutSave", { lng, title }) : title;
+}
+
 export function getPlayableNodeButtonPreviews(
   html: string,
   assets: Readonly<Record<string, PlayableAssetDefinition>>,
+  lng: UiLanguage = language,
 ): PlayableNodeButtonPreview[] {
   const document = new DOMParser().parseFromString(html, "text/html");
+  // Affection choices are created by the template at mount time.
+  const choices = document.querySelector("[data-system-choices]");
+  if (choices) {
+    for (const choice of readPlayableAffectionConfig(html)?.choices ?? []) {
+      const button = document.createElement("button");
+      button.dataset.putenggameButtonPreset = "script";
+      button.dataset.putenggameSystemArt = "";
+      button.dataset.putenggameButtonTheme = "system";
+      button.textContent = choice.label;
+      choices.append(button);
+    }
+  }
   return Array.from(
     document.querySelectorAll<HTMLButtonElement>(
-      `button[data-signal], button[${PLAYABLE_MOTION_ATTRIBUTES.buttonAction}]`,
+      `button[data-signal], button[${PLAYABLE_MOTION_ATTRIBUTES.buttonAction}], button[data-putenggame-button-preset="script"], button[data-continue]`,
     ),
   ).flatMap((button, index) => {
-    const action = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
-    const key = button.getAttribute("data-signal")?.trim() ||
-      (isPlayableMenuButtonAction(action) ? action : undefined);
+    const signal = button.getAttribute("data-signal")?.trim();
+    const menu = button.closest('.menu, [data-putenggame-scene-preset="main-menu"]');
+    const action = button.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction) ??
+      (button.hasAttribute("data-continue") ? "continue"
+        : menu && signal === "start" ? "new-game"
+        : menu && signal === "story-map" ? "story-map" : null);
+    const key = signal ||
+      (isPlayableMenuButtonAction(action) ? action : undefined) ||
+      (button.dataset.putenggameButtonPreset === "script" ? "script" : undefined);
     if (!key) return [];
 
     const label =
@@ -112,7 +148,7 @@ export function getPlayableNodeButtonPreviews(
     return [
       {
         id: `${key}-${index}`,
-        label,
+        label: menuPreviewLabel(button, action, label, lng),
         ...(previewAsset ? { asset: previewAsset } : {}),
         ...(previewTheme ? { theme: previewTheme } : {}),
         ...(systemArt?.default === INDUSTRIAL_BUTTON_ART.optionDefault

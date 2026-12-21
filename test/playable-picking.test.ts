@@ -1685,10 +1685,11 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     expect(styled.style.getPropertyValue("--pt-gradient")).toBe("");
     expect(styled.style.getPropertyValue("--pt-shadows")).toContain("#abcdefcc");
     const sandboxStyle = surface.shadowRoot!.querySelector("style")?.textContent ?? "";
-    expect(
-      sandboxStyle.match(/var\(--putenggame-text-stroke-color, #000\)/g),
-    ).toHaveLength(16);
-    expect(sandboxStyle).toContain("calc(var(--putenggame-text-stroke) * 0.7071)");
+    expect(sandboxStyle).toContain("paint-order: stroke fill");
+    expect(sandboxStyle).toContain(
+      "-webkit-text-stroke: calc(var(--putenggame-text-stroke) * 2) var(--putenggame-text-stroke-color, #000)",
+    );
+    expect(sandboxStyle).toMatch(/\[data-pt-fill\]::after\s*\{[^}]*-webkit-text-stroke: 0 transparent/);
     host.updateTextStyle({ sequence: 10, pick: stylePick, property: "fontSize", value: "" });
     expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("");
     expect(styled.style.fontFamily).toBe("Arial");

@@ -73,19 +73,6 @@ export const PLAYABLE_SANDBOX_CSP =
   "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data: blob:; style-src 'unsafe-inline'; script-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 export const PLAYABLE_IFRAME_SANDBOX = "allow-scripts";
 const INACTIVE_CONTROL = ":disabled, [aria-disabled=true], [hidden], [data-playable-timing-hidden], [data-playable-step-hidden]";
-const PLAYABLE_TEXT_STROKE_OFFSETS = Array.from({ length: 16 }, (_, index) => {
-  const angle = (index * Math.PI) / 8;
-  return { x: Math.cos(angle), y: Math.sin(angle) };
-});
-const playableTextStrokeShadow = () =>
-  PLAYABLE_TEXT_STROKE_OFFSETS.map(({ x, y }) => {
-    const offset = (value: number) =>
-      Math.abs(value) < 0.0001
-        ? "0"
-        : `calc(var(${PLAYABLE_TEXT_STROKE}) * ${Number(value.toFixed(4))})`;
-    return `${offset(x)} ${offset(y)} 0 var(${PLAYABLE_TEXT_STROKE_COLOR}, #000)`;
-  }).join(",\n    ");
-
 export interface PlayableSurfaceModule {
   mount(context: PlayableNodeContext): unknown;
 }
@@ -2613,11 +2600,13 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   color: var(${PLAYABLE_TEXT_COLOR}) !important;
 }
 [style*="${PLAYABLE_TEXT_STROKE}:"] {
-  --pt-outline: ${playableTextStrokeShadow()};
-  text-shadow: var(--pt-outline), var(--pt-shadows, 0 0 transparent) !important;
+  /* The stroke straddles the glyph edge. Fill its inner half to preserve
+     the original face and the authored outside width. */
+  -webkit-text-stroke: calc(var(${PLAYABLE_TEXT_STROKE}) * 2) var(${PLAYABLE_TEXT_STROKE_COLOR}, #000) !important;
+  paint-order: stroke fill !important;
 }
-[style*="--pt-shadows:"]:not([style*="${PLAYABLE_TEXT_STROKE}:"]) {
-  text-shadow: var(--pt-shadows) !important;
+[style*="${PLAYABLE_TEXT_STROKE}:"], [style*="--pt-shadows:"] {
+  text-shadow: var(--pt-shadows, none) !important;
 }
 [data-pt-relative] { position: relative; }
 /* Only the fill is duplicated. The original glyphs still paint the exact
@@ -2641,6 +2630,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   background-clip: text !important;
   -webkit-background-clip: text !important;
   -webkit-text-fill-color: transparent !important;
+  -webkit-text-stroke: 0 transparent !important;
   text-shadow: none !important;
 }
 [data-putenggame-button-preset] {

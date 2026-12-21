@@ -596,8 +596,8 @@ always returns to **Play**.
   shows it working.
   Font selectors use fonts discovered in the system font folders. The
   **Game function settings** panel can scan system fonts, add a `.ttf`, `.otf`,
-  or `.ttc` font folder, and set one global font. A global font overrides each
-  element's individual font across every Scene. Desktop folder paths are
+  or `.ttc` font folder, and set one global font. An explicit button font takes
+  precedence over the global font. Reset it to use the global font again. Desktop folder paths are
   remembered locally; browsers that support persistent folder access remember
   the selected folder in the browser.
 - **Move** drags an element to a new place; Esc during a drag puts it back.
@@ -678,14 +678,14 @@ always returns to **Play**.
   selection. Each press plays once. No audio file is needed. The player uses
   the interface sound settings. Applying a button's appearance to other buttons
   leaves their sounds unchanged.
-- **Apply appearance to same button type** copies the selected button’s saved
-  appearance across the project, including text color, outline, glow, shadow,
+- **Apply appearance to same button type** copies the selected button’s current
+  appearance across the project, including theme, images, font, text color, outline, glow, shadow,
   gradient and element scale. Disabled text effects are cleared on matching
   buttons. Position and rotation stay local. Options with a declared signal match other
   options; buttons without one match other such buttons. A swipe button’s rail
   and handle artwork are copied only to other matching swipe buttons. Labels,
-  exits and timing stay local to each target. Apply pending edits to the current
-  selection first. The result appears below the button, and a successful bulk
+  exits and timing stay local to each target. The current theme and images are
+  included without a separate Apply step. The result appears below the button, and a successful bulk
   change can be undone in one step.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's
@@ -1153,8 +1153,8 @@ outside the letter, so increasing it keeps the original fill visible, including
 gradient text. **Source Han Sans**, **Source Han Serif**, and **LXGW WenKai** are
 embedded in the app under SIL OFL 1.1, so exported scenes do not depend on the
 viewer's system fonts. Only an explicit **Apply button appearance** copies
-these settings to matching buttons. A project-wide font still overrides the
-per-element font. Text embedded in video or image pixels is not a selectable
+these settings to matching buttons. Explicit button fonts override theme and project defaults.
+Other text elements still follow the project-wide font when set. Text embedded in video or image pixels is not a selectable
 scene element.
 
 Button text accepts explicit line breaks. Centered labels on rectangular

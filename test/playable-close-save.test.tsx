@@ -719,3 +719,38 @@ it("does not resurrect the first exit when a selection removes both answer butto
   expect(htmlSource).not.toContain("<button");
   expect(persistedCodebase!.graph.nodes[0]!.signals.map((s) => s.id)).toEqual(["next"]);
 });
+
+it("copies the live theme, saved font and pending image together and undoes only the bulk edit", async () => {
+  htmlSource = '<main><button id="a" style="font:inherit">甲</button><button id="b" data-putenggame-button-sound="pop" style="translate:12px 3px;--putenggame-appear-at:5s">乙</button></main>';
+  const pick = {
+    nodeId: "start", source: "nodes/start/index.html:1:7", cssPath: "button#a",
+    tag: "button", text: "甲", box: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  await act(async () => container.querySelector<HTMLButtonElement>("[data-open-scene]")!.click());
+  await act(async () => {
+    expect(await workbenchProps!.onWriteTextStyle(pick, "fontFamily", "Puteng Kai SC, serif")).toBe(true);
+  });
+  const before = htmlSource;
+  await act(async () => {
+    expect(await workbenchProps!.onApplyButtonAppearance(pick, {
+      config: {
+        kind: "button-feedback", duration: 0.1, mode: "visual",
+        buttonTheme: "modern", feedback: "error-shake", buttonSound: "chime",
+      },
+      normal: { name: "sample.png", type: "image", source: { kind: "library", assetId: "sample" } },
+    })).toMatchObject({ matchedButtons: 1, updatedButtons: 1 });
+  });
+  const buttons = [...new DOMParser().parseFromString(htmlSource, "text/html").querySelectorAll("button")];
+  expect(buttons.map(button => button.textContent)).toEqual(["甲", "乙"]);
+  for (const button of buttons) {
+    expect(button.getAttribute("data-putenggame-button-theme")).toBe("modern");
+    expect(button.getAttribute("style")).toContain("font-family: Puteng Kai SC, serif");
+    expect(button.getAttribute("data-putenggame-button-asset")).toBeTruthy();
+    expect(button.hasAttribute("data-putenggame-motion-feedback")).toBe(false);
+  }
+  expect(buttons[1]!.getAttribute("data-putenggame-button-sound")).toBe("pop");
+  expect(buttons[1]!.getAttribute("style")).toContain("--putenggame-appear-at:5s");
+  expect(buttons[1]!.getAttribute("style")).toContain("translate:12px 3px");
+  await act(async () => { expect(await workbenchProps!.onHistoryCommand("undo")).toBe(true); });
+  expect(htmlSource).toBe(before);
+});

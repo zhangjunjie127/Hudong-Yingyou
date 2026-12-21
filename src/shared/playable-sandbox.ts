@@ -2701,6 +2701,16 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   background-image: none;
   background-color: #000;
 }
+/* Themes supply defaults only. A motion remount must not reset an edited family. */
+:where(button[data-putenggame-button-theme="ancient"]:not([style*="font-family:"])) {
+  font-family: serif !important;
+}
+:where(button:is([data-putenggame-button-theme="modern"], [data-putenggame-button-theme="industrial"]):not([style*="font-family:"])) {
+  font-family: inherit !important;
+}
+button[style*="font-family:"] :is([data-putenggame-button-label], [data-pt-text], small) {
+  font-family: inherit !important;
+}
 [style*="${PLAYABLE_TEXT_SIZE}:"] {
   font-size: var(${PLAYABLE_TEXT_SIZE}) !important;
 }
@@ -4524,9 +4534,10 @@ function setLayerStyle(layer: HTMLElement, zIndex: number): void {
 
 function globalFontStyleText(family: string | undefined): string {
   return family
-    ? `:host, :host *, :host *::before, :host *::after {
+    ? `:host, :host *:not(:where(button[style*="font-family:"], button[style*="font-family:"] *)) {
   font-family: ${cssFontFamilyName(family)} !important;
-}`
+}
+:host *::before, :host *::after { font-family: inherit !important; }`
     : "";
 }
 

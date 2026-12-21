@@ -3026,7 +3026,7 @@ const zhCN: typeof en = {
     buttonThemeIndustrial: "工业",
     optionPreset: "选项预设",
     promptClickPreset: "提示点击",
-    savedAppearanceHint: "复制当前按钮已保存的外观。如刚修改，请先点「应用到当前选项」。",
+    savedAppearanceHint: "同步当前外观，包括字体和图片。各按钮保留自己的文案、交互和显示时间。",
     reselectAppearanceButton: "找不到刚才选中的按钮，请重新选中后再试。",
     applyingAppearance: "正在检查并同步项目内的按钮…",
     appearanceUpdated: "已更新 {{count}} 个其他按钮的外观。",

@@ -337,28 +337,25 @@ const BUTTON_THEMES = new Set<PlayableButtonTheme>(PLAYABLE_BUTTON_THEMES);
 
 const PLAYABLE_BUTTON_THEME_STYLES: Record<
   Exclude<PlayableButtonTheme, "system">,
-  Pick<CSSStyleDeclaration, "border" | "borderRadius" | "background" | "color" | "fontFamily">
+  Pick<CSSStyleDeclaration, "border" | "borderRadius" | "background" | "color">
 > = {
   ancient: {
     border: "1px solid rgba(194, 151, 73, 1)",
     borderRadius: "3px",
     background: "#f0eeeb",
     color: "#4b3828",
-    fontFamily: "serif",
   },
   modern: {
     border: "1px solid rgba(226, 237, 235, 0.62)",
     borderRadius: "8px",
     background: "linear-gradient(135deg, rgba(83, 104, 102, 0.22), rgba(28, 43, 44, 0.28))",
     color: "#f7faf9",
-    fontFamily: "inherit",
   },
   industrial: {
     border: "0",
     borderRadius: "0",
     background: "transparent",
     color: "#fff",
-    fontFamily: "inherit",
   },
 };
 
@@ -988,7 +985,6 @@ export function mountPlayableMotionElement(
     borderRadius: element.style.borderRadius,
     background: element.style.background,
     color: element.style.color,
-    fontFamily: element.style.fontFamily,
     backdropFilter: element.style.backdropFilter,
   };
   const themeStyle = playableButtonThemeStyle(config?.buttonTheme);
@@ -1003,7 +999,6 @@ export function mountPlayableMotionElement(
             border: themeStyle.border,
             borderRadius: themeStyle.borderRadius,
             color: themeStyle.color,
-            fontFamily: themeStyle.fontFamily,
           }
         : themeStyle,
     );

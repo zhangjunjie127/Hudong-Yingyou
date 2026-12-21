@@ -387,3 +387,23 @@ it("shows system artwork on the script-driven template controls, including gener
     });
   }
 });
+
+it.each(["ancient", "industrial", "modern", "system"])(
+  "preserves the selected font when mounting, editing and unmounting a %s button",
+  async theme => {
+    const { mountPlayableMotionElement } = await import("../src/shared/playable-motion.js");
+    const html = `<button data-signal="choice" data-putenggame-button-theme="${theme}"
+      data-putenggame-motion="button-feedback" data-putenggame-motion-mode="visual"
+      data-putenggame-motion-duration="0.1" data-putenggame-motion-feedback="none"
+      style="font-family: Puteng Kai SC, serif">选项</button>`;
+    expect(getPlayableNodeButtonPreviews(html, {})[0]?.style.fontFamily).toContain("Puteng Kai SC");
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    const button = root.querySelector("button")!;
+    const cleanup = mountPlayableMotionElement(button, {} as never);
+    expect(button.style.fontFamily).toContain("Puteng Kai SC");
+    button.style.fontFamily = "Puteng Serif SC, serif";
+    cleanup();
+    expect(button.style.fontFamily).toContain("Puteng Serif SC");
+  },
+);

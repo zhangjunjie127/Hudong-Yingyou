@@ -172,6 +172,12 @@ export interface PlayableAssetRequest extends PlayableAssetDefinition {
   name: string;
 }
 
+export interface ButtonAppearanceDraft {
+  config?: PlayableMotionConfig;
+  normal?: PlayableAssetRequest;
+  pressed?: PlayableAssetRequest;
+}
+
 interface InspectorDraft {
   key: string;
   action?: PlayableButtonAction;
@@ -331,7 +337,9 @@ export function PlayableNodeWorkbench({
     assetId?: string,
     applyButtonPreset?: boolean,
   ) => Promise<boolean>;
-  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
+  onApplyButtonAppearance: (
+    pick: PlayablePickResult, draft?: ButtonAppearanceDraft,
+  ) => Promise<ButtonAppearanceSummary & { savedPick?: PlayablePickResult }>;
   onReplaceButtonAsset: (
     pick: PlayablePickResult,
     asset: PlayableAssetRequest,
@@ -2219,7 +2227,28 @@ export function PlayableNodeWorkbench({
             onDeleteSelected={deleteSelected}
             onInteractionTiming={onInteractionTiming}
             onApplyMotion={onApplyMotion}
-            onApplyButtonAppearance={onApplyButtonAppearance}
+            onApplyButtonAppearance={async pick => {
+              const preview = inspectorDraft?.key === playablePickKey(pick) ? inspectorDraft.config : undefined;
+              const config = preview && (
+                preview.buttonTheme !== (pick.motion?.buttonTheme ?? "system") ||
+                preview.buttonShape !== (pick.motion?.buttonShape ?? "rectangle") ||
+                preview.buttonVariant !== pick.motion?.buttonVariant ||
+                preview.swipeAssetId !== pick.motion?.swipeAssetId ||
+                preview.swipeThumbAssetId !== pick.motion?.swipeThumbAssetId
+              ) ? preview : undefined;
+              const result = await onApplyButtonAppearance(pick, {
+                config, normal: pendingButtonNormalAsset, pressed: pendingButtonPressedAsset,
+              });
+              if (result.savedPick) {
+                const saved = result.savedPick;
+                setPicks(items => items.map(item =>
+                  playablePickKey(item) === playablePickKey(saved) ? saved : item,
+                ));
+                setPendingButtonNormalAsset(current => current === pendingButtonNormalAsset ? undefined : current);
+                setPendingButtonPressedAsset(current => current === pendingButtonPressedAsset ? undefined : current);
+              }
+              return result;
+            }}
             onAddButtonPreset={addButtonPreset}
             onCreateSharedAnswerSignals={createSharedAnswerOutputs}
             onDeleteSharedAnswerSignals={deleteSharedAnswerOutputs}
@@ -2933,7 +2962,11 @@ export function PreviewToolbar({
     motionSelection.text?.trim() && !motionSelection.media
       ? motionSelection
       : undefined;
-  const selectedFontFamily = textStyleSelection?.fontFamily ?? "";
+  // Computed CSS may return only the first, quoted name of a font stack.
+  const family = textStyleSelection?.fontFamily ?? "";
+  const selectedFontFamily = TEXT_FONT_FAMILIES.find(font =>
+    font.value.split(",")[0] === family.split(",")[0]?.trim().replace(/^['"]|['"]$/g, ""),
+  )?.value ?? family;
   const selectedTextColor = textStyleSelection?.textColor ?? "";
   const selectedStroke = textStyleSelection?.textStroke ?? "";
   const selectedStrokeColor = textStyleSelection?.textStrokeColor ?? "";

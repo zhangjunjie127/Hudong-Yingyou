@@ -628,6 +628,13 @@ always returns to **Play**.
   follows the game's UI sound toggle and volume. Choose another Asset to replace
   it, or remove it to silence button clicks. Audio uploads currently support
   MP3 and WAV.
+- The scene inspector previews button labels, themes, feedback, artwork, motion
+  settings and valid timing windows as you edit. Scrub the timeline to check
+  when the selection appears. A newly chosen pressed image shows briefly.
+  **Apply to current selection** saves the draft; changing the selection drops
+  unapplied changes. Text styles still save immediately. When creating a button,
+  the sample cannot trigger an exit or change game state. **Confirm add** creates
+  the actual button and its configured exits.
 - **Button settings** can replace a charge button's progress image without
   removing its timing or hold behavior. The image replaces the built-in rail,
   and its layer can be moved above or below the button label. Button presets

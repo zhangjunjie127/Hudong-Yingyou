@@ -22,7 +22,7 @@ for `Intl` and `toLocale*` formatting.
   such as Cancel, Save, and Retry.
 
 Chat sends the UI language as a private reply preference. Editor-generated
-move, text edit, preview repair and playtest requests are localized for display
+move, text edit, preview repair, playtest and screenplay continuation requests are localized for display
 in the timeline and queue. Existing assistant messages remain as originally
 written. Users can explicitly request replies in a different language.
 

@@ -1650,6 +1650,7 @@ const en = {
     editMessage: "Edit message",
     copyMessage: "Copy message",
     editorContext: "Message context",
+    screenplayContinuation: "The screenplay has {{episodes}} episodes. Review the screenplay and analysis, then ask how many episodes to add or what total to reach. Confirm the branch if needed. After confirmation, continue in order and save to the Screenplay panel without rewriting existing content.",
     previewMove: "I moved this element in the preview by {{offset}}. Save the new position and keep its animations.",
     previewReset: "I moved this element back to its original position in the preview. Remove its offset.",
     previewEdit: "I changed “{{before}}” to “{{after}}” in the preview. Update the source.",

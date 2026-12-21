@@ -1,4 +1,4 @@
-import { editorMessage } from "./editor-message.js";
+import { continuationEpisodeCount, editorMessage } from "./editor-message.js";
 import { approvalOutcomeLabel } from "./approval-card.js";
 import { ChangeCounts } from "./change-counts.js";
 import { FileDiff } from "./file-diff.js";
@@ -329,7 +329,7 @@ function UserInput({ item, controls }: { item: Extract<ThreadItem, { type: "user
         </div>
       ) : null}
       {attachments.length ? <UserAttachments attachments={attachments} /> : null}
-      {item.contexts?.length ? <UserContexts contexts={item.contexts} /> : null}
+      {item.contexts?.length ? <UserContexts contexts={item.contexts} continuation={continuationEpisodeCount(item.text) !== undefined} /> : null}
       {controls.editing ? (
         <div className="user-message-editor">
           <textarea
@@ -373,12 +373,17 @@ function UserInput({ item, controls }: { item: Extract<ThreadItem, { type: "user
   );
 }
 
-function UserContexts({ contexts }: { contexts: PromptContextLabel[] }) {
+function UserContexts({ contexts, continuation }: { contexts: PromptContextLabel[]; continuation: boolean }) {
   return <div className="user-message-contexts" aria-label={t("timeline.editorContext")}>
-    {contexts.map((context, index) => <div className="user-message-context" key={`${context.kind}:${index}`} title={context.label}>
-      <PromptContextIcon kind={context.kind} />
-      <span>{context.label}</span>
-    </div>)}
+    {contexts.map((context, index) => {
+      const label = continuation && context.kind === "playable-node" && context.label === "Screenplay"
+        ? t("storyTree.chapterTab")
+        : context.label;
+      return <div className="user-message-context" key={`${context.kind}:${index}`} title={label}>
+        <PromptContextIcon kind={context.kind} />
+        <span>{label}</span>
+      </div>;
+    })}
   </div>;
 }
 

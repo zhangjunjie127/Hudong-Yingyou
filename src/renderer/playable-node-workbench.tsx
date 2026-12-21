@@ -1002,30 +1002,26 @@ export function PlayableNodeWorkbench({
           showToast({ tone: "error", text: t("playableWorkbench.errorMotionEdit") });
           return;
         }
+        // A scale edit may have finished while Apply was waiting for the write queue.
+        const updatedPick = (current: PlayablePickResult) => ({
+          ...current,
+          buttonAssetId: appliedPick.buttonAssetId,
+          buttonPressedAssetId: appliedPick.buttonPressedAssetId,
+          buttonAssetScaleX: appliedPick.buttonAssetScaleX,
+          buttonAssetScaleY: appliedPick.buttonAssetScaleY,
+          text: buttonText ?? current.text,
+          sourceText: buttonText ?? current.sourceText,
+          motion: config,
+        });
         setPicks((current) =>
           current.map((item) =>
-            playablePickKey(item) === playablePickKey(appliedPick)
-              ? {
-                  ...appliedPick,
-                  text: buttonText ?? item.text,
-                  sourceText: buttonText ?? item.sourceText,
-                  motion: config,
-                }
-              : item,
+            playablePickKey(item) === playablePickKey(appliedPick) ? updatedPick(item) : item,
           ),
         );
         setInteractionSelections((current) =>
           current.map((item) =>
             playablePickKey(item.pick) === playablePickKey(appliedPick)
-              ? {
-                  ...item,
-                  pick: {
-                    ...appliedPick,
-                    text: buttonText ?? item.pick.text,
-                    sourceText: buttonText ?? item.pick.sourceText,
-                    motion: config,
-                  },
-                }
+              ? { ...item, pick: updatedPick(item.pick) }
               : item,
           ),
         );
@@ -2080,7 +2076,12 @@ export function PlayableNodeWorkbench({
             motionSelection={picks.at(-1)}
             onTextStyle={changeTextStyle}
             onPreviewElementScale={previewElementScale}
-            onCommitElementScale={commitElementScale}
+            onCommitElementScale={(pick, scale) => {
+              const saved = moveWriteQueue.current.then(() => commitElementScale(pick, scale));
+              moveWriteQueue.current = saved.then(() => undefined);
+              return saved;
+            }}
+            waitForPreviewWrites={() => moveWriteQueue.current}
             motionRingAssetId={
               motionRingAsset?.id ?? picks.at(-1)?.motion?.ringAssetId
             }
@@ -2140,10 +2141,7 @@ export function PlayableNodeWorkbench({
             onDeleteSelected={deleteSelected}
             onInteractionTiming={onInteractionTiming}
             onApplyMotion={onApplyMotion}
-            onApplyButtonAppearance={async (pick) => {
-              await moveWriteQueue.current;
-              return onApplyButtonAppearance(pick);
-            }}
+            onApplyButtonAppearance={onApplyButtonAppearance}
             onAddButtonPreset={addButtonPreset}
             onCreateSharedAnswerSignals={createSharedAnswerOutputs}
             onDeleteSharedAnswerSignals={deleteSharedAnswerOutputs}
@@ -2425,6 +2423,7 @@ export function PreviewToolbar({
   onPreviewShortcut,
   onInteractionTiming,
   onApplyMotion,
+  waitForPreviewWrites,
   onApplyButtonAppearance,
   onAddButtonPreset,
   onCreateSharedAnswerSignals,
@@ -2498,6 +2497,7 @@ export function PreviewToolbar({
     buttonAssetScaleX?: number,
     buttonAssetScaleY?: number,
   ) => Promise<void>;
+  waitForPreviewWrites?: () => Promise<void>;
   onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onAddButtonPreset?: (
     config: PlayableMotionConfig,
@@ -3101,6 +3101,7 @@ export function PreviewToolbar({
           </div>
         </div>
       <MotionLibraryPopover
+        waitForPreviewWrites={waitForPreviewWrites}
         selection={motionSelection}
         elementScaleControl={selectedElementScaleControl}
         ringAssetId={motionRingAssetId}
@@ -3333,6 +3334,7 @@ function MotionLibraryPopover({
   onWriteButtonSignalLabel,
   onWriteButtonSignalRole,
   onEditButtonLabel,
+  waitForPreviewWrites,
   onApplyButtonAppearance,
   onPreviewBarScale,
   timingControls,
@@ -3409,6 +3411,7 @@ function MotionLibraryPopover({
     pick: PlayablePickResult,
     text: string,
   ) => Promise<boolean>;
+  waitForPreviewWrites?: () => Promise<void>;
   onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onPreviewBarScale?: (
     scale: number,
@@ -5030,6 +5033,7 @@ function MotionLibraryPopover({
             type="button"
             disabled={!valid || !interactionValid}
             onClick={async () => {
+              if (waitForPreviewWrites) await waitForPreviewWrites();
               if (selectedButton) {
                 if (
                   buttonLabel.trim() !== selectedButton.text
@@ -5088,6 +5092,7 @@ function MotionLibraryPopover({
               setApplyingAppearance(true);
               setAppearanceNotice(undefined);
               try {
+                if (waitForPreviewWrites) await waitForPreviewWrites();
                 const { matchedButtons, updatedButtons } = await onApplyButtonAppearance(selectedButton);
                 const text = updatedButtons
                   ? t("playableWorkbench.appearanceUpdated", { count: updatedButtons })

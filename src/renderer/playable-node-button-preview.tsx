@@ -82,7 +82,7 @@ export function getPlayableNodeButtonPreviews(
       style.borderRadius = "0";
     } else {
       if (systemArt) {
-        previewTheme = buttonTheme as PlayableButtonTheme;
+        previewTheme = (buttonTheme ?? "system") as PlayableButtonTheme;
         delete style.background;
         style.backgroundColor = button.hasAttribute(
           "data-putenggame-system-art-opaque",

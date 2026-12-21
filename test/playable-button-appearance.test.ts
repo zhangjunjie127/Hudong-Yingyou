@@ -38,12 +38,12 @@ describe("applyPlayableButtonAppearance", () => {
     (action) => {
       const menu = playablePreset("main-menu")!;
       const original = menu.source("Story").html;
-      const selected = `data-putenggame-button-action="${action}"`;
+      const selected = `data-putenggame-button-theme="system" data-putenggame-button-action="${action}"`;
       const html = original.replace(
         selected,
-        `${selected} data-putenggame-button-theme="industrial" data-putenggame-system-art data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed"`,
+        `data-putenggame-button-theme="industrial" data-putenggame-button-action="${action}" data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed"`,
       );
-      const before = html.slice(0, html.lastIndexOf("<button", html.indexOf(selected)));
+      const before = html.slice(0, html.lastIndexOf("<button", html.indexOf(`data-putenggame-button-action="${action}"`)));
       const lines = before.split("\n");
       const other = [
         '<button data-putenggame-button-action="continue" data-continue data-putenggame-system-art-opaque data-putenggame-system-art data-putenggame-button-theme="system" style="translate: 37cqw -0.67cqh; background-color: black">Resume</button>',

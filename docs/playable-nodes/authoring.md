@@ -637,6 +637,9 @@ always returns to **Play**.
   image. For a selected button, **Restore default** removes its normal and
   pressed image references while preserving its other settings and Library
   assets; the action can be undone.
+- The Main menu uses the System artwork for New Game, Continue, and Story map
+  by default. Older menu presets without a background also use these frames in
+  canvas previews and playback, without rewriting saved scenes.
 - **Apply appearance to matching buttons** treats New Game, Continue, and
   Story map as one menu group, separate from choices, ordinary clicks, and
   Back. Continue reads a save directly and does not need an Exit. Without a

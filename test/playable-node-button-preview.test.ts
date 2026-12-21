@@ -407,3 +407,18 @@ it.each(["ancient", "industrial", "modern", "system"])(
     expect(button.style.fontFamily).toContain("Puteng Serif SC");
   },
 );
+
+it("translates the default menu on canvas without translating custom labels or unrelated buttons", async () => {
+  const { playablePreset } = await import("../src/daemon/playable-presets.js");
+  const menu = playablePreset("main-menu")!.source("Story").html;
+  const labels = (html: string, lng: "zh-CN" | "en") =>
+    getPlayableNodeButtonPreviews(html, {}, lng).map(preview => preview.label);
+  const expected = ["开始", "继续（暂无存档）", "故事地图"];
+  expect(labels(menu, "zh-CN")).toEqual(expected);
+  expect(labels(menu.replace(/ data-putenggame-button-action="[^"]+"/g, ""), "zh-CN")).toEqual(expected);
+  expect(labels(menu, "en")).toEqual(["Start", "Continue No save yet", "Story map"]);
+  const custom = menu.replace(">Start<", ">Act I<").replace(">Continue ", ">读取进度 ")
+    .replace(">Story map<", ">章节选择<");
+  expect(labels(custom, "zh-CN")).toEqual(["Act I", "读取进度（暂无存档）", "章节选择"]);
+  expect(labels('<button data-signal="start">Start</button>', "zh-CN")).toEqual(["Start"]);
+});

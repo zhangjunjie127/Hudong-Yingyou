@@ -3698,6 +3698,8 @@ const en = {
     loading: "Loading playtest...",
   },
   sceneCard: {
+    menuStart: "Start",
+    menuWithoutSave: "{{title}} No save yet",
     startTitle: "The player starts here",
     start: "Start",
     offMapTitle:

@@ -809,6 +809,7 @@ export interface ConversationAgentSettings {
 }
 export interface PromptRequest {
   prompt: string;
+  replyLanguage?: "zh-CN" | "en";
   mentions?: PluginMention[];
   references?: PromptReference[];
   images?: PromptImage[];

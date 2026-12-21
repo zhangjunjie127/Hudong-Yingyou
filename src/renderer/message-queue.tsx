@@ -1,3 +1,4 @@
+import { editorMessage } from "./editor-message.js";
 import { CornerDownRight, Pencil, Trash2 } from "./icons.js";
 import type { PendingPrompt } from "../shared/contracts.js";
 import { t } from "./i18n.js";
@@ -32,11 +33,12 @@ function QueueRow({ item, disabled, prioritizeOnly, onEdit, onSteer, onRemove }:
   onRemove: (turnId: string) => void;
 }) {
   const canEdit = editable(item);
+  const message = editorMessage(item.prompt);
   return (
     <div className="message-queue-row">
       <CornerDownRight className="message-queue-marker" size={10} aria-hidden="true" />
-      <span className="message-queue-text" title={item.prompt}>
-        {item.prompt || `${item.images.length} image${item.images.length === 1 ? "" : "s"}`}
+      <span className="message-queue-text" title={message}>
+        {message || `${item.images.length} image${item.images.length === 1 ? "" : "s"}`}
       </span>
       <div className="message-queue-actions">
         <button

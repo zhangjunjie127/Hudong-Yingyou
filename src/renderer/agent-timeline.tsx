@@ -1,3 +1,4 @@
+import { editorMessage } from "./editor-message.js";
 import { approvalOutcomeLabel } from "./approval-card.js";
 import { ChangeCounts } from "./change-counts.js";
 import { FileDiff } from "./file-diff.js";
@@ -97,7 +98,7 @@ export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, s
   const copy = useCallback(async (item: Extract<ThreadItem, { type: "userMessage" }>) => {
     if (!item.text) return;
     try {
-      await navigator.clipboard.writeText(item.text);
+      await navigator.clipboard.writeText(editorMessage(item.text));
     } catch {
       return;
     }
@@ -118,7 +119,7 @@ export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, s
 
   const edit = useCallback((item: Extract<ThreadItem, { type: "userMessage" }>) => {
     setEditingItemId(item.id);
-    setDraft(item.text);
+    setDraft(editorMessage(item.text));
   }, []);
   const cancelEdit = useCallback(() => setEditingItemId(undefined), []);
 
@@ -350,7 +351,7 @@ function UserInput({ item, controls }: { item: Extract<ThreadItem, { type: "user
         </div>
       ) : item.text ? (
         <>
-          <div className="user-message">{item.text}</div>
+          <div className="user-message">{editorMessage(item.text)}</div>
           <div className="user-message-actions">
             <button type="button" aria-label={t("timeline.copyMessage")} title={t("common.copy")} onClick={() => controls.onCopy(item)}>
               {controls.copied ? <Check size={13} /> : <Copy size={13} />}

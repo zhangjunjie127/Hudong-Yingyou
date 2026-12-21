@@ -3632,6 +3632,8 @@ const zhCN: typeof en = {
     loading: "正在加载试玩…",
   },
   sceneCard: {
+    menuStart: "开始",
+    menuWithoutSave: "{{title}}（暂无存档）",
     startTitle: "玩家从这里开始",
     start: "起始",
     offMapTitle: "不显示在故事地图上，地图会把它前后的场景直接连起来",

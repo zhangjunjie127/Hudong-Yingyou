@@ -26,6 +26,9 @@ move, text edit, preview repair, playtest and screenplay continuation requests a
 in the timeline and queue. Existing assistant messages remain as originally
 written. Users can explicitly request replies in a different language.
 
+The canvas uses the UI language for default Main menu button labels and the
+no-save hint. Custom button names and the saved scene HTML are preserved.
+
 ## What stays in English
 
 - Text sent to the agent: prompt context `text`, repair requests, and other

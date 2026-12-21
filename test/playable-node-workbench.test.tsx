@@ -2052,6 +2052,7 @@ it("places one restore button after the two image controls for the selected butt
 
 it("edits a selected button's label without overriding its preset shape", async () => {
   const onApplyMotion = vi.fn(async (..._args: unknown[]) => {});
+  const waitForPreviewWrites = vi.fn(async () => {});
   const onApplyButtonAppearance = vi.fn(async () => ({ matchedButtons: 3, updatedButtons: 2 }));
   const onAddFontDirectory = vi.fn(async () => {});
   const onEditButtonLabel = vi.fn(async () => true);
@@ -2097,6 +2098,7 @@ it("edits a selected button's label without overriding its preset shape", async 
         onWriteButtonSignal={onWriteButtonSignal}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
+        waitForPreviewWrites={waitForPreviewWrites}
         onApplyButtonAppearance={onApplyButtonAppearance}
         onTool={vi.fn()}
       />,
@@ -2170,7 +2172,13 @@ it("edits a selected button's label without overriding its preset shape", async 
     ".playable-preview-motion-apply-button",
   )!;
   expect(applyButton.textContent).toContain("应用到当前选项");
+  let finishStyleWrite!: () => void;
+  waitForPreviewWrites.mockReturnValueOnce(new Promise<void>(resolve => { finishStyleWrite = resolve; }));
   await act(async () => applyButton.click());
+  expect(onEditButtonLabel).not.toHaveBeenCalled();
+  expect(onWriteButtonSignal).not.toHaveBeenCalled();
+  expect(onApplyMotion).not.toHaveBeenCalled();
+  await act(async () => finishStyleWrite());
   expect(onEditButtonLabel).toHaveBeenCalledWith(selection, "Start");
   expect(onWriteButtonSignal).toHaveBeenCalledWith(selection, "retry");
   expect(onApplyMotion).toHaveBeenCalledWith(

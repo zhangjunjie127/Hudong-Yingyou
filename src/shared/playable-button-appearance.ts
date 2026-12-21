@@ -1,6 +1,13 @@
 import type { NodeGraph, PlayableNode } from "./playable-nodes.js";
 import { playableHtmlStartTags } from "./playable-source-locations.js";
-import { PLAYABLE_TEXT_SIZE, setPlayableElementStyles } from "./playable-move.js";
+import { effectVariables } from "./playable-text-effects.js";
+import {
+  PLAYABLE_TEXT_COLOR,
+  PLAYABLE_TEXT_SIZE,
+  PLAYABLE_TEXT_STROKE,
+  PLAYABLE_TEXT_STROKE_COLOR,
+  setPlayableElementStyles,
+} from "./playable-move.js";
 import {
   isPlayableMenuButtonAction,
   PLAYABLE_MOTION_ATTRIBUTES,
@@ -23,6 +30,11 @@ const BUTTON_STYLE_PROPERTIES = [
   "font-family",
   "font-size",
   PLAYABLE_TEXT_SIZE,
+  PLAYABLE_TEXT_COLOR,
+  PLAYABLE_TEXT_STROKE,
+  PLAYABLE_TEXT_STROKE_COLOR,
+  ...Object.values(effectVariables),
+  "scale",
   "font-weight",
   "font-style",
   "font-variant",

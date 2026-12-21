@@ -983,7 +983,7 @@ an asset side panel on the Flow canvas can be reconsidered then.
 
 ### Templates
 
-v1 ships nine Templates (Presets). Each contains starter source that
+The editor ships eight Templates (Presets). Each contains starter source that
 already uses the Project Style, its expected Signals, a one-line summary
 for the author, and a brief that tells the Agent what the author usually
 wants next. The brief is not shown to the author. Each Template's picture in
@@ -1001,6 +1001,12 @@ sample story partly played, since a new one has nothing seen to show.
 | Ending    | Stamped ending title, closing lines, and Play again    | none                   |
 | Story map | The branches seen so far, locked ones, endings found   | none (Back)            |
 | Affection | Relationship meters and threshold-based choices        | `closer`, `distant`, `reassure`, `guarded` |
+
+Template buttons default to System artwork. The value `script` on
+`data-putenggame-button-preset` means the scene script owns interaction;
+the player renders the button without binding a second click handler.
+This preserves choice shortcuts, QTE timing, hotspot placement, restart,
+map navigation and affection thresholds. Blank has no button.
 
 Starter Signals are ordinary declared Signals; the author or Agent renames
 and adds them freely. The set follows the old editor's story nodes: Open UI

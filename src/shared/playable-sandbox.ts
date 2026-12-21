@@ -3155,6 +3155,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     element: HTMLElement,
     context: PlayableNodeContext,
   ): () => void {
+    // Scene scripts already handle these buttons, including delayed and conditional exits.
+    if (element.getAttribute("data-putenggame-button-preset") === "script") return () => {};
     element.style.setProperty("transform-origin", "50% 50%", "important");
     const click = () => {
       if (

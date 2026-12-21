@@ -651,6 +651,8 @@ describe("playable story tree canvas sync", () => {
     const source = codebase.graph.nodes.find((node) => node.id === sections[0]!.canvasNodeId)!;
     const preset = playablePreset("choice")!;
     const legacyHtml = preset.source(source.title).html
+      .replaceAll(' data-putenggame-button-preset="script" data-putenggame-system-art data-putenggame-button-theme="system"', "")
+      .replaceAll("width: 28cqw; justify-self: center; ", "")
       .replace('style="--delay: 0.6s"', 'style="left:123px;top:234px;width:87px;height:43px" data-author-note="keep"');
     source.signals = structuredClone(preset.signals);
     codebase.graph.edges = [];
@@ -2368,9 +2370,11 @@ describe("playable story tree canvas sync", () => {
     expect(after.graph.edges.filter((edge) =>
       edge.source.nodeId === sourceNode.id,
     )).toHaveLength(2);
-    expect(targetHtml.every((content) =>
-      !content.includes("data-putenggame-button-preset"),
-    )).toBe(true);
+    // Ending templates have their own restart button, but no generated route.
+    for (const content of targetHtml) {
+      expect(content).not.toContain("data-putenggame-story-tree-generated");
+      expect(content).not.toMatch(/<button\b[^>]*data-signal=/);
+    }
   });
 
   it("composes a Choice scene from the actual action instead of retaining demo buttons", async () => {

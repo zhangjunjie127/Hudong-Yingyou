@@ -304,6 +304,8 @@ kbd,
   letter-spacing: 0.1em;
 }
 
+.option[data-putenggame-button-preset="script"] kbd { left: 1cqw; }
+
 .option kbd {
   position: absolute;
   left: 9cqw;

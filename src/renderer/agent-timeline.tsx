@@ -1,3 +1,4 @@
+import { continuationEpisodeCount, editorMessage } from "./editor-message.js";
 import { approvalOutcomeLabel } from "./approval-card.js";
 import { ChangeCounts } from "./change-counts.js";
 import { FileDiff } from "./file-diff.js";
@@ -97,7 +98,7 @@ export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, s
   const copy = useCallback(async (item: Extract<ThreadItem, { type: "userMessage" }>) => {
     if (!item.text) return;
     try {
-      await navigator.clipboard.writeText(item.text);
+      await navigator.clipboard.writeText(editorMessage(item.text));
     } catch {
       return;
     }
@@ -118,7 +119,7 @@ export const AgentTimeline = memo(function AgentTimeline({ turns: sourceTurns, s
 
   const edit = useCallback((item: Extract<ThreadItem, { type: "userMessage" }>) => {
     setEditingItemId(item.id);
-    setDraft(item.text);
+    setDraft(editorMessage(item.text));
   }, []);
   const cancelEdit = useCallback(() => setEditingItemId(undefined), []);
 
@@ -328,7 +329,7 @@ function UserInput({ item, controls }: { item: Extract<ThreadItem, { type: "user
         </div>
       ) : null}
       {attachments.length ? <UserAttachments attachments={attachments} /> : null}
-      {item.contexts?.length ? <UserContexts contexts={item.contexts} /> : null}
+      {item.contexts?.length ? <UserContexts contexts={item.contexts} continuation={continuationEpisodeCount(item.text) !== undefined} /> : null}
       {controls.editing ? (
         <div className="user-message-editor">
           <textarea
@@ -350,7 +351,7 @@ function UserInput({ item, controls }: { item: Extract<ThreadItem, { type: "user
         </div>
       ) : item.text ? (
         <>
-          <div className="user-message">{item.text}</div>
+          <div className="user-message">{editorMessage(item.text)}</div>
           <div className="user-message-actions">
             <button type="button" aria-label={t("timeline.copyMessage")} title={t("common.copy")} onClick={() => controls.onCopy(item)}>
               {controls.copied ? <Check size={13} /> : <Copy size={13} />}
@@ -372,12 +373,17 @@ function UserInput({ item, controls }: { item: Extract<ThreadItem, { type: "user
   );
 }
 
-function UserContexts({ contexts }: { contexts: PromptContextLabel[] }) {
+function UserContexts({ contexts, continuation }: { contexts: PromptContextLabel[]; continuation: boolean }) {
   return <div className="user-message-contexts" aria-label={t("timeline.editorContext")}>
-    {contexts.map((context, index) => <div className="user-message-context" key={`${context.kind}:${index}`} title={context.label}>
-      <PromptContextIcon kind={context.kind} />
-      <span>{context.label}</span>
-    </div>)}
+    {contexts.map((context, index) => {
+      const label = continuation && context.kind === "playable-node" && context.label === "Screenplay"
+        ? t("storyTree.chapterTab")
+        : context.label;
+      return <div className="user-message-context" key={`${context.kind}:${index}`} title={label}>
+        <PromptContextIcon kind={context.kind} />
+        <span>{label}</span>
+      </div>;
+    })}
   </div>;
 }
 

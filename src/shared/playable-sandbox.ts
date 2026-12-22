@@ -73,19 +73,6 @@ export const PLAYABLE_SANDBOX_CSP =
   "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data: blob:; style-src 'unsafe-inline'; script-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 export const PLAYABLE_IFRAME_SANDBOX = "allow-scripts";
 const INACTIVE_CONTROL = ":disabled, [aria-disabled=true], [hidden], [data-playable-timing-hidden], [data-playable-step-hidden]";
-const PLAYABLE_TEXT_STROKE_OFFSETS = Array.from({ length: 16 }, (_, index) => {
-  const angle = (index * Math.PI) / 8;
-  return { x: Math.cos(angle), y: Math.sin(angle) };
-});
-const playableTextStrokeShadow = () =>
-  PLAYABLE_TEXT_STROKE_OFFSETS.map(({ x, y }) => {
-    const offset = (value: number) =>
-      Math.abs(value) < 0.0001
-        ? "0"
-        : `calc(var(${PLAYABLE_TEXT_STROKE}) * ${Number(value.toFixed(4))})`;
-    return `${offset(x)} ${offset(y)} 0 var(${PLAYABLE_TEXT_STROKE_COLOR}, #000)`;
-  }).join(",\n    ");
-
 export interface PlayableSurfaceModule {
   mount(context: PlayableNodeContext): unknown;
 }
@@ -110,6 +97,11 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   #nextVrButtonId = 0;
   #mediaBindings = new WeakSet<HTMLVideoElement>();
   #mediaObservers: MutationObserver[] = [];
+  #motionDraft?: {
+    element: HTMLElement;
+    window?: PlayableMotionCommand["previewWindow"];
+    restore: (remount: boolean) => void;
+  };
   #motionCleanups = new WeakMap<HTMLElement, () => void>();
   #motionContexts = new WeakMap<HTMLElement, PlayableNodeContext>();
   #motionContextsBySurface = new Map<string, PlayableNodeContext>();
@@ -350,6 +342,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       return;
     }
     if (command.command === "insert-button-preset") {
+      this.#clearMotionDraft();
       const surface = [
         ...this.#nodeLayer.querySelectorAll<HTMLElement>(
           "[data-playable-surface]",
@@ -945,7 +938,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       return target;
     };
     const selectionBox = (element: HTMLElement) =>
-      this.#picking?.previewTiming && element.closest("[data-playable-timing-hidden]")
+      element.closest("[data-playable-draft-hidden]") ||
+      (this.#picking?.previewTiming && element.closest("[data-playable-timing-hidden]"))
         ? undefined
         : selectedBox(element);
     const placeSelectionOutlines = () => {
@@ -2201,6 +2195,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   }
 
   stopPicking(): void {
+    this.#clearMotionDraft();
     const picking = this.#picking;
     this.#picking = undefined;
     picking?.stop();
@@ -2332,7 +2327,20 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     }
   }
 
+  #clearMotionDraft(next?: HTMLElement): void {
+    const draft = this.#motionDraft;
+    if (!draft) return;
+    this.#motionDraft = undefined;
+    draft.restore(draft.element !== next);
+    this.#updateTimedVisibility();
+    this.#picking?.refresh();
+  }
+
   updateMotion(command: PlayableMotionCommand): void {
+    if (command.preview === "clear") {
+      this.#clearMotionDraft();
+      return;
+    }
     const target = command.target;
     const surfaceId =
       target.kind === "element" ? target.pick.nodeId : target.nodeId;
@@ -2366,6 +2374,20 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       } catch {
         return;
       }
+    } else if (command.preview === "draft") {
+      // A visual sample only. Never bind an exit or a session action to it.
+      element = this.#document.createElement("button");
+      element.setAttribute("data-putenggame-button-preset", "");
+      element.setAttribute("aria-hidden", "true");
+      element.inert = true;
+      if (command.previewAction) element.setAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction, command.previewAction);
+      Object.assign(element.style, {
+        ...PLAYABLE_BUTTON_PRESET_STYLE,
+        position: "absolute", zIndex: PLAYABLE_BUTTON_PRESET_Z_INDEX,
+        left: "50cqw", top: "50cqh", transform: "translate(-50%, -50%)",
+        pointerEvents: "none",
+      });
+      (this.#stage(root) ?? root).append(element);
     } else {
       element = root.getElementById(target.id);
       if (!element) {
@@ -2390,12 +2412,29 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     }
     if (!element) return;
 
+    const contentOnly = command.preview === "draft" && !command.config;
+    const previewFeedback = command.config?.feedback !== element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
+    this.#clearMotionDraft(command.buttonTextOnly || contentOnly ? undefined : element);
+    if (contentOnly) {
+      const edited = element;
+      const undo = command.buttonText === undefined ? undefined :
+        updatePlayableButtonText(edited, command.buttonText, true);
+      this.#motionDraft = {
+        element: edited, window: command.previewWindow,
+        restore: () => {
+          undo?.();
+          edited.removeAttribute("data-playable-draft-hidden");
+        },
+      };
+      this.#updateTimedVisibility();
+      this.#picking?.refresh();
+      return;
+    }
     if (command.buttonTextOnly && command.buttonText !== undefined) {
       updatePlayableButtonText(element, command.buttonText);
       return;
     }
-    if (command.buttonSignal !== undefined)
-      element.setAttribute("data-signal", command.buttonSignal);
+
     const progressPreview = element.querySelector<HTMLElement>(
       "[data-putenggame-motion-progress-preview]",
     );
@@ -2416,6 +2455,39 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     const buttonScale = element.tagName === "BUTTON" ? authoredButtonScale(element) : undefined;
     this.#motionCleanups.get(element)?.();
     if (buttonScale !== undefined) element.style.scale = buttonScale;
+    const context = this.#motionContexts.get(element) ?? this.#motionContextsBySurface.get(surfaceId);
+    const draftUrls: string[] = [];
+    let undoText: (() => void) | undefined;
+    if (command.preview === "draft") {
+      const button = element;
+      const attrs = [...Object.values(PLAYABLE_MOTION_ATTRIBUTES), "data-putenggame-system-art", "data-signal"]
+        .map(name => [name, button.getAttribute(name)] as const);
+      this.#motionDraft = { element, restore: (remount) => {
+        const scale = button.tagName === "BUTTON" ? authoredButtonScale(button) : undefined;
+        this.#motionCleanups.get(button)?.();
+        this.#motionCleanups.delete(button);
+        if (scale !== undefined) button.style.scale = scale;
+        undoText?.();
+        for (const [name, value] of attrs) {
+          if (value === null) button.removeAttribute(name);
+          else button.setAttribute(name, value);
+        }
+        button.removeAttribute("data-playable-draft-hidden");
+        for (const url of draftUrls) URL.revokeObjectURL(url);
+        if (target.kind === "create") {
+          button.remove();
+          return;
+        }
+        if (remount && context && button.isConnected)
+          this.#motionCleanups.set(button, mountPlayableMotionElement(
+            button, context, this.#motionAssetUrlsByElement.get(button),
+            this.#pressedMotionAssetUrlsByElement.get(button), this.#ringMotionAssetUrlsByElement.get(button),
+            this.#barMotionAssetUrlsByElement.get(button), this.#swipeMotionAssetUrlsByElement.get(button)?.url,
+            this.#swipeThumbMotionAssetUrlsByElement.get(button)?.url,
+          ));
+      }, window: command.previewWindow };
+    }
+    if (command.buttonSignal !== undefined) element.setAttribute("data-signal", command.buttonSignal);
     if (command.applyButtonPreset && element.tagName.toLowerCase() === "button") {
       if (
         command.config?.buttonTheme === "system" ||
@@ -2427,7 +2499,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         element.removeAttribute("data-putenggame-system-art");
     }
     if (command.buttonText !== undefined) {
-      updatePlayableButtonText(element, command.buttonText);
+      undoText = updatePlayableButtonText(element, command.buttonText, command.preview === "draft");
     }
     clearRemovedButtonEffectAttributes(element);
     for (const [name, value] of Object.entries({
@@ -2472,6 +2544,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       [PLAYABLE_MOTION_ATTRIBUTES.swipeThumbAsset]:
         command.config?.swipeThumbAssetId,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeStyle]: command.config?.swipeStyle,
+      [PLAYABLE_MOTION_ATTRIBUTES.disappearAfterSwipe]: command.config?.disappearAfterSwipe ? "true" : undefined,
       [PLAYABLE_MOTION_ATTRIBUTES.swipeBehavior]:
         command.config?.swipeBehavior,
       [PLAYABLE_MOTION_ATTRIBUTES.ringFill]: command.config?.ringFill,
@@ -2498,6 +2571,31 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
       if (value === undefined) element.removeAttribute(name);
       else element.setAttribute(name, value);
 
+    if (command.preview === "draft" && context) {
+      // Never put unsaved images into the committed asset cache.
+      const previewUrl = (asset: PlayableMotionCommand["asset"], fallback?: string) => {
+        if (!asset) return fallback;
+        const url = URL.createObjectURL(new Blob([asset.bytes], { type: asset.contentType }));
+        draftUrls.push(url);
+        return url;
+      };
+      const normal = previewUrl(command.asset, this.#motionAssetUrlsByElement.get(element));
+      const pressed = previewUrl(command.pressedAsset, this.#pressedMotionAssetUrlsByElement.get(element));
+      this.#motionCleanups.set(element, mountPlayableMotionElement(
+        element, {
+          ...context,
+          navigation: { ...context.navigation, emit: async () => {}, fail: async () => {} },
+        }, command.previewPressed && pressed ? pressed : normal, pressed,
+        previewUrl(command.ringAsset, this.#ringMotionAssetUrlsByElement.get(element)),
+        previewUrl(command.barAsset, this.#barMotionAssetUrlsByElement.get(element)),
+        previewUrl(command.swipeAsset, this.#swipeMotionAssetUrlsByElement.get(element)?.url),
+        previewUrl(command.swipeThumbAsset, this.#swipeThumbMotionAssetUrlsByElement.get(element)?.url),
+        previewFeedback,
+      ));
+      this.#updateTimedVisibility();
+      this.#picking?.refresh();
+      return;
+    }
     let assetUrl: string | undefined;
     if (command.asset && command.assetId) {
       assetUrl = URL.createObjectURL(
@@ -2566,9 +2664,6 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     const cachedSwipeThumb = this.#swipeThumbMotionAssetUrlsByElement.get(element);
     if (!command.config?.swipeThumbAssetId) this.#swipeThumbMotionAssetUrlsByElement.delete(element);
     else if (cachedSwipeThumb?.id === command.config.swipeThumbAssetId) swipeThumbAssetUrl ??= cachedSwipeThumb.url;
-    const context =
-      this.#motionContexts.get(element) ??
-      this.#motionContextsBySurface.get(surfaceId);
     if (context) this.#motionContexts.set(element, context);
     if (context)
       this.#motionCleanups.set(
@@ -2606,6 +2701,16 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   background-image: none;
   background-color: #000;
 }
+/* Themes supply defaults only. A motion remount must not reset an edited family. */
+:where(button[data-putenggame-button-theme="ancient"]:not([style*="font-family:"])) {
+  font-family: serif !important;
+}
+:where(button:is([data-putenggame-button-theme="modern"], [data-putenggame-button-theme="industrial"]):not([style*="font-family:"])) {
+  font-family: inherit !important;
+}
+button[style*="font-family:"] :is([data-putenggame-button-label], [data-pt-text], small) {
+  font-family: inherit !important;
+}
 [style*="${PLAYABLE_TEXT_SIZE}:"] {
   font-size: var(${PLAYABLE_TEXT_SIZE}) !important;
 }
@@ -2613,11 +2718,13 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   color: var(${PLAYABLE_TEXT_COLOR}) !important;
 }
 [style*="${PLAYABLE_TEXT_STROKE}:"] {
-  --pt-outline: ${playableTextStrokeShadow()};
-  text-shadow: var(--pt-outline), var(--pt-shadows, 0 0 transparent) !important;
+  /* The stroke straddles the glyph edge. Fill its inner half to preserve
+     the original face and the authored outside width. */
+  -webkit-text-stroke: calc(var(${PLAYABLE_TEXT_STROKE}) * 2) var(${PLAYABLE_TEXT_STROKE_COLOR}, #000) !important;
+  paint-order: stroke fill !important;
 }
-[style*="--pt-shadows:"]:not([style*="${PLAYABLE_TEXT_STROKE}:"]) {
-  text-shadow: var(--pt-shadows) !important;
+[style*="${PLAYABLE_TEXT_STROKE}:"], [style*="--pt-shadows:"] {
+  text-shadow: var(--pt-shadows, none) !important;
 }
 [data-pt-relative] { position: relative; }
 /* Only the fill is duplicated. The original glyphs still paint the exact
@@ -2641,6 +2748,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   background-clip: text !important;
   -webkit-background-clip: text !important;
   -webkit-text-fill-color: transparent !important;
+  -webkit-text-stroke: 0 transparent !important;
   text-shadow: none !important;
 }
 [data-putenggame-button-preset] {
@@ -2684,6 +2792,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+[data-playable-draft-hidden], [data-playable-draft-hidden] * { visibility: hidden !important; }
 [data-playable-step-hidden] { display: none !important; }
 .playable-settings-subtitle {
   position: absolute;
@@ -3165,6 +3274,8 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
     element: HTMLElement,
     context: PlayableNodeContext,
   ): () => void {
+    // Scene scripts already handle these buttons, including delayed and conditional exits.
+    if (element.getAttribute("data-putenggame-button-preset") === "script") return () => {};
     element.style.setProperty("transform-origin", "50% 50%", "important");
     const click = () => {
       if (
@@ -3317,6 +3428,11 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
               0,
               (effectiveNow - (this.#surfaceStartedAt.get(surface) ?? now)) / 1000,
             );
+      const draft = this.#motionDraft;
+      if (draft?.window && draft.element.getRootNode() === root) {
+        draft.element.toggleAttribute("data-playable-draft-hidden",
+          currentTime < draft.window.start || (draft.window.end !== undefined && currentTime >= draft.window.end));
+      }
       // timeupdate alone can be a quarter second late. Schedule only the
       // next boundary, then read the media clock again before changing state.
       const rate = !video ? 1 : !video.paused && !video.seeking && video.readyState >= 3
@@ -3368,8 +3484,9 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         ) {
           pendingControlTiming = true;
         }
-        const hidden =
-          currentTime < appearAt ||
+        const hidden = draft?.element === element && draft.window
+          ? element.hasAttribute("data-playable-draft-hidden")
+          : currentTime < appearAt ||
           expired ||
           (disappearAt !== undefined && disappearAt <= appearAt);
         const wasVisible = !element.hasAttribute("data-playable-timing-hidden");
@@ -3400,7 +3517,7 @@ export class DocumentPlayableSurfaceHost implements PlayableSurfaceHost {
         }
       }
     }
-    if (this.#picking?.previewTiming) this.#picking.refresh();
+    if (this.#picking?.previewTiming || this.#motionDraft?.window) this.#picking?.refresh();
     if (this.#timingTimer !== undefined)
       this.#document.defaultView!.clearTimeout(this.#timingTimer);
     this.#timingTimer = Number.isFinite(nextUpdateAt)
@@ -3978,7 +4095,7 @@ function elementForPick(
   }
 }
 
-function updatePlayableButtonText(element: HTMLElement, text: string): void {
+function updatePlayableButtonText(element: HTMLElement, text: string, preview = false): (() => void) | undefined {
   const textNodes: Text[] = [];
   const visit = (node: Node) => {
     for (const child of Array.from(node.childNodes)) {
@@ -3994,6 +4111,16 @@ function updatePlayableButtonText(element: HTMLElement, text: string): void {
     }
   };
   visit(element);
+  if (preview) {
+    const originals = textNodes.map(node => node.data);
+    if (!textNodes.length) {
+      const node = element.ownerDocument.createTextNode(text);
+      element.append(node);
+      return () => node.remove();
+    }
+    textNodes.forEach((node, index) => { node.data = index ? "" : text; });
+    return () => textNodes.forEach((node, index) => { node.data = originals[index]!; });
+  }
   if (textNodes[0]) textNodes[0].textContent = text;
   else if (text) element.append(text);
   for (const textNode of textNodes.slice(1)) textNode.remove();
@@ -4407,9 +4534,10 @@ function setLayerStyle(layer: HTMLElement, zIndex: number): void {
 
 function globalFontStyleText(family: string | undefined): string {
   return family
-    ? `:host, :host *, :host *::before, :host *::after {
+    ? `:host, :host *:not(:where(button[style*="font-family:"], button[style*="font-family:"] *)) {
   font-family: ${cssFontFamilyName(family)} !important;
-}`
+}
+:host *::before, :host *::after { font-family: inherit !important; }`
     : "";
 }
 

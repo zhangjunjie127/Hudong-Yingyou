@@ -307,6 +307,7 @@ const promptSchema = {
     required: ["prompt"],
     properties: {
       prompt: { type: "string" },
+      replyLanguage: { enum: ["zh-CN", "en"] },
       mode: { enum: ["normal", "planning"] },
       mentions: {
         type: "array",
@@ -3850,7 +3851,7 @@ export function createApp(options: AppOptions = {}) {
           request.body.mode ?? "normal",
           mentions,
           undefined,
-          `${attachments.promptContext(project, resolvedAttachments)}${promptContextBlock(contexts)}`,
+          `${attachments.promptContext(project, resolvedAttachments)}${promptContextBlock(contexts, undefined, request.body.replyLanguage)}`,
           attachments.conversationAttachments(resolvedAttachments),
         );
       } catch (cause) {

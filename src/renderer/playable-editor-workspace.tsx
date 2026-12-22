@@ -156,6 +156,7 @@ import {
 import { playtestHash } from "./routes.js";
 import {
   PlayableNodeWorkbench,
+  type ButtonAppearanceDraft,
   type PlayableAssetRequest,
   type PlaytestStart,
 } from "./playable-node-workbench.js";
@@ -1762,32 +1763,82 @@ export function PlayableEditorWorkspace({
     return true;
   }
 
-  async function writeButtonAppearance(pick: PlayablePickResult) {
+  async function writeButtonAppearance(pick: PlayablePickResult, draft?: ButtonAppearanceDraft) {
     await Promise.all([...pendingSceneWrites.current]);
     await flushCurrentCanvas();
     const { revision, sources, hashes } = await getButtonAppearanceSources(projectId);
     const current = latestCodebase.current;
     if (!current || diskCodebase.current?.revision !== revision)
       throw new Error(PROJECT_CHANGED);
-    const graph = current.graph;
+    let graph = current.graph;
     const node = graph.nodes.find((candidate) => candidate.id === pick.nodeId);
     if (!node || pick.tag !== "button" || !pick.source)
       throw new Error(t("playableWorkbench.reselectAppearanceButton"));
-    const html = sources[node.source.html];
+    const path = node.source.html;
+    const html = sources[path];
     const location = html !== undefined && selectedSourceLocation(html, pick);
-    const result = location && applyPlayableButtonAppearance(
-      graph, node.id, node.source.html,
-      `${location.file}:${location.line}:${location.column}`, sources,
+    if (html === undefined || !location) throw new Error(t("playableWorkbench.reselectAppearanceButton"));
+
+    // Stage the visible appearance on the source before copying. Do not apply
+    // the rest of the form (routes, label, timing, sound or interaction).
+    const config = draft?.config;
+    const changes: Record<string, string | undefined> = {};
+    const savedPick = { ...pick };
+    const attr = PLAYABLE_MOTION_ATTRIBUTES;
+    if (config) {
+      changes[attr.buttonTheme] = config.buttonTheme;
+      changes[attr.buttonVariant] = config.buttonVariant;
+      changes[attr.buttonShape] = config.buttonShape;
+      changes["data-putenggame-system-art"] = config.buttonTheme === "ancient" ? undefined : "";
+      if (isIndustrialPrompt(config) && !isIndustrialPrompt(pick.motion)) {
+        changes[attr.asset] = changes[attr.pressedAsset] = undefined;
+        changes[attr.assetScale] = changes[attr.assetScaleX] = changes[attr.assetScaleY] = undefined;
+        savedPick.buttonAssetId = savedPick.buttonPressedAssetId = undefined;
+        savedPick.buttonAssetScaleX = savedPick.buttonAssetScaleY = undefined;
+      }
+      if (config.kind === "swipe-button" && pick.motion?.kind === "swipe-button") {
+        changes[attr.swipeAsset] = config.swipeAssetId;
+        changes[attr.swipeThumbAsset] = config.swipeThumbAssetId;
+      }
+      if (pick.motion) savedPick.motion = {
+        ...pick.motion, buttonTheme: config.buttonTheme,
+        buttonVariant: config.buttonVariant, buttonShape: config.buttonShape,
+      };
+    }
+    if (draft?.normal) {
+      const declared = addPlayableNodeAsset(graph, node.id, draft.normal);
+      graph = declared.graph;
+      changes[attr.asset] = savedPick.buttonAssetId = declared.assetId;
+    }
+    if (draft?.pressed) {
+      const declared = addPlayableNodeAsset(graph, node.id, draft.pressed);
+      graph = declared.graph;
+      changes[attr.pressedAsset] = savedPick.buttonPressedAssetId = declared.assetId;
+    }
+    const staged = Object.keys(changes).length
+      ? setPlayableElementAttributes(html, location, "button", changes) : html;
+    if (staged === undefined) throw new Error(t("playableWorkbench.reselectAppearanceButton"));
+    const result = applyPlayableButtonAppearance(
+      graph, node.id, path, `${location.file}:${location.line}:${location.column}`,
+      staged === html ? sources : { ...sources, [path]: staged },
     );
     if (!result) throw new Error(t("playableWorkbench.reselectAppearanceButton"));
-    if (result.updatedButtons) {
+    const saveSource = staged !== html && result.matchedButtons > 0;
+    if (saveSource) {
+      result.sources[path] ??= staged;
+      result.before[path] = html;
+    }
+    if (result.updatedButtons || saveSource) {
       const written = await writeSources(
         result.graph, result.sources, result.before, t("playableWorkbench.historyApplyButtonAppearance"),
         Object.fromEntries(Object.keys(result.sources).map((file) => [file, hashes[file]!])),
       );
       if (!written) throw new Error(PROJECT_CHANGED);
     }
-    return { matchedButtons: result.matchedButtons, updatedButtons: result.updatedButtons };
+    return {
+      matchedButtons: result.matchedButtons, updatedButtons: result.updatedButtons,
+      ...(saveSource ? { savedPick } : {}),
+    };
   }
 
   async function writeButtonAssetScale(
@@ -3314,7 +3365,7 @@ export function PlayableEditorWorkspace({
           }
           onWriteInteractionTimings={writeInteractionTimings}
           onWriteMotion={writeMotion}
-          onApplyButtonAppearance={(pick) => trackSceneWrite(writeButtonAppearance(pick))}
+          onApplyButtonAppearance={(pick, draft) => trackSceneWrite(writeButtonAppearance(pick, draft))}
           onReplaceButtonAsset={replaceButtonAsset}
           onSetButtonPressedAsset={setButtonPressedAsset}
           onResetButtonImages={(pick) => trackSceneWrite(resetButtonImages(pick))}

@@ -925,6 +925,47 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     icon.setAttribute("aria-hidden", "true");
     icon.textContent = "★";
     systemButton.prepend(icon);
+    const target = {
+      kind: "element" as const,
+      pick: {
+        nodeId: "start", source: "nodes/start/index.html:1:1",
+        cssPath: "button#putenggame-button-system", tag: "button", text: "系统按钮",
+        box: { x: 0, y: 0, width: 100, height: 40 },
+      },
+    };
+    const sample = {
+      sequence: 1, preview: "draft" as const, buttonText: "未添加",
+      target: { kind: "create" as const, nodeId: "start", id: "draft", source: "" },
+      config: { kind: "button-feedback" as const, mode: "visual" as const, duration: 0.1,
+        feedback: "none" as const, buttonTheme: "system" as const },
+      applyButtonPreset: true,
+    };
+    host.updateMotion(sample);
+    host.updateMotion({ ...sample, buttonText: "新文案" });
+    const samples = surface.shadowRoot!.querySelectorAll<HTMLElement>('button[aria-hidden="true"]');
+    expect(samples).toHaveLength(1);
+    expect(samples[0]!.textContent).toBe("新文案");
+    expect(samples[0]!.hasAttribute("data-signal")).toBe(false);
+    host.updateMotion({ ...sample, preview: "clear" });
+    expect(samples[0]!.isConnected).toBe(false);
+    const savedImage = systemButton.style.backgroundImage;
+    host.updateMotion({
+      sequence: 2, target, preview: "draft", buttonText: "预览",
+      buttonSignal: "draft-route", applyButtonPreset: true,
+      config: { kind: "button-feedback", mode: "visual", duration: 0.1, buttonTheme: "ancient", feedback: "none" },
+      previewWindow: { start: 100 },
+    });
+    expect(systemButton.textContent).toContain("预览");
+    expect(systemButton.style.color).toBe("#4b3828");
+    expect(systemButton.hasAttribute("data-playable-draft-hidden")).toBe(true);
+    host.updateMotion({ sequence: 3, target, preview: "draft", buttonText: "调整文字" });
+    expect(systemButton.style.backgroundImage === savedImage).toBe(true);
+    expect(systemButton.textContent).toContain("调整文字");
+    expect(systemButton.hasAttribute("data-playable-draft-hidden")).toBe(false);
+    host.updateMotion({ sequence: 4, target, preview: "clear" });
+    expect(systemButton.textContent).toContain("系统按钮");
+    expect(systemButton.getAttribute("data-signal")).toBe("button-2");
+    expect(systemButton.contains(icon)).toBe(true);
     host.updateMotion({
       sequence: 5,
       target: {
@@ -1685,10 +1726,11 @@ describe("DocumentPlayableSurfaceHost click selection", () => {
     expect(styled.style.getPropertyValue("--pt-gradient")).toBe("");
     expect(styled.style.getPropertyValue("--pt-shadows")).toContain("#abcdefcc");
     const sandboxStyle = surface.shadowRoot!.querySelector("style")?.textContent ?? "";
-    expect(
-      sandboxStyle.match(/var\(--putenggame-text-stroke-color, #000\)/g),
-    ).toHaveLength(16);
-    expect(sandboxStyle).toContain("calc(var(--putenggame-text-stroke) * 0.7071)");
+    expect(sandboxStyle).toContain("paint-order: stroke fill");
+    expect(sandboxStyle).toContain(
+      "-webkit-text-stroke: calc(var(--putenggame-text-stroke) * 2) var(--putenggame-text-stroke-color, #000)",
+    );
+    expect(sandboxStyle).toMatch(/\[data-pt-fill\]::after\s*\{[^}]*-webkit-text-stroke: 0 transparent/);
     host.updateTextStyle({ sequence: 10, pick: stylePick, property: "fontSize", value: "" });
     expect(styled.style.getPropertyValue("--putenggame-text-size")).toBe("");
     expect(styled.style.fontFamily).toBe("Arial");

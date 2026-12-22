@@ -21,6 +21,14 @@ for `Intl` and `toLocale*` formatting.
 - Group keys by screen or component, and reuse `common.*` for generic actions
   such as Cancel, Save, and Retry.
 
+Chat sends the UI language as a private reply preference. Editor-generated
+move, text edit, preview repair, playtest and screenplay continuation requests are localized for display
+in the timeline and queue. Existing assistant messages remain as originally
+written. Users can explicitly request replies in a different language.
+
+The canvas uses the UI language for default Main menu button labels and the
+no-save hint. Custom button names and the saved scene HTML are preserved.
+
 ## What stays in English
 
 - Text sent to the agent: prompt context `text`, repair requests, and other

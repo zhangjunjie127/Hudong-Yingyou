@@ -337,28 +337,25 @@ const BUTTON_THEMES = new Set<PlayableButtonTheme>(PLAYABLE_BUTTON_THEMES);
 
 const PLAYABLE_BUTTON_THEME_STYLES: Record<
   Exclude<PlayableButtonTheme, "system">,
-  Pick<CSSStyleDeclaration, "border" | "borderRadius" | "background" | "color" | "fontFamily">
+  Pick<CSSStyleDeclaration, "border" | "borderRadius" | "background" | "color">
 > = {
   ancient: {
     border: "1px solid rgba(194, 151, 73, 1)",
     borderRadius: "3px",
     background: "#f0eeeb",
     color: "#4b3828",
-    fontFamily: "serif",
   },
   modern: {
     border: "1px solid rgba(226, 237, 235, 0.62)",
     borderRadius: "8px",
     background: "linear-gradient(135deg, rgba(83, 104, 102, 0.22), rgba(28, 43, 44, 0.28))",
     color: "#f7faf9",
-    fontFamily: "inherit",
   },
   industrial: {
     border: "0",
     borderRadius: "0",
     background: "transparent",
     color: "#fff",
-    fontFamily: "inherit",
   },
 };
 
@@ -978,6 +975,7 @@ export function mountPlayableMotionElement(
   barAssetUrl?: string,
   swipeAssetUrl?: string,
   swipeThumbAssetUrl?: string,
+  previewFeedback = false,
 ): () => void {
   const cleanups: (() => void)[] = [];
   clearRemovedButtonEffectAttributes(element);
@@ -987,7 +985,6 @@ export function mountPlayableMotionElement(
     borderRadius: element.style.borderRadius,
     background: element.style.background,
     color: element.style.color,
-    fontFamily: element.style.fontFamily,
     backdropFilter: element.style.backdropFilter,
   };
   const themeStyle = playableButtonThemeStyle(config?.buttonTheme);
@@ -1002,7 +999,6 @@ export function mountPlayableMotionElement(
             border: themeStyle.border,
             borderRadius: themeStyle.borderRadius,
             color: themeStyle.color,
-            fontFamily: themeStyle.fontFamily,
           }
         : themeStyle,
     );
@@ -1126,6 +1122,7 @@ export function mountPlayableMotionElement(
             | "ripple-hint"
             | "none"
           >,
+          previewFeedback,
         ),
       );
     } else if (floatingSwipePrompt || holdChargePrompt || idleClickPrompt) {
@@ -1134,7 +1131,6 @@ export function mountPlayableMotionElement(
           element,
           false,
           true,
-          idleClickPrompt,
           floatingSwipePrompt,
           holdChargePrompt || floatingSwipePrompt,
         ),
@@ -1150,8 +1146,8 @@ export function mountPlayableMotionElement(
           false,
           false,
           false,
-          false,
           !hasArtwork,
+          previewFeedback,
         ),
       );
     if (
@@ -1246,11 +1242,20 @@ export function playableSystemButtonArt(element: HTMLElement): { default: string
     element.hasAttribute("data-signal") &&
     Boolean(element.style.background) &&
     element.style.background === defaultStyle.background;
-  if (!legacyTheme && !element.hasAttribute("data-putenggame-system-art") && !isLegacyDefault)
-    return undefined;
   const action = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
+  // Older Main menu templates marked the action and preset but omitted the artwork.
+  const defaultMenu = isPlayableMenuButtonAction(action) &&
+    element.hasAttribute("data-putenggame-button-preset") &&
+    !element.style.background && !element.style.backgroundImage && !element.style.backgroundColor;
+  if (!legacyTheme && !element.hasAttribute("data-putenggame-system-art") && !isLegacyDefault && !defaultMenu)
+    return undefined;
   const kind = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.kind);
   const feedback = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback);
+  if (element.getAttribute("data-putenggame-button-preset") === "script") {
+    if (element.hasAttribute("data-back")) return playableButtonArt().system.back;
+    if (element.hasAttribute("data-restart")) return playableButtonArt().system["new-game"];
+    if (element.classList.contains("hotspot")) return playableButtonArt().system.ripple;
+  }
   const name = isPlayableMenuButtonAction(action) || action === "back"
     ? action
     : feedback === "ripple-hint"
@@ -1377,6 +1382,9 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     (element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.feedback) === "ripple-hint" &&
       original.width === "2.2cqw" && original.height === "1.2375cqw");
   const fixed = (value: string) => !!value && !/^(auto|max-content|min-content|fit-content)$/.test(value);
+  const action = element.getAttribute(PLAYABLE_MOTION_ATTRIBUTES.buttonAction);
+  const menuFrame = isPlayableMenuButtonAction(action) &&
+    source === playableButtonArt().system[action]?.default && element.closest(".menu");
   const keepWidth = !legacyFrame && fixed(original.width);
   const keepHeight = !legacyFrame && fixed(original.height);
   Object.assign(element.style, {
@@ -1392,7 +1400,7 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     overflow: "visible",
-    backgroundSize: "contain",
+    backgroundSize: element.getAttribute("data-putenggame-button-preset") === "script" ? "100% 100%" : "contain",
     backgroundPosition: "center",
     backgroundRepeat: "no-repeat",
   });
@@ -1485,8 +1493,9 @@ function mountButtonImageFrame(element: HTMLElement, source: string | HTMLImageE
     const { naturalWidth: width, naturalHeight: height } = image;
     if (!width || !height) return;
     element.style.aspectRatio = `${width} / ${height}`;
-    if (!keepWidth) element.style.width = keepHeight ? "auto" : `${width}px`;
-    if (!keepHeight) element.style.height = keepWidth ? "auto" : `${height}px`;
+    // Three stacked menu entries must fit below the title at smaller viewports.
+    if (!keepWidth) element.style.width = keepHeight ? "auto" : menuFrame ? "22cqw" : `${width}px`;
+    if (!keepHeight) element.style.height = keepWidth || menuFrame ? "auto" : `${height}px`;
     if (centered || industrialOption || industrialPrompt) fitLabel();
     if (view && element.isConnected)
       element.dispatchEvent(new view.Event("putenggame:button-sized", { bubbles: true, composed: true }));
@@ -1856,10 +1865,10 @@ function mountPlayableFeedback(
   element: HTMLElement,
   bounce = false,
   idlePrompt = false,
-  stopOnClick = false,
   idleGlow = false,
   suppressPressScale = false,
   allowShapeChange = true,
+  previewPress = false,
 ): () => void {
   const view = element.ownerDocument.defaultView;
   if (!view) return () => {};
@@ -2088,15 +2097,18 @@ function mountPlayableFeedback(
   element.addEventListener("keyup", keyUp);
   if (idlePrompt)
     element.addEventListener(PLAYABLE_MOTION_SUCCESS_EVENT, onMotionSuccess);
-  if (stopOnClick)
-    element.addEventListener("click", onClick, true);
+  const previewTimer = previewPress && !view.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? view.setTimeout(() => { down(); }, 60) : undefined;
+  const releaseTimer = previewTimer === undefined ? undefined : view.setTimeout(up, 260);
   return () => {
+    if (previewTimer !== undefined) view.clearTimeout(previewTimer);
+    if (releaseTimer !== undefined) view.clearTimeout(releaseTimer);
     idlePromptDisposed = true;
     element.removeEventListener("pointerenter", enter);
     element.removeEventListener("pointerleave", leave);
     element.removeEventListener("pointermove", move);
     element.removeEventListener("pointerdown", down, true);
-    if (stopOnClick) element.removeEventListener("click", onClick, true);
+    element.removeEventListener("click", onClick, true);
     view.removeEventListener("pointerup", up, idlePrompt);
     view.removeEventListener("pointercancel", up, idlePrompt);
     element.removeEventListener("keydown", keyDown);
@@ -2124,6 +2136,7 @@ function mountPlayableExtendedFeedback(
     | "ripple-hint"
     | "none"
   >,
+  preview: boolean,
 ): () => void {
   const view = element.ownerDocument.defaultView;
   const host = element.ownerDocument.body;
@@ -2262,6 +2275,7 @@ function mountPlayableExtendedFeedback(
       pressed = false;
       updateLift();
     };
+    if (preview) onFocus();
     element.addEventListener("pointerenter", onPointerEnter);
     element.addEventListener("pointerleave", onPointerLeave);
     element.addEventListener("focus", onFocus);
@@ -2354,6 +2368,8 @@ function mountPlayableExtendedFeedback(
         removeAfter(outline, 500);
       }
     };
+    // Play the visual directly: dispatching a click would also invoke the scene script.
+    if (preview) timers.add(view.setTimeout(onClick, 60));
     element.addEventListener("click", onClick, true);
     return () => {
       element.removeEventListener("click", onClick, true);
@@ -2383,6 +2399,7 @@ function mountPlayableExtendedFeedback(
       selected = !selected;
       applySelected();
     };
+    if (preview) selected = true;
     applySelected();
     element.addEventListener("click", onClick);
     return () => {

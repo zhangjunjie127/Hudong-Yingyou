@@ -172,6 +172,50 @@ export interface PlayableAssetRequest extends PlayableAssetDefinition {
   name: string;
 }
 
+export interface ButtonAppearanceDraft {
+  config?: PlayableMotionConfig;
+  normal?: PlayableAssetRequest;
+  pressed?: PlayableAssetRequest;
+}
+
+interface InspectorDraft {
+  key: string;
+  action?: PlayableButtonAction;
+  config?: PlayableMotionConfig;
+  buttonText?: string;
+  buttonSignal?: string;
+  previewWindow?: PlayableMotionCommand["previewWindow"];
+}
+
+async function readButtonImage(asset: PlayableAssetRequest, signal?: AbortSignal) {
+  const blob = await getLibraryAsset(
+    asset.source.kind === "library" ? asset.source.assetId : asset.name, signal,
+  );
+  return { contentType: blob.type || "application/octet-stream", bytes: await blob.arrayBuffer() };
+}
+
+function usePendingImage(
+  asset: PlayableAssetRequest | undefined,
+  showToast: ReturnType<typeof usePreviewToasts>["show"],
+) {
+  const [image, setImage] = useState<{
+    asset: PlayableAssetRequest;
+    transfer: Awaited<ReturnType<typeof readButtonImage>>;
+  }>();
+  useEffect(() => {
+    setImage(undefined);
+    if (!asset) return;
+    const controller = new AbortController();
+    void readButtonImage(asset, controller.signal).then(transfer => {
+      if (!controller.signal.aborted) setImage({ asset, transfer });
+    }).catch(cause => {
+      if (!controller.signal.aborted) showToast({ tone: "error", text: errorMessage(cause) });
+    });
+    return () => controller.abort();
+  }, [asset, showToast]);
+  return image && image.asset === asset ? image.transfer : undefined;
+}
+
 /** A Playtest that starts at a Scene instead of the saved game, with a new game's values. */
 export interface PlaytestStart {
   nodeId: string;
@@ -293,7 +337,9 @@ export function PlayableNodeWorkbench({
     assetId?: string,
     applyButtonPreset?: boolean,
   ) => Promise<boolean>;
-  onApplyButtonAppearance: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
+  onApplyButtonAppearance: (
+    pick: PlayablePickResult, draft?: ButtonAppearanceDraft,
+  ) => Promise<ButtonAppearanceSummary & { savedPick?: PlayablePickResult }>;
   onReplaceButtonAsset: (
     pick: PlayablePickResult,
     asset: PlayableAssetRequest,
@@ -500,6 +546,7 @@ export function PlayableNodeWorkbench({
     setSwipeRailAssetId(undefined);
     setSwipeThumbAssetId(undefined);
     setMotionBaseAsset(undefined);
+    setMotionPressedAsset(undefined);
     setPendingButtonNormalAsset(undefined);
     setPendingButtonPressedAsset(undefined);
   }, [node.id]);
@@ -512,9 +559,10 @@ export function PlayableNodeWorkbench({
     setSwipeRailAssetId(picks.at(-1)?.motion?.swipeAssetId);
     setSwipeThumbAssetId(picks.at(-1)?.motion?.swipeThumbAssetId);
     setMotionBaseAsset(undefined);
+    setMotionPressedAsset(undefined);
     setPendingButtonNormalAsset(undefined);
     setPendingButtonPressedAsset(undefined);
-  }, [picks.at(-1)?.cssPath]);
+  }, [picks.at(-1)?.nodeId, picks.at(-1)?.cssPath]);
 
   useEffect(() => {
     if (tool !== "select") setInteractionSelections([]);
@@ -548,6 +596,57 @@ export function PlayableNodeWorkbench({
     }
     seenReport.current = snapshot.reports.at(-1)?.at ?? seenReport.current;
   }, [graph, showToast, snapshot]);
+
+  const [inspectorDraft, setInspectorDraft] = useState<InspectorDraft>();
+  const normalDraft = usePendingImage(pendingButtonNormalAsset, showToast);
+  const pressedDraft = usePendingImage(pendingButtonPressedAsset, showToast);
+  const [showPressed, setShowPressed] = useState(false);
+  useEffect(() => {
+    setShowPressed(Boolean(pressedDraft || motionPressedAsset));
+    if (!pressedDraft && !motionPressedAsset) return;
+    const timer = setTimeout(() => setShowPressed(false), 900);
+    return () => clearTimeout(timer);
+  }, [pressedDraft, motionPressedAsset]);
+
+  const primary = picks.at(-1);
+  const primaryKey = primary && playablePickKey(primary);
+  useEffect(() => {
+    const creating = !primary && inspectorDraft?.key === "";
+    if (!inspectorDraft || (!creating && (!primary?.source || primaryKey !== inspectorDraft.key || tool !== "select"))) {
+      if (motionCommand?.preview === "draft") {
+        setMotionCommand({ sequence: ++motionSequence.current, target: motionCommand.target, preview: "clear" });
+      }
+      return;
+    }
+    const { config, buttonText, buttonSignal, previewWindow } = inspectorDraft;
+    const replaceFrame = isIndustrialPrompt(config) && !isIndustrialPrompt(primary?.motion);
+    const asset = creating ? motionBaseAsset?.transfer : normalDraft;
+    const pressedAsset = creating ? motionPressedAsset?.transfer : pressedDraft;
+    const assetId = asset ? "draft-normal" : replaceFrame ? undefined : primary?.buttonAssetId;
+    const pressedAssetId = pressedAsset ? "draft-pressed" : replaceFrame ? undefined : primary?.buttonPressedAssetId;
+    // Coalesce sliders and successive changes before crossing the iframe boundary.
+    const frame = requestAnimationFrame(() => {
+      setMotionCommand({
+        sequence: ++motionSequence.current,
+        target: primary
+          ? { kind: "element", pick: primary }
+          : { kind: "create", id: "inspector-preview", source: "", nodeId: node.id },
+        preview: "draft", previewWindow, config, buttonText, buttonSignal,
+        previewAction: inspectorDraft.action,
+        applyButtonPreset: creating || (primary?.tag === "button" && !!config),
+        assetId, pressedAssetId,
+        assetScaleX: replaceFrame ? undefined : primary?.buttonAssetScaleX,
+        assetScaleY: replaceFrame ? undefined : primary?.buttonAssetScaleY,
+        asset, pressedAsset, previewPressed: showPressed,
+        ringAsset: motionRingAsset?.id === config?.ringAssetId ? motionRingAsset?.transfer : undefined,
+        barAsset: motionBarAsset?.id === config?.barAssetId ? motionBarAsset?.transfer : undefined,
+        swipeAsset: motionSwipeAsset?.id === config?.swipeAssetId ? motionSwipeAsset?.transfer : undefined,
+        swipeThumbAsset: motionSwipeThumbAsset?.id === config?.swipeThumbAssetId ? motionSwipeThumbAsset?.transfer : undefined,
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [inspectorDraft, primaryKey, tool, normalDraft, pressedDraft, showPressed,
+    motionBaseAsset, motionPressedAsset, motionRingAsset, motionBarAsset, motionSwipeAsset, motionSwipeThumbAsset]);
 
   const removePick = useCallback((key: string) => {
     setPicks((current) =>
@@ -950,15 +1049,7 @@ export function PlayableNodeWorkbench({
           );
           if (!assetId)
             throw new Error("Could not save the normal-state image.");
-          const blob = await getLibraryAsset(
-            pendingButtonNormalAsset.source.kind === "library"
-              ? pendingButtonNormalAsset.source.assetId
-              : pendingButtonNormalAsset.name,
-          );
-          normalAssetTransfer = {
-            contentType: blob.type || "application/octet-stream",
-            bytes: await blob.arrayBuffer(),
-          };
+          normalAssetTransfer = normalDraft ?? await readButtonImage(pendingButtonNormalAsset);
           appliedPick = {
             ...appliedPick,
             buttonAssetId: assetId,
@@ -976,15 +1067,7 @@ export function PlayableNodeWorkbench({
           );
           if (!assetId)
             throw new Error("Could not save the pressed-state image.");
-          const blob = await getLibraryAsset(
-            pendingButtonPressedAsset.source.kind === "library"
-              ? pendingButtonPressedAsset.source.assetId
-              : pendingButtonPressedAsset.name,
-          );
-          pressedAssetTransfer = {
-            contentType: blob.type || "application/octet-stream",
-            bytes: await blob.arrayBuffer(),
-          };
+          pressedAssetTransfer = pressedDraft ?? await readButtonImage(pendingButtonPressedAsset);
           appliedPick = { ...appliedPick, buttonPressedAssetId: assetId };
         }
         const motionWritten = await withPlayablePreviewRefreshSkip(
@@ -1002,30 +1085,26 @@ export function PlayableNodeWorkbench({
           showToast({ tone: "error", text: t("playableWorkbench.errorMotionEdit") });
           return;
         }
+        // A scale edit may have finished while Apply was waiting for the write queue.
+        const updatedPick = (current: PlayablePickResult) => ({
+          ...current,
+          buttonAssetId: appliedPick.buttonAssetId,
+          buttonPressedAssetId: appliedPick.buttonPressedAssetId,
+          buttonAssetScaleX: appliedPick.buttonAssetScaleX,
+          buttonAssetScaleY: appliedPick.buttonAssetScaleY,
+          text: buttonText ?? current.text,
+          sourceText: buttonText ?? current.sourceText,
+          motion: config,
+        });
         setPicks((current) =>
           current.map((item) =>
-            playablePickKey(item) === playablePickKey(appliedPick)
-              ? {
-                  ...appliedPick,
-                  text: buttonText ?? item.text,
-                  sourceText: buttonText ?? item.sourceText,
-                  motion: config,
-                }
-              : item,
+            playablePickKey(item) === playablePickKey(appliedPick) ? updatedPick(item) : item,
           ),
         );
         setInteractionSelections((current) =>
           current.map((item) =>
             playablePickKey(item.pick) === playablePickKey(appliedPick)
-              ? {
-                  ...item,
-                  pick: {
-                    ...appliedPick,
-                    text: buttonText ?? item.pick.text,
-                    sourceText: buttonText ?? item.pick.sourceText,
-                    motion: config,
-                  },
-                }
+              ? { ...item, pick: updatedPick(item.pick) }
               : item,
           ),
         );
@@ -1081,6 +1160,8 @@ export function PlayableNodeWorkbench({
       motionSwipeThumbAsset,
       pendingButtonNormalAsset,
       pendingButtonPressedAsset,
+      normalDraft,
+      pressedDraft,
       onReplaceButtonAsset,
       onSetButtonPressedAsset,
       onWriteMotion,
@@ -2078,9 +2159,15 @@ export function PlayableNodeWorkbench({
             picks={picks.length}
             interactionSelection={interactionSelection}
             motionSelection={picks.at(-1)}
+            onPreviewDraft={setInspectorDraft}
             onTextStyle={changeTextStyle}
             onPreviewElementScale={previewElementScale}
-            onCommitElementScale={commitElementScale}
+            onCommitElementScale={(pick, scale) => {
+              const saved = moveWriteQueue.current.then(() => commitElementScale(pick, scale));
+              moveWriteQueue.current = saved.then(() => undefined);
+              return saved;
+            }}
+            waitForPreviewWrites={() => moveWriteQueue.current}
             motionRingAssetId={
               motionRingAsset?.id ?? picks.at(-1)?.motion?.ringAssetId
             }
@@ -2140,9 +2227,27 @@ export function PlayableNodeWorkbench({
             onDeleteSelected={deleteSelected}
             onInteractionTiming={onInteractionTiming}
             onApplyMotion={onApplyMotion}
-            onApplyButtonAppearance={async (pick) => {
-              await moveWriteQueue.current;
-              return onApplyButtonAppearance(pick);
+            onApplyButtonAppearance={async pick => {
+              const preview = inspectorDraft?.key === playablePickKey(pick) ? inspectorDraft.config : undefined;
+              const config = preview && (
+                preview.buttonTheme !== (pick.motion?.buttonTheme ?? "system") ||
+                preview.buttonShape !== (pick.motion?.buttonShape ?? "rectangle") ||
+                preview.buttonVariant !== pick.motion?.buttonVariant ||
+                preview.swipeAssetId !== pick.motion?.swipeAssetId ||
+                preview.swipeThumbAssetId !== pick.motion?.swipeThumbAssetId
+              ) ? preview : undefined;
+              const result = await onApplyButtonAppearance(pick, {
+                config, normal: pendingButtonNormalAsset, pressed: pendingButtonPressedAsset,
+              });
+              if (result.savedPick) {
+                const saved = result.savedPick;
+                setPicks(items => items.map(item =>
+                  playablePickKey(item) === playablePickKey(saved) ? saved : item,
+                ));
+                setPendingButtonNormalAsset(current => current === pendingButtonNormalAsset ? undefined : current);
+                setPendingButtonPressedAsset(current => current === pendingButtonPressedAsset ? undefined : current);
+              }
+              return result;
             }}
             onAddButtonPreset={addButtonPreset}
             onCreateSharedAnswerSignals={createSharedAnswerOutputs}
@@ -2425,6 +2530,8 @@ export function PreviewToolbar({
   onPreviewShortcut,
   onInteractionTiming,
   onApplyMotion,
+  onPreviewDraft,
+  waitForPreviewWrites,
   onApplyButtonAppearance,
   onAddButtonPreset,
   onCreateSharedAnswerSignals,
@@ -2498,6 +2605,8 @@ export function PreviewToolbar({
     buttonAssetScaleX?: number,
     buttonAssetScaleY?: number,
   ) => Promise<void>;
+  onPreviewDraft?: (draft?: InspectorDraft) => void;
+  waitForPreviewWrites?: () => Promise<void>;
   onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onAddButtonPreset?: (
     config: PlayableMotionConfig,
@@ -2853,7 +2962,11 @@ export function PreviewToolbar({
     motionSelection.text?.trim() && !motionSelection.media
       ? motionSelection
       : undefined;
-  const selectedFontFamily = textStyleSelection?.fontFamily ?? "";
+  // Computed CSS may return only the first, quoted name of a font stack.
+  const family = textStyleSelection?.fontFamily ?? "";
+  const selectedFontFamily = TEXT_FONT_FAMILIES.find(font =>
+    font.value.split(",")[0] === family.split(",")[0]?.trim().replace(/^['"]|['"]$/g, ""),
+  )?.value ?? family;
   const selectedTextColor = textStyleSelection?.textColor ?? "";
   const selectedStroke = textStyleSelection?.textStroke ?? "";
   const selectedStrokeColor = textStyleSelection?.textStrokeColor ?? "";
@@ -2940,10 +3053,9 @@ export function PreviewToolbar({
                   value={selectedStroke}
                   disabled={disabled}
                   onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    onTextStyle!(textStyleSelection, "textStroke", value);
-                    if (value && !selectedStrokeColor)
-                      onTextStyle!(textStyleSelection, "textStrokeColor", "#000000");
+                    // The player already defaults to black. A second command in this
+                    // event would replace the width update before it reaches the frame.
+                    onTextStyle!(textStyleSelection, "textStroke", event.currentTarget.value);
                   }}
                 >
                   <option value="">{t("playableWorkbench.noStroke")}</option>
@@ -3101,6 +3213,14 @@ export function PreviewToolbar({
           </div>
         </div>
       <MotionLibraryPopover
+        key={motionSelection ? playablePickKey(motionSelection) : tool}
+        onPreviewDraft={onPreviewDraft}
+        previewWindow={timingControls && (draftStart !== interactionSelection?.delaySeconds ||
+          draftEnd !== interactionSelection?.endSeconds) && Number.isFinite(draftStart) &&
+          draftStart >= 0 && draftStart <= 3600 &&
+          (draftEnd === undefined || (draftEnd > draftStart && draftEnd <= 3600))
+          ? { start: draftStart, end: draftEnd } : undefined}
+        waitForPreviewWrites={waitForPreviewWrites}
         selection={motionSelection}
         elementScaleControl={selectedElementScaleControl}
         ringAssetId={motionRingAssetId}
@@ -3333,6 +3453,9 @@ function MotionLibraryPopover({
   onWriteButtonSignalLabel,
   onWriteButtonSignalRole,
   onEditButtonLabel,
+  previewWindow,
+  onPreviewDraft,
+  waitForPreviewWrites,
   onApplyButtonAppearance,
   onPreviewBarScale,
   timingControls,
@@ -3409,6 +3532,9 @@ function MotionLibraryPopover({
     pick: PlayablePickResult,
     text: string,
   ) => Promise<boolean>;
+  previewWindow?: PlayableMotionCommand["previewWindow"];
+  onPreviewDraft?: (draft?: InspectorDraft) => void;
+  waitForPreviewWrites?: () => Promise<void>;
   onApplyButtonAppearance?: (pick: PlayablePickResult) => Promise<ButtonAppearanceSummary>;
   onPreviewBarScale?: (
     scale: number,
@@ -3771,6 +3897,10 @@ function MotionLibraryPopover({
     .filter((reason): reason is string => Boolean(reason))
     .join("\n");
   const selectedButton = selection?.tag === "button" ? selection : undefined;
+  // Selecting an element hydrates the form in effects. Only user edits should
+  // preview the normalized settings, never the previous selection's controls.
+  const [editedKey, setEditedKey] = useState<string>();
+  const [motionEdited, setMotionEdited] = useState(false);
   const isRippleHintPreset = effectPreset === "builtin:button-feedback-ripple";
   const canChooseClickFeedback =
     kind === "button-feedback" &&
@@ -3791,6 +3921,30 @@ function MotionLibraryPopover({
             : buttonAction === "new-game"
               ? t("playableWorkbench.newGameButtonText")
               : defaultButtonText(kind);
+
+  const previewKey = JSON.stringify({ config, buttonLabelValue, buttonAction, selectedButtonSignal, previewWindow,
+    pendingButtonNormalAssetName, pendingButtonPressedAssetName, motionEdited, editedKey, appearanceKey });
+  useEffect(() => {
+    if (!onPreviewDraft) return;
+    if (editedKey !== appearanceKey || (selection ? !selection.source : !onAddButtonPreset)) {
+      onPreviewDraft(undefined);
+      return;
+    }
+    if ((!selection || motionEdited) && (!valid || !interactionValid)) return;
+    onPreviewDraft({
+      key: appearanceKey,
+      action: selection ? undefined : buttonAction,
+      config: selection && !motionEdited
+        ? undefined
+        : selectedButtonSignal && kind !== "button-feedback" && selectedButton
+          ? { ...config, signal: selectedButtonSignal }
+          : config,
+      buttonText: !selection || (selectedButton && buttonLabel !== selectedButton.text)
+        ? buttonLabelValue : undefined,
+      buttonSignal: selectedButtonSignal || undefined,
+      previewWindow,
+    });
+  }, [previewKey, onPreviewDraft]);
 
   const setConfigFields = (presetConfig: PlayableMotionConfig) => {
     setButtonTheme(presetConfig.buttonTheme ?? "system");
@@ -4049,6 +4203,7 @@ function MotionLibraryPopover({
       setSharedExitNotice("Choose a shared button output first.");
       return;
     }
+    setEditedKey(undefined);
     void onAddButtonPreset(
       config,
       baseAssetId,
@@ -4634,6 +4789,19 @@ function MotionLibraryPopover({
   return (
     <details
       className={`playable-preview-motion-library${selection ? " is-selected" : " is-creating"}`}
+      onChangeCapture={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest(".playable-preview-selected-element-scale")) return;
+        if (!target.closest(".playable-preview-button-label-control, .playable-preview-motion-timing"))
+          setMotionEdited(true);
+        setEditedKey(appearanceKey);
+      }}
+      onClickCapture={(event) => {
+        if ((event.target as HTMLElement).closest(".playable-preview-motion-material-section button")) {
+          setMotionEdited(true);
+          setEditedKey(appearanceKey);
+        }
+      }}
       aria-label={t("playableWorkbench.gameFunctionSettings")}
       open
     >
@@ -5030,6 +5198,9 @@ function MotionLibraryPopover({
             type="button"
             disabled={!valid || !interactionValid}
             onClick={async () => {
+              if (waitForPreviewWrites) await waitForPreviewWrites();
+              setMotionEdited(false);
+              setEditedKey(undefined);
               if (selectedButton) {
                 if (
                   buttonLabel.trim() !== selectedButton.text
@@ -5088,6 +5259,7 @@ function MotionLibraryPopover({
               setApplyingAppearance(true);
               setAppearanceNotice(undefined);
               try {
+                if (waitForPreviewWrites) await waitForPreviewWrites();
                 const { matchedButtons, updatedButtons } = await onApplyButtonAppearance(selectedButton);
                 const text = updatedButtons
                   ? t("playableWorkbench.appearanceUpdated", { count: updatedButtons })

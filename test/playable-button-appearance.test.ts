@@ -38,12 +38,12 @@ describe("applyPlayableButtonAppearance", () => {
     (action) => {
       const menu = playablePreset("main-menu")!;
       const original = menu.source("Story").html;
-      const selected = `data-putenggame-button-action="${action}"`;
+      const selected = `data-putenggame-button-theme="system" data-putenggame-button-action="${action}"`;
       const html = original.replace(
         selected,
-        `${selected} data-putenggame-button-theme="industrial" data-putenggame-system-art data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed"`,
+        `data-putenggame-button-theme="industrial" data-putenggame-button-action="${action}" data-putenggame-button-asset="normal" data-putenggame-button-pressed-asset="pressed"`,
       );
-      const before = html.slice(0, html.lastIndexOf("<button", html.indexOf(selected)));
+      const before = html.slice(0, html.lastIndexOf("<button", html.indexOf(`data-putenggame-button-action="${action}"`)));
       const lines = before.split("\n");
       const other = [
         '<button data-putenggame-button-action="continue" data-continue data-putenggame-system-art-opaque data-putenggame-system-art data-putenggame-button-theme="system" style="translate: 37cqw -0.67cqh; background-color: black">Resume</button>',
@@ -117,6 +117,31 @@ describe("applyPlayableButtonAppearance", () => {
       "normal",
       "pressed",
     ]);
+  });
+
+  it("syncs text effects and scale, including clearing overrides, without copying placement or behavior", () => {
+    const styles = [
+      "--putenggame-text-color: #cccccc",
+      "--putenggame-text-stroke: 2px",
+      "--putenggame-text-stroke-color: #111111",
+      "--putenggame-text-glow: #000000 87 0",
+      "--putenggame-text-shadow: #000000 82 84 1 0",
+      "--putenggame-text-gradient: #ffffff #705920 180",
+      "scale: 0.85",
+    ];
+    const source = `<button data-signal="choice-a" style="${styles.join("; ")}; translate: 9px 3px">A</button>`;
+    const target = '<button data-signal="choice-b" data-putenggame-button-sound="pop" style="translate: 1px 2px; rotate: 30deg; scale: 2">B</button>';
+    const sync = (from: string, to: string) => applyPlayableButtonAppearance(
+      graph, "one", "one.html", "one.html:1:1", { "one.html": from, "two.html": to },
+    )!;
+    const copied = sync(source, target).sources["two.html"]!;
+    for (const style of styles) expect(copied).toContain(style);
+    expect(copied).toContain("translate: 1px 2px; rotate: 30deg");
+    expect(copied).toContain('data-signal="choice-b" data-putenggame-button-sound="pop"');
+    expect(copied).toContain(">B</button>");
+    expect(sync(source, copied).updatedButtons).toBe(0);
+    const reset = sync('<button data-signal="choice-a">A</button>', copied);
+    expect(reset.sources["two.html"]).toBe(target.replace("; scale: 2", ""));
   });
 
   it("copies click appearance only to other click buttons", () => {

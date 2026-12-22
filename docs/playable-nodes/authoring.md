@@ -596,8 +596,8 @@ always returns to **Play**.
   shows it working.
   Font selectors use fonts discovered in the system font folders. The
   **Game function settings** panel can scan system fonts, add a `.ttf`, `.otf`,
-  or `.ttc` font folder, and set one global font. A global font overrides each
-  element's individual font across every Scene. Desktop folder paths are
+  or `.ttc` font folder, and set one global font. An explicit button font takes
+  precedence over the global font. Reset it to use the global font again. Desktop folder paths are
   remembered locally; browsers that support persistent folder access remember
   the selected folder in the browser.
 - **Move** drags an element to a new place; Esc during a drag puts it back.
@@ -628,6 +628,13 @@ always returns to **Play**.
   follows the game's UI sound toggle and volume. Choose another Asset to replace
   it, or remove it to silence button clicks. Audio uploads currently support
   MP3 and WAV.
+- The scene inspector previews button labels, themes, feedback, artwork, motion
+  settings and valid timing windows as you edit. Scrub the timeline to check
+  when the selection appears. A newly chosen pressed image shows briefly.
+  **Apply to current selection** saves the draft; changing the selection drops
+  unapplied changes. Text styles still save immediately. When creating a button,
+  the sample cannot trigger an exit or change game state. **Confirm add** creates
+  the actual button and its configured exits.
 - **Button settings** can replace a charge button's progress image without
   removing its timing or hold behavior. The image replaces the built-in rail,
   and its layer can be moved above or below the button label. Button presets
@@ -637,6 +644,9 @@ always returns to **Play**.
   image. For a selected button, **Restore default** removes its normal and
   pressed image references while preserving its other settings and Library
   assets; the action can be undone.
+- The Main menu uses the System artwork for New Game, Continue, and Story map
+  by default. Older menu presets without a background also use these frames in
+  canvas previews and playback, without rewriting saved scenes.
 - **Apply appearance to matching buttons** treats New Game, Continue, and
   Story map as one menu group, separate from choices, ordinary clicks, and
   Back. Continue reads a save directly and does not need an Exit. Without a
@@ -668,12 +678,14 @@ always returns to **Play**.
   selection. Each press plays once. No audio file is needed. The player uses
   the interface sound settings. Applying a button's appearance to other buttons
   leaves their sounds unchanged.
-- **Apply appearance to same button type** copies the selected button’s saved
-  appearance across the project. Options with a declared signal match other
+- **Apply appearance to same button type** copies the selected button’s current
+  appearance across the project, including theme, images, font, text color, outline, glow, shadow,
+  gradient and element scale. Disabled text effects are cleared on matching
+  buttons. Position and rotation stay local. Options with a declared signal match other
   options; buttons without one match other such buttons. A swipe button’s rail
   and handle artwork are copied only to other matching swipe buttons. Labels,
-  exits and timing stay local to each target. Apply pending edits to the current
-  selection first. The result appears below the button, and a successful bulk
+  exits and timing stay local to each target. The current theme and images are
+  included without a separate Apply step. The result appears below the button, and a successful bulk
   change can be undone in one step.
 - **Back button** is an optional button preset for a branch result where the
   player should be able to choose again. It stays hidden while the Scene's
@@ -978,7 +990,7 @@ an asset side panel on the Flow canvas can be reconsidered then.
 
 ### Templates
 
-v1 ships nine Templates (Presets). Each contains starter source that
+The editor ships eight Templates (Presets). Each contains starter source that
 already uses the Project Style, its expected Signals, a one-line summary
 for the author, and a brief that tells the Agent what the author usually
 wants next. The brief is not shown to the author. Each Template's picture in
@@ -996,6 +1008,12 @@ sample story partly played, since a new one has nothing seen to show.
 | Ending    | Stamped ending title, closing lines, and Play again    | none                   |
 | Story map | The branches seen so far, locked ones, endings found   | none (Back)            |
 | Affection | Relationship meters and threshold-based choices        | `closer`, `distant`, `reassure`, `guarded` |
+
+Template buttons default to System artwork. The value `script` on
+`data-putenggame-button-preset` means the scene script owns interaction;
+the player renders the button without binding a second click handler.
+This preserves choice shortcuts, QTE timing, hotspot placement, restart,
+map navigation and affection thresholds. Blank has no button.
 
 Starter Signals are ordinary declared Signals; the author or Agent renames
 and adds them freely. The set follows the old editor's story nodes: Open UI
@@ -1130,13 +1148,13 @@ In the scene editor, use **Select** to pick a title, paragraph, subtitle text
 element, or button. **Font**, **Font size**, **Text color**, and **Outline**
 change just that element and save immediately. Choose **Default font**,
 **Default size**, clear the color, or choose **No outline** to restore the
-element's original styling. Outline uses a continuous sixteen-direction
-zero-blur text shadow so it survives web and video export without diagonal
-gaps. **Source Han Sans**, **Source Han Serif**, and **LXGW WenKai** are
+element's original styling. Outline follows the glyph contour. Its width is measured
+outside the letter, so increasing it keeps the original fill visible, including
+gradient text. **Source Han Sans**, **Source Han Serif**, and **LXGW WenKai** are
 embedded in the app under SIL OFL 1.1, so exported scenes do not depend on the
 viewer's system fonts. Only an explicit **Apply button appearance** copies
-these settings to matching buttons. A project-wide font still overrides the
-per-element font. Text embedded in video or image pixels is not a selectable
+these settings to matching buttons. Explicit button fonts override theme and project defaults.
+Other text elements still follow the project-wide font when set. Text embedded in video or image pixels is not a selectable
 scene element.
 
 Button text accepts explicit line breaks. Centered labels on rectangular

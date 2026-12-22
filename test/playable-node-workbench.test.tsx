@@ -1087,6 +1087,7 @@ it("places category tabs in the dedicated edge column beside the inline picker",
 
 it("keeps a disappearance-time draft editable until the full value is committed", async () => {
   const onInteractionTiming = vi.fn();
+  const onPreviewDraft = vi.fn();
   const selection: PlayableInteractionSelection = {
     pick: {
       nodeId: "start",
@@ -1113,6 +1114,7 @@ it("keeps a disappearance-time draft editable until the full value is committed"
         mediaState={{ currentTime: 0, duration: 30, paused: true }}
         onMediaCommand={vi.fn()}
         onDeleteSelected={vi.fn()}
+        onPreviewDraft={onPreviewDraft}
         onInteractionTiming={onInteractionTiming}
         onApplyMotion={vi.fn(async () => {})}
         onTool={vi.fn()}
@@ -1169,6 +1171,9 @@ it("keeps a disappearance-time draft editable until the full value is committed"
     endSeconds.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(endSeconds.value).toBe("20");
+  expect(onPreviewDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+    previewWindow: { start: 12.5, end: 20 },
+  }));
   expect(onInteractionTiming).not.toHaveBeenCalled();
 
   await act(async () =>
@@ -2051,7 +2056,9 @@ it("places one restore button after the two image controls for the selected butt
 });
 
 it("edits a selected button's label without overriding its preset shape", async () => {
+  const onPreviewDraft = vi.fn();
   const onApplyMotion = vi.fn(async (..._args: unknown[]) => {});
+  const waitForPreviewWrites = vi.fn(async () => {});
   const onApplyButtonAppearance = vi.fn(async () => ({ matchedButtons: 3, updatedButtons: 2 }));
   const onAddFontDirectory = vi.fn(async () => {});
   const onEditButtonLabel = vi.fn(async () => true);
@@ -2097,6 +2104,8 @@ it("edits a selected button's label without overriding its preset shape", async 
         onWriteButtonSignal={onWriteButtonSignal}
         onInteractionTiming={vi.fn()}
         onApplyMotion={onApplyMotion}
+        onPreviewDraft={onPreviewDraft}
+        waitForPreviewWrites={waitForPreviewWrites}
         onApplyButtonAppearance={onApplyButtonAppearance}
         onTool={vi.fn()}
       />,
@@ -2152,6 +2161,7 @@ it("edits a selected button's label without overriding its preset shape", async 
   });
   expect(onApplyMotion).not.toHaveBeenCalled();
   expect(onEditButtonLabel).not.toHaveBeenCalled();
+  expect(onPreviewDraft).toHaveBeenLastCalledWith(expect.objectContaining({ buttonText: "Start" }));
   expect(
     container.querySelector('[aria-label="按键字体"]'),
   ).toBeNull();
@@ -2170,7 +2180,13 @@ it("edits a selected button's label without overriding its preset shape", async 
     ".playable-preview-motion-apply-button",
   )!;
   expect(applyButton.textContent).toContain("应用到当前选项");
+  let finishStyleWrite!: () => void;
+  waitForPreviewWrites.mockReturnValueOnce(new Promise<void>(resolve => { finishStyleWrite = resolve; }));
   await act(async () => applyButton.click());
+  expect(onEditButtonLabel).not.toHaveBeenCalled();
+  expect(onWriteButtonSignal).not.toHaveBeenCalled();
+  expect(onApplyMotion).not.toHaveBeenCalled();
+  await act(async () => finishStyleWrite());
   expect(onEditButtonLabel).toHaveBeenCalledWith(selection, "Start");
   expect(onWriteButtonSignal).toHaveBeenCalledWith(selection, "retry");
   expect(onApplyMotion).toHaveBeenCalledWith(

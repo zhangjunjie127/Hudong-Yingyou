@@ -240,6 +240,11 @@ export interface PlayableAppearanceTimingCommand {
 }
 
 export interface PlayableMotionCommand {
+  /** A reversible inspector edit. A regular command commits the saved appearance. */
+  preview?: "draft" | "clear";
+  previewWindow?: { start: number; end?: number };
+  previewPressed?: boolean;
+  previewAction?: PlayableButtonAction;
   sequence: number;
   target:
     | { kind: "element"; pick: PlayablePickResult }
@@ -866,6 +871,19 @@ export function isPlayableHostMessage(
                 feedback ===
                 (command.config as Record<string, unknown>).feedback,
             )))) ||
+      (command.preview !== undefined && command.preview !== "draft" && command.preview !== "clear") ||
+      (command.preview === "draft" && command.target.kind === "create" && !command.config) ||
+      (command.previewAction !== undefined &&
+        command.previewAction !== "new-game" && command.previewAction !== "continue" &&
+        command.previewAction !== "story-map" && command.previewAction !== "back") ||
+      (command.previewPressed !== undefined && typeof command.previewPressed !== "boolean") ||
+      (command.previewWindow !== undefined &&
+        (!isRecord(command.previewWindow) || command.preview !== "draft" ||
+          typeof command.previewWindow.start !== "number" || !Number.isFinite(command.previewWindow.start) ||
+          command.previewWindow.start < 0 || command.previewWindow.start > 3600 ||
+          (command.previewWindow.end !== undefined &&
+            (typeof command.previewWindow.end !== "number" || !Number.isFinite(command.previewWindow.end) ||
+              command.previewWindow.end <= command.previewWindow.start || command.previewWindow.end > 3600)))) ||
       (command.buttonSignal !== undefined &&
         typeof command.buttonSignal !== "string") ||
       (command.buttonText !== undefined &&

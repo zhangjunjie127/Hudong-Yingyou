@@ -93,6 +93,22 @@ async function loadProviderRows(): Promise<ProviderSummary[]> {
   const rows = await listProviders();
   const saved = await Promise.all(rows.filter(p => p.custom && p.apiSource === "official")
     .map(p => getCustomProvider(p.id)));
+  if (mediaOnlySettings) {
+    const limited: ProviderSummary[] = [];
+    for (const vendor of ["OpenAI","PixVerse"] as const) {
+      const image = vendor==="OpenAI";
+      const name = image ? "GPT Image 2.6" : "PixVerse V7";
+      const entry = saved.find(p=>p.baseUrl===directAPIs[vendor] && p.models.length===1 &&
+        (image ? p.models[0]?.id==="gpt-image-2.6" && p.models[0].usages?.image :
+          p.models[0]?.id==="v7" && p.models[0].usages?.video?.protocol==="pixverse"));
+      const row = entry && rows.find(p=>p.id===entry.id);
+      limited.push({
+        ...(row ?? {id:`official-${vendor}`,apiSource:"official",configured:false,methods:[],status:"not_configured"}),
+        name,capabilities:[image?"image":"video"],
+      });
+    }
+    return limited;
+  }
   if (!saved.some(p=>p.baseUrl===directAPIs.OpenAI && p.models.some(m=>/^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id)))) {
     rows.unshift({id:"official-OpenAI",name:"OpenAI · GPT-6.3 / GPT Image 2.6",apiSource:"official",configured:false,
       methods:[],capabilities:["language","image"],status:"not_configured"});
@@ -109,7 +125,9 @@ async function loadProviderRows(): Promise<ProviderSummary[]> {
   return rows;
 }
 
-function OfficialModelKeySettings({ vendor, onBack }: { vendor: Vendor | "OpenAI"; onBack: () => void }) {
+const mediaOnlySettings = true;
+
+function OfficialModelKeySettings({ vendor, onBack, existingId }: { vendor: Vendor | "OpenAI"; onBack: () => void; existingId?:string }) {
   const verify = vendor==="Kling" || vendor==="PixVerse" || vendor==="OpenAI";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -124,9 +142,10 @@ function OfficialModelKeySettings({ vendor, onBack }: { vendor: Vendor | "OpenAI
       if (vendor==="OpenAI") {
         const connection = {baseUrl:directAPIs.OpenAI,api:"openai-responses",authentication:"api_key" as const,apiKey};
         const catalog = await discoverCustomProviderModels(connection);
-        const models = catalog.models.filter(m=>/^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id));
-        if (!models.length) throw new Error(language==="en"?"No matching models available":"当前密钥未列出 GPT-6.3 或 GPT Image 2.6");
-        await saveCustomProvider({...connection,name:"OpenAI · GPT-6.3 / GPT Image 2.6",modelConfigurationVersion:2,models});
+        const models = catalog.models.filter(m=>mediaOnlySettings ? m.id==="gpt-image-2.6" : /^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id));
+        if (!models.length) throw new Error(language==="en"?"No matching models available":mediaOnlySettings?"当前密钥未列出 GPT Image 2.6":"当前密钥未列出 GPT-6.3 或 GPT Image 2.6");
+        if (existingId) await saveCustomProvider({...await getCustomProvider(existingId),apiKey},existingId);
+        else await saveCustomProvider({...connection,name:mediaOnlySettings?"GPT Image 2.6":"OpenAI · GPT-6.3 / GPT Image 2.6",modelConfigurationVersion:2,models});
         onBack();
         return;
       }
@@ -137,12 +156,12 @@ function OfficialModelKeySettings({ vendor, onBack }: { vendor: Vendor | "OpenAI
         const check = await discoverCustomProviderModels({ baseUrl, api, authentication, apiKey });
         if (check.source !== "verified") throw new Error(language === "en" ? "Key not verified" : "未能验证密钥");
       }
-      await saveCustomProvider({ ...settings, apiKey });
+      await saveCustomProvider({ ...(existingId ? await getCustomProvider(existingId) : settings), apiKey },existingId);
       onBack();
     } catch (cause) { setError(errorMessage(cause)); setBusy(false); }
   }
   return <section className="settings-panel settings-provider-detail">
-    <h3>{vendor==="OpenAI"?"OpenAI · GPT-6.3 / GPT Image 2.6":videos[vendor].name}</h3>
+    <h3>{vendor==="OpenAI"?(mediaOnlySettings?"GPT Image 2.6":"OpenAI · GPT-6.3 / GPT Image 2.6"):videos[vendor].name}</h3>
     <form className="settings-detail-section" onSubmit={connect}>
       {vendor==="HappyWan" && <>
         <label className="settings-detail-field">{language==="en"?"Workspace ID":"百炼工作空间 ID"}
@@ -186,6 +205,11 @@ const PROVIDER_CAPABILITY_LABELS: Record<ProviderCapability, string> = {
 
 export function ModelsSettings({ view, onViewChange, onOpenAgents }: { view: ModelsView; onViewChange: (view: ModelsView) => void; onOpenAgents: () => void }) {
   const openProvider = (provider: ProviderSummary): void => onViewChange({ page: "provider", provider });
+  if (mediaOnlySettings && view.page==="provider") {
+    const vendor = view.provider.name==="PixVerse V7" ? "PixVerse" : view.provider.name==="GPT Image 2.6" ? "OpenAI" : undefined;
+    if (vendor) return <OfficialModelKeySettings vendor={vendor} existingId={view.provider.custom ? view.provider.id : undefined} onBack={()=>onViewChange({page:"providers"})}/>;
+    return <ProviderList onProvider={openProvider} onOpenAgents={onOpenAgents}/>;
+  }
   if (view.page === "providers") return <ProviderList onProvider={openProvider} onOpenAgents={onOpenAgents} />;
   return <ProviderAuthView provider={view.provider} onBack={() => onViewChange({ page: "providers" })} onCompleted={() => onViewChange({ page: "providers" })} />;
 }
@@ -231,6 +255,7 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
     setProviders((current) => current.map((item) => item.id === provider.id ? { ...item, enabled } : item));
     try {
       const saved = await setProviderEnabled(provider.id, enabled);
+      if (mediaOnlySettings) {setProviders(await loadProviderRows());return;}
       setProviders((current) => current.map((item) => item.id === provider.id ? saved : item));
     } catch (cause) {
       setProviders((current) => current.map((item) => item.id === provider.id ? provider : item));
@@ -265,6 +290,15 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
   });
   const filteredProviders = [...connectedProviders, ...popularProviders, ...localProviders, ...moreProviders];
   const filtering = capability !== "all" || Boolean(normalizedQuery);
+  if (mediaOnlySettings) return <section className="settings-panel settings-overview-panel">
+    <header className="settings-panel-header"><h3>{t("providers.title")}</h3></header>
+    <div className="settings-provider-list">
+      <GlobalMediaModelDefaults capability="all" limited />
+      {providers.map(provider=><ProviderRow key={provider.id} {...rowActions} provider={provider} onProvider={onProvider}/>)}
+      {loading && <LoaderCircle className="spin" size={18}/>}
+      {error && <p className="settings-error" role="alert">{error}</p>}
+    </div>
+  </section>;
   return (
     <section className="settings-panel settings-overview-panel">
       <header className="settings-panel-header">

@@ -68,7 +68,7 @@ function ModelDefaultField({ usage, catalog, selected, inherit = false, loading,
   </div>;
 }
 
-export function GlobalMediaModelDefaults({ capability }: { capability: "all" | ProviderCapability }) {
+export function GlobalMediaModelDefaults({ capability, limited = false }: { capability: "all" | ProviderCapability; limited?:boolean }) {
   const { catalogs, loading, error: loadError } = useMediaModelCatalogs();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -84,7 +84,14 @@ export function GlobalMediaModelDefaults({ capability }: { capability: "all" | P
   return <section className={`settings-generation-defaults settings-provider-group${capability === "all" ? " is-all" : ""}`} aria-label={t("mediaDefaults.globalDefaults")}>
     <h4>{t("mediaDefaults.title")}</h4>
     <div className="settings-generation-fields">
-      {usages.map((usage) => <ModelDefaultField key={usage} usage={usage} catalog={catalogs[usage]} selected={catalogs[usage]?.defaultModel} loading={loading} disabled={busy || loading} onChange={(model) => void choose(usage, model)} />)}
+      {usages.map((usage) => {
+        const source = catalogs[usage];
+        const catalog = limited && source ? {...source, models:source.models.filter(m=>usage==="image"
+          ? m.id==="gpt-image-2.6" : /^(pixverse[-/])?v7$/i.test(m.id) && /pixverse/i.test(`${m.id} ${m.name} ${m.providerName}`))} : source;
+        const selected = source?.defaultModel;
+        const visible = !limited || catalog?.models.some(m=>selected && modelKey(m)===modelKey(selected));
+        return <ModelDefaultField key={usage} usage={usage} catalog={catalog} selected={visible ? selected : undefined} loading={loading} disabled={busy || loading} onChange={(model) => void choose(usage, model)} />;
+      })}
     </div>
     {error || loadError ? <p role="alert" className="settings-error">{error ?? loadError}</p> : null}
   </section>;

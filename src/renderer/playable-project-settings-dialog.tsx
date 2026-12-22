@@ -16,7 +16,7 @@ import {
   type StoryExportFormat,
 } from "../shared/story-download-formats.js";
 import { ApiError } from "./api.js";
-import { ProjectInspection, type SceneSources } from "./project-inspection.js";
+import { useProjectWarning, type SceneSources } from "./project-inspection.js";
 import { CanvasFormatOptions } from "./canvas-format-options.js";
 import { Download, FolderOpen, LoaderCircle, Smartphone } from "./icons.js";
 import { ProjectSettingsDialogFrame } from "./project-settings-dialog.js";
@@ -99,6 +99,7 @@ export function PlayableProjectSettingsDialog({
   const formId = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const inspection = useProjectWarning(project.id, graph, scenes, onInspectNode, "export");
   const [requestedFormat, setRequestedFormat] = useState<StoryExportFormat>();
   const [playerUrl, setPlayerUrl] = useState("");
   const [appId, setAppId] = useState("");
@@ -247,7 +248,7 @@ export function PlayableProjectSettingsDialog({
       type="button"
       disabled={strictFooterDisabled}
       title={withSimulator && canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : undefined}
-      onClick={() => void exportProject()}
+      onClick={() => inspection.check(() => void exportProject())}
     >
       {zipExporting ? (
         <LoaderCircle className="spin" size={14} />
@@ -273,6 +274,7 @@ export function PlayableProjectSettingsDialog({
       busy={busy}
       onClose={onClose}
     >
+      {inspection.warning}
       <div className="playable-settings-panels">
         {withSimulator && (
           <aside
@@ -331,8 +333,6 @@ export function PlayableProjectSettingsDialog({
             )}
           </div>
           <div className="playable-settings-export-scroll">
-            {onInspectNode && <ProjectInspection graph={graph} projectId={project.id}
-              scenes={scenes} disabled={busy || changed} onOpen={onInspectNode} />}
             <fieldset
               className="project-settings-section"
               disabled={busy}
@@ -489,13 +489,13 @@ export function PlayableProjectSettingsDialog({
           </button>
         )}
         {withSimulator && downloadAction}
-        {withSimulator && <button type="button" disabled={strictFooterDisabled} onClick={() => void exportProject(false, "windows-exe")} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsExportHint")}>
+        {withSimulator && <button type="button" disabled={strictFooterDisabled} onClick={() => inspection.check(() => void exportProject(false, "windows-exe"))} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsExportHint")}>
           {windowsIdeExporting ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />}
           {windowsIdeExporting
             ? formatExportStage(exportStage, "storyPreview.windowsPacking")
             : t("storyPreview.windowsExport")}
         </button>}
-        {withSimulator && <button type="button" className="project-settings-submit" disabled={strictFooterDisabled} onClick={() => void exportProject(false, "windows-preview-exe")} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsLocalExportHint")}>
+        {withSimulator && <button type="button" className="project-settings-submit" disabled={strictFooterDisabled} onClick={() => inspection.check(() => void exportProject(false, "windows-preview-exe"))} title={canPreviewUnconnected ? t("storySettings.unconnectedExitsDisabledHint") : t("storyPreview.windowsLocalExportHint")}>
           {windowsPreviewExporting ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />}
           {windowsPreviewExporting
             ? formatExportStage(exportStage, "storyPreview.windowsPacking")

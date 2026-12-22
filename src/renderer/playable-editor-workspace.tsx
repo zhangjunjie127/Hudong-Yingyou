@@ -164,6 +164,7 @@ import {
   PlayableProjectSettingsDialog,
   type StoryExportStage,
 } from "./playable-project-settings-dialog.js";
+import { useProjectWarning } from "./project-inspection.js";
 import { requestPlaytestStart } from "./playable-playtest.js";
 import type { PlayableChatState } from "./playable-chat.js";
 import {
@@ -422,6 +423,7 @@ export function PlayableEditorWorkspace({
         : undefined,
     [graphMeta, nodes, edges, editorLayout],
   );
+  const inspection = useProjectWarning(projectId, codebase?.graph, currentPreviewNodes, openNode, "play");
   const canvasNodeIdsKey = useMemo(
     () => nodes.map((node) => node.id).join("\u0000"),
     [nodes],
@@ -3042,7 +3044,7 @@ export function PlayableEditorWorkspace({
                 : t("storyEditor.playtestWindow")
             }
             disabled={phase !== "ready" || building || playtesting}
-            onClick={() => void startPlaytest()}
+            onClick={() => inspection.check(() => void startPlaytest())}
           >
             {playtesting ? (
               <LoaderCircle className="spin" size={14} />
@@ -3369,7 +3371,7 @@ export function PlayableEditorWorkspace({
           onSetBackdrop={(asset) => writeBackdrop(openedNode.id, asset)}
           onRemoveBackdrop={() => removeBackdrop(openedNode.id)}
           {...(backdrop ? { backdrop } : {})}
-          onPlayFromHere={(start) => void startPlaytest(start)}
+          onPlayFromHere={(start) => inspection.check(() => void startPlaytest(start))}
           onChatContextChange={onChatContextChange}
         />
       ) : null}
@@ -3378,6 +3380,7 @@ export function PlayableEditorWorkspace({
           {notice}
         </div>
       ) : null}
+      {inspection.warning}
       {projectSettingsOpen && codebase ? (
         <PlayableProjectSettingsDialog
           project={project}

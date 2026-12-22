@@ -89,7 +89,7 @@ import { CUSTOM_IMAGE_MODEL_APIS, type DiscoverProviderModelsRequest } from "../
 import type { ProviderModelSettings } from "../shared/contracts.js";
 import type { ImageGenerator } from "./openai-image.js";
 import { ProviderImages } from "./provider-images.js";
-import { modelUsageList, modelUsages, normalizeEndpoint } from "../shared/custom-models.js";
+import { apiEndpoints, directAPI, modelUsageList, modelUsages, normalizeEndpoint } from "../shared/custom-models.js";
 import { ToolRunner, ToolRunError } from "./tools.js";
 import type { VideoGenerator } from "./video-generation.js";
 import { ProviderVideos } from "./provider-videos.js";
@@ -488,7 +488,7 @@ const toolRunSchema = {
       resolution: { type: "string", enum: [...new Set([...IMAGE_RESOLUTIONS, ...VIDEO_RESOLUTIONS])] },
       aspectRatio: { type: "string", enum: [...new Set([...IMAGE_ASPECT_RATIOS, ...VIDEO_ASPECT_RATIOS])] },
       outputs: { type: "integer", enum: [...IMAGE_OUTPUT_COUNTS] },
-      duration: { type: "integer", minimum: 1, maximum: 30 },
+      duration: { type: "integer", minimum: 1, maximum: 60 },
       durationSeconds: { type: "number", minimum: 0.1, maximum: 600 },
       voiceId: { type: "string", minLength: 1, maxLength: AUDIO_VOICE_ID_MAX_LENGTH, pattern: AUDIO_VOICE_ID_PATTERN },
       language: { type: "string", minLength: 1, maxLength: 40 },
@@ -2946,6 +2946,9 @@ export function createApp(options: AppOptions = {}) {
           ...(provider.id === "openai" ? { languageConfigured: provider.configured, imageConfigured } : {}),
           enabled: providerEnabled(provider.id),
           custom: providerModelSettings.isCustom(provider.id),
+          apiSource: (custom ? !directAPI(custom) : ["openrouter", "vercel-ai-gateway", "opencode", "opencode-go", "huggingface", "github-copilot", "cloudflare-ai-gateway"].includes(provider.id)
+            || (provider.id === "anthropic" && anthropicEndpointRegistered && new URL(process.env.ANTHROPIC_BASE_URL!).origin !== "https://api.anthropic.com")
+            || (provider.id === "openai" && (!!openAIEndpoint.override() || (image.mode === "separate" && new URL(image.baseUrl).origin !== "https://api.openai.com")))) ? "relay" as const : "official" as const,
           ...(custom?.preset ? { preset: custom.preset } : {}),
           status: configured ? "connected" as const : "not_configured" as const,
           capabilities: custom?.modelConfigurationVersion === 2
@@ -3075,6 +3078,10 @@ export function createApp(options: AppOptions = {}) {
     const catalog = customModelCatalog(runtime.getModels());
     const settings = normalizeCustomProvider(value, catalog);
     const previous = await providerModelSettings.customProvider(id, catalog);
+    if (previous && settings.authentication === "api_key" && !settings.apiKey) {
+      const trusted = apiEndpoints(previous);
+      if ([...apiEndpoints(settings)].some(url => !trusted.has(url))) throw new Error("API 地址已更改，请重新输入 API Key / Re-enter API key for new endpoint");
+    }
     if (settings.authentication === "api_key" && !settings.apiKey && (previous?.authentication !== "api_key" || !runtime.hasConfiguredAuth(id))) throw new Error("API key is required");
     try {
       await providerModelSettings.saveCustomProvider(id, settings, async () => {
@@ -3100,7 +3107,10 @@ export function createApp(options: AppOptions = {}) {
         if (typeof connection.providerId !== "string" || !providerModelSettings.isCustom(connection.providerId)) return reply.code(404).send({ error: "Custom provider not found" });
         if (connection.authentication === "api_key" && !connection.apiKey?.trim()) {
           const provider = await providerModelSettings.customProvider(connection.providerId, catalog);
-          if (provider?.authentication === "api_key") connection = { ...connection, apiKey: (await runtime.getAuth(connection.providerId))?.auth?.apiKey };
+          if (provider?.authentication === "api_key") {
+            if (normalizeEndpoint(connection.baseUrl) !== normalizeEndpoint(provider.baseUrl)) throw new Error("API 地址已更改，请重新输入 API Key / Re-enter API key for new endpoint");
+            connection = { ...connection, apiKey: (await runtime.getAuth(connection.providerId))?.auth?.apiKey };
+          }
         }
       }
       return await discoverProviderModels(connection, options.modelDiscoveryFetch, catalog);

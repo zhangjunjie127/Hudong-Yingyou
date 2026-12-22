@@ -10,7 +10,30 @@ export const IMAGE_PROTOCOL_LABELS: Record<ImageProtocol, string> = {
   "openai-images": "OpenAI Images", "gemini-generate-content": "Gemini Generate Content",
   "openrouter-images": "OpenRouter Images", "volcengine-images": "Seedream",
 };
-export const VIDEO_PROTOCOL_LABELS: Record<VideoProtocol, string> = { "openrouter-videos": "OpenRouter Videos", seedance: "Seedance" };
+export const VIDEO_PROTOCOL_LABELS: Record<VideoProtocol, string> = { "openrouter-videos": "OpenRouter Videos", seedance: "Seedance / MAGI-2 (Ark)", pixverse: "PixVerse", kling: "Kling", happywan: "HappyWan" };
+export const wanRegions = ["cn-beijing","ap-southeast-1","ap-northeast-1","eu-central-1","us-east-1","cn-hongkong"];
+export function isWanEndpoint(url:string) {
+  const match = /^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.([a-z0-9-]+)\.maas\.aliyuncs\.com\/api\/v1$/.exec(url);
+  return !!match && wanRegions.includes(match[1]!);
+}
+export const directAPIs = {
+  OpenAI: "https://api.openai.com/v1",
+  DeepSeek: "https://api.deepseek.com/v1",
+  Gemini: "https://generativelanguage.googleapis.com/v1beta",
+  PixVerse: "https://app-api.pixverse.ai/openapi/v2",
+  Kling: "https://api-singapore.klingai.com",
+  SandAI: "https://api.sandai.cn/compatible/ark/api/v3",
+};
+
+export function apiEndpoints(provider: {baseUrl: string; models?: CustomProviderModel[]}) {
+  return new Set([provider.baseUrl, ...(provider.models ?? []).flatMap(m => [m.usages?.image?.baseUrl, m.usages?.video?.baseUrl])]
+    .filter((url): url is string => !!url).map(normalizeEndpoint));
+}
+
+export function directAPI(provider: {baseUrl: string; models?: CustomProviderModel[]}) {
+  const urls = apiEndpoints(provider);
+  return urls.size === 1 && (isWanEndpoint(normalizeEndpoint(provider.baseUrl)) || Object.values(directAPIs).includes(normalizeEndpoint(provider.baseUrl)));
+}
 
 export function modelUsages(model: CustomProviderModel): CustomModelUsages {
   return model.usages ?? { language: true };
@@ -23,6 +46,14 @@ export function defaultImageSettings(protocol: ImageProtocol = "openai-images", 
   return { protocol, resolutions: ["1K"], aspectRatios: ["1:1", "3:2", "2:3"], maxReferenceImages: knownImageReferenceLimit(modelId) ?? 1, maxOutputs: 1 };
 }
 export function defaultVideoSettings(protocol: VideoProtocol = "openrouter-videos"): CustomVideoModelSettings {
+  if (protocol === "happywan") return {
+    protocol, resolutions:["720p","1080p","480p"], aspectRatios:["16:9","9:16","1:1","4:3","3:4","21:9"],
+    durations:Array.from({length:44},(_,i)=>i+2), maxReferenceImages:1, referenceModes:["frame"],
+  };
+  if (protocol === "pixverse" || protocol === "kling") return {
+    protocol, resolutions: protocol === "pixverse" ? ["720p", "1080p", "480p", "2K"] : ["1080p", "480p"],
+    aspectRatios: ["16:9", "9:16", "1:1"], durations: Array.from({length: protocol === "pixverse" ? 58 : 43}, (_, i) => i + 3), maxReferenceImages: 1, referenceModes: ["frame"],
+  };
   return { protocol, resolutions: ["720p"], aspectRatios: ["16:9", "9:16", "1:1"], durations: [6], maxReferenceImages: 1, referenceModes: ["reference"] };
 }
 export function customImageModel(provider: CustomProviderSettings, model: CustomProviderModel): ImageModel | undefined {
@@ -33,7 +64,13 @@ export function customImageModel(provider: CustomProviderSettings, model: Custom
     supportsReferenceImage: config.maxReferenceImages > 0, maxReferenceImages: config.maxReferenceImages, maxOutputs: config.maxOutputs } : undefined;
 }
 export function customVideoModel(provider: CustomProviderSettings, model: CustomProviderModel): VideoModel | undefined {
-  const config = model.usages?.video;
+  let config = model.usages?.video;
+  if (config && !config.baseUrl && !config.maxReferenceImages && config.durations.join() === "5,10,15,20,30" &&
+    ((provider.baseUrl === directAPIs.PixVerse && model.id === "v7" && config.protocol === "pixverse") ||
+     (provider.baseUrl === directAPIs.Kling && model.id === "kling-4.5-preview" && config.protocol === "kling"))) {
+    const defaults = defaultVideoSettings(config.protocol);
+    config = { ...config, durations: defaults.durations, referenceModes: defaults.referenceModes, maxReferenceImages: 1 };
+  }
   return config ? { provider: provider.id, providerName: provider.name, id: model.id, name: model.name,
     resolutions: config.resolutions, aspectRatios: config.aspectRatios, durations: config.durations,
     maxImageReferences: config.maxReferenceImages, imageReferenceMode: config.referenceModes[0]!, referenceModes: config.referenceModes } : undefined;
@@ -59,14 +96,14 @@ export function normalizeModelUsages(value: unknown): CustomModelUsages | undefi
   if (value.video !== undefined) {
     const config = value.video;
     if (!object(config) || !Object.hasOwn(VIDEO_PROTOCOL_LABELS, String(config.protocol))) throw new Error("Choose a video protocol");
-    if (!Array.isArray(config.durations) || !config.durations.length || config.durations.length > 30) throw new Error("Choose video durations");
+    if (!Array.isArray(config.durations) || !config.durations.length || config.durations.length > 60) throw new Error("Choose video durations");
     const maxReferenceImages = integer(config.maxReferenceImages, 0, 30, "reference image limit");
     const referenceModes = choices(config.referenceModes, ["frame", "reference"] as const, "video reference modes");
     if (referenceModes.includes("frame") && maxReferenceImages > 2 && !referenceModes.includes("reference")) throw new Error("Frame mode accepts at most two reference images");
     usages.video = { protocol: config.protocol as VideoProtocol, ...endpoint(config),
       resolutions: choices(config.resolutions, VIDEO_RESOLUTIONS, "video resolutions"),
       aspectRatios: choices(config.aspectRatios, VIDEO_ASPECT_RATIOS, "video aspect ratios"),
-      durations: [...new Set(config.durations.map((duration) => integer(duration, 1, 30, "video duration")))].sort((a, b) => a - b),
+      durations: [...new Set(config.durations.map((duration) => integer(duration, 1, 60, "video duration")))].sort((a, b) => a - b),
       maxReferenceImages, referenceModes };
   }
   // Existing provider settings may still contain the retired 3D capability.

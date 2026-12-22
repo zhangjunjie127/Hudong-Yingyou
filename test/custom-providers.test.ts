@@ -90,10 +90,10 @@ describe("custom providers", () => {
     await writeFile(path.join(directory, "model-visibility.json"), JSON.stringify({ version: 1, hidden: {}, customProviders: Object.fromEntries(ids.map((id) => [id, { authentication: "api_key" }])) }));
     await runtime.refresh({ allowNetwork: false });
     for (const id of ids) await runtime.setRuntimeApiKey(id, gateway.apiKey);
-    const update = await app.inject({ method: "PUT", url: `/settings/models/providers/${ids[1]}/custom`, payload: { ...gateway, apiKey: undefined, baseUrl: "https://new-gateway.example/v1" } });
+    const update = await app.inject({ method: "PUT", url: `/settings/models/providers/${ids[1]}/custom`, payload: { ...gateway, baseUrl: "https://new-gateway.example/v1" } });
     expect(update.statusCode, update.body).toBe(200);
     expect(update.json()).toMatchObject({ name: gateway.name, baseUrl: "https://new-gateway.example/v1" });
-    const rename = await app.inject({ method: "PUT", url: `/settings/models/providers/${ids[1]}/custom`, payload: { ...gateway, apiKey: undefined, name: "Distinct gateway" } });
+    const rename = await app.inject({ method: "PUT", url: `/settings/models/providers/${ids[1]}/custom`, payload: { ...gateway, name: "Distinct gateway" } });
     expect(rename.statusCode, rename.body).toBe(200);
     const names = await Promise.all(ids.map(async (id) => (await app.inject({ method: "GET", url: `/settings/models/providers/${id}/custom` })).json().name));
     expect(names).toEqual([gateway.name, "Distinct gateway"]);
@@ -200,7 +200,7 @@ describe("custom providers", () => {
     const changed = invalidateCustomModelCapabilities(discovered as CustomProviderModel);
     const custom = { ...changed, thinkingLevelMap: initialCustomThinkingLevelMap(changed) };
     expect(modelError(custom)).toBeUndefined();
-    const saved = await app.inject({ method: "PUT", url: `/settings/models/providers/${id}/custom`, payload: { ...gateway, apiKey: undefined, baseUrl: "https://other-gateway.example/v1", models: [custom] } });
+    const saved = await app.inject({ method: "PUT", url: `/settings/models/providers/${id}/custom`, payload: { ...gateway, baseUrl: "https://other-gateway.example/v1", models: [custom] } });
     expect(saved.statusCode, saved.body).toBe(200);
     const catalog = (await app.inject({ method: "GET", url: "/models" })).json();
     expect(catalog.models).toContainEqual(expect.objectContaining({ provider: id, id: custom.id, reasoningLevels: ["low", "medium", "high", "xhigh", "max"] }));
@@ -298,7 +298,7 @@ describe("custom providers", () => {
     expect(await readFile(path.join(directory, "models.json"), "utf8")).not.toContain("thinkingLevelMap");
     expect((await restored.inject({ method: "GET", url: "/models" })).json().models).toContainEqual(expect.objectContaining({ provider: id, reasoningLevels: ["low", "high", "max"] }));
     expect(runtime.getModel(id, manual.id)?.thinkingLevelMap).toBeUndefined();
-    const changedEndpoint = await restored.inject({ method: "PUT", url, payload: { ...gateway, apiKey: undefined, models: undefined, baseUrl: "https://other-gateway.example/v1" } });
+    const changedEndpoint = await restored.inject({ method: "PUT", url, payload: { ...gateway, models: undefined, baseUrl: "https://other-gateway.example/v1" } });
     expect(changedEndpoint.statusCode, changedEndpoint.body).toBe(200);
     expect(changedEndpoint.json().models[0].reasoningCapabilities).toMatchObject({ source: "catalog", thinkingLevelMap: { xhigh: "xhigh", max: "max" } });
   });
@@ -463,7 +463,9 @@ describe("custom providers", () => {
     const { runtime, app, create } = await fixture();
     const { id } = await create();
     const changed = { name: "Renamed gateway", api: "openai-responses", baseUrl: "https://new.example/v1", authentication: "api_key" };
-    const update = await app.inject({ method: "PUT", url: `/settings/models/providers/${id}/custom`, payload: changed });
+    expect((await app.inject({ method: "PUT", url: `/settings/models/providers/${id}/custom`, payload: changed })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/settings/models/providers/discover", payload: {...changed, providerId: id} })).statusCode).toBe(400);
+    const update = await app.inject({ method: "PUT", url: `/settings/models/providers/${id}/custom`, payload: {...changed, apiKey: gateway.apiKey} });
     expect(update.statusCode, update.body).toBe(200);
     expect(update.json()).toEqual({ id, ...changed, models: [{ ...firstModel, api: changed.api }], hiddenModelIds: [] });
     expect(runtime.getModel(id, firstModel.id)).toMatchObject({ api: changed.api, baseUrl: changed.baseUrl });

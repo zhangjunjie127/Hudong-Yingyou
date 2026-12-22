@@ -39,6 +39,7 @@ const MODEL_SPECS: Readonly<Record<SeedanceProviderId, readonly SeedanceModelSpe
   "volcengine-ark": [
     { id: "doubao-seedance-2-5-260628", name: "Doubao Seedance 2.5", resolutions: STANDARD_RESOLUTIONS, durations: integers(4, 30), imageAspectRatios: ADAPTIVE_ONLY },
     { id: "doubao-seedance-2-0-260128", name: "Doubao Seedance 2.0", resolutions: SEEDANCE_20_RESOLUTIONS, durations: integers(4, 15) },
+    { id: "doubao-seedance-2-6-261215", name: "Doubao Seedance 2.6", resolutions: ["720p","1080p","4K"], durations: integers(4,30), imageAspectRatios: ADAPTIVE_ONLY },
   ],
   "byteplus-modelark": [
     { id: "dreamina-seedance-2-5-260628", name: "Dreamina Seedance 2.5", resolutions: STANDARD_RESOLUTIONS, durations: integers(4, 30), imageAspectRatios: ADAPTIVE_ONLY },

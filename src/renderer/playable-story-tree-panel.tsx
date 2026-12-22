@@ -65,6 +65,7 @@ import {
   writePlayableScreenplaySection,
 } from "./api.js";
 import { generateCanvasText } from "./canvas-api.js";
+import { StoryProductionBoard } from "./story-production-board.js";
 import { downloadAssetBlob, loadLibraryAssets } from "./library-assets.js";
 import { rankPlayableStoryVideos } from "../shared/playable-story-video-match.js";
 import { importPlayableScreenplay } from "./playable-script-import.js";
@@ -1957,6 +1958,10 @@ export function PlayableStoryTreePanel({
               {tree?.overview && screenplayOverviewMatchesCurrentSource(tree) ? (
                 <section className="story-tree-screenplay-analysis">
                   <h3>{t("storyTree.screenplayAnalysis")}</h3>
+                  {screenplayPage === "analysis" && revision !== undefined && !dirty && !busy && !screenplayDraftPending &&
+                    <StoryProductionBoard key={`${projectId}:${tree.overview.sourceFingerprint}`} projectId={projectId} tree={tree}
+                      revision={revision} blocked={videoMatchBlockReason ? t(videoMatchBlockReason) : undefined}
+                      beforeSync={onBeforeSync} onApplied={()=>onCanvasSyncComplete?.("videos")} />}
                   {tree.overview.genres?.length ? (
                     <p><strong>{t("storyTree.overviewGenres")}：</strong>{tree.overview.genres.join("、")}</p>
                   ) : null}

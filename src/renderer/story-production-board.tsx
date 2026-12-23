@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MinimizeIcon } from "@solar-icons/react/linear";
 import { createPortal } from "react-dom";
 import type { ImageModel, VideoModel, RunToolRequest } from "../shared/contracts.js";
 import type { PlayableStoryTree } from "../shared/playable-story-tree.js";
 import { apiUrl, assignPlayableStoryTreeVideos, cancelToolJob, listImageModelCatalog, listToolJobs, listVideoModelCatalog, startToolJob, uploadLibraryAsset } from "./api.js";
 import { storyResources, sceneSeconds, splitStoryShots, linkedShotId, type Resource } from "./story-production.js";
-import { X } from "./icons.js";
+import { Maximize, X } from "./icons.js";
 
 type Board = {
   resources: Resource[];
@@ -41,6 +42,12 @@ function BoardView({projectId,tree,revision,onApplied,onClose,blocked,beforeSync
   const [imageKey,setImage] = useState("");
   const [videoKey,setVideo] = useState("");
   const [stage,setStage] = useState<"images"|"shots">("images");
+  const [expanded,setExpanded] = useState<string>();
+  const items = useRef<HTMLFieldSetElement>(null);
+  const gridScroll = useRef(0);
+  useLayoutEffect(()=>{
+    if (items.current) items.current.scrollTop = expanded ? 0 : gridScroll.current;
+  },[expanded]);
   const [message,setMessage] = useState("");
   const [busy,setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -190,10 +197,10 @@ function BoardView({projectId,tree,revision,onApplied,onClose,blocked,beforeSync
     });
   }
   const canMake=!!video && ready && synced && !!image?.supportsReferenceImage;
-  return <dialog ref={dialog} className="production-board" onCancel={e=>{e.preventDefault();if(!busy)onClose();}} onKeyDown={e=>e.stopPropagation()}>
+  return <dialog ref={dialog} className="production-board" onCancel={e=>{e.preventDefault();if(expanded)setExpanded(undefined);else if(!busy)onClose();}} onKeyDown={e=>e.stopPropagation()}>
     <header><strong>剧本制作画布</strong>
       <button type="button" aria-pressed={stage==="images"} disabled={busy} onClick={()=>setStage("images")}>1 · 资产审核 {board.resources.filter(r=>r.locked).length}/{board.resources.length}</button>
-      <button type="button" aria-pressed={stage==="shots"} disabled={!ready || busy} onClick={()=>setStage("shots")}>2 · 分镜与视频</button>
+      <button type="button" aria-pressed={stage==="shots"} disabled={!ready || busy} onClick={()=>{setExpanded(undefined);setStage("shots");}}>2 · 分镜与视频</button>
       <button type="button" disabled={busy} aria-label="关闭" onClick={onClose}><X size={16}/></button>
     </header>
     <fieldset disabled={busy}><div className="production-tools">
@@ -214,9 +221,15 @@ function BoardView({projectId,tree,revision,onApplied,onClose,blocked,beforeSync
     <div role="status">{message}{busy && <button onClick={()=>controller.current?.abort()}>停止</button>}
       {!busy && (!images.length || !videos.length) && <span> 未配置可用的{!images.length?"生图":"图生视频"}模型。<a href="#/settings/providers" target="_blank" rel="noreferrer">打开服务商设置</a></span>}
     </div>
-    <fieldset className="production-items" disabled={busy}>
-      {stage==="images" ? board.resources.map(row=><article key={row.key}>
-        <strong>{row.kind} · {row.name}</strong>
+    <fieldset ref={items} className={`production-items${expanded?" is-expanded":""}`} disabled={busy}>
+      {stage==="images" ? board.resources.filter(row=>!expanded || row.key===expanded).map(row=><article key={row.key}>
+        <div className="production-asset-title">
+          <strong>{row.kind} · {row.name}</strong>
+          <button type="button" title={expanded?"还原":"最大化"} aria-label={`${expanded?"还原":"最大化"} ${row.name}`} onClick={()=>{
+            if (!expanded) gridScroll.current=items.current?.scrollTop ?? 0;
+            setExpanded(expanded ? undefined : row.key);
+          }}>{expanded?<MinimizeIcon size={17}/>:<Maximize size={17}/>}</button>
+        </div>
         {row.asset ? <a href={url(row.asset)} target="_blank" rel="noreferrer"><img src={url(row.asset)} alt={row.name}/></a> : <div className="production-empty">待生成</div>}
         <textarea aria-label={`${row.name}提示词`} disabled={row.locked} value={row.prompt} onChange={e=>edit(row,{prompt:e.target.value,asset:undefined})}/>
         <div><button disabled={row.locked || !image} onClick={()=>generate(row)}>{row.asset?"重新生成":"生成"}</button>
@@ -225,7 +238,7 @@ function BoardView({projectId,tree,revision,onApplied,onClose,blocked,beforeSync
             if (f && ["image/png","image/jpeg","image/webp"].includes(f.type)) void run(async()=>{const a=await uploadLibraryAsset(f,f.type as "image/png"|"image/jpeg"|"image/webp");edit(row,{asset:a.id,locked:false});return "已替换，请重新审核";});
           }}/></label>
           <button disabled={!row.asset} aria-pressed={!!row.locked} onClick={()=>edit(row,{locked:!row.locked})}>{row.locked?"已锁定":"确认锁定"}</button>
-          <button disabled={row.locked} onClick={()=>save({...board,resources:board.resources.filter(r=>r.key!==row.key)})}>移除</button>
+          <button disabled={row.locked} onClick={()=>{save({...board,resources:board.resources.filter(r=>r.key!==row.key)});setExpanded(undefined);}}>移除</button>
         </div>
       </article>) : plans.map(p=><article className="production-scene" key={p.s.id}>
         <strong>第 {p.s.episodeNumber} 集 · {p.s.title}</strong>

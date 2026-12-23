@@ -19483,6 +19483,13 @@ button {
 .production-board :is(img,.production-empty) { width: 100%; height: 190px; object-fit: contain; background: var(--settings-row-surface); justify-content: center; }
 .production-board textarea { width: 100%; min-height: 80px; resize: vertical; }
 .production-board .production-scene { grid-column: 1/-1; }
+.production-asset-title strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.production-board .production-asset-title button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+.production-board .production-items.is-expanded { flex: 1; grid-template-columns: minmax(0,1fr); }
+.production-items.is-expanded article { grid-template-rows: auto minmax(160px, 2fr) minmax(130px, 1fr) auto; grid-template-columns: minmax(0,1fr); }
+.production-items.is-expanded article > a { min-height: 0; }
+.production-board .production-items.is-expanded :is(img,.production-empty,textarea) { height: 100%; min-height: 0; resize: none; }
+.production-items.is-expanded textarea { font-size: 15px; line-height: 1.6; }
 .production-board .production-scene textarea { flex: 1 1 220px; }
 .production-board video { width: 180px; max-width: 100%; }
 .story-warning {

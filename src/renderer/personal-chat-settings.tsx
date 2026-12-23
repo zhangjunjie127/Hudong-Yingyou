@@ -5,6 +5,39 @@ import { t } from "./i18n.js";
 export function PersonalChatSettings() {
   const url = localTenantApiBase() + "/personal-chat";
   const [config, setConfig] = useState<{ baseUrl?: string; model?: string }>();
+  const [models, setModels] = useState<string[]>([]);
+  const [manual, setManual] = useState(false);
+  const [message, setMessage] = useState("");
+  function reset() {
+    setModels([]);
+    setManual(false);
+    setMessage("");
+    setError(false);
+  }
+  async function discover(input: Record<string, unknown>) {
+    reset();
+    setBusy(true);
+    try {
+      const response = await fetch(url + "/models", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      if (response.status === 401) {
+        setMessage(t("providers.chatDenied"));
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!data.models.length) throw new Error();
+      setModels(data.models);
+    } catch {
+      setMessage(t("providers.chatUnavailable"));
+      setManual(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -45,11 +78,11 @@ export function PersonalChatSettings() {
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        void save(
-          Object.fromEntries(
-            Array.from(data, ([key, value]) => [key, String(value).trim()]),
-          ),
+        const input = Object.fromEntries(
+          Array.from(data, ([key, value]) => [key, String(value).trim()]),
         );
+        if (manual || models.length) void save(input);
+        else void discover(input);
       }}
     >
       <h3>{t("providers.chatTitle")}</h3>
@@ -61,19 +94,10 @@ export function PersonalChatSettings() {
           name="baseUrl"
           type="url"
           required
+          disabled={busy}
+          onChange={reset}
           defaultValue={config.baseUrl}
           placeholder="https://api.openai.com/v1"
-        />
-      </label>
-      <label className="settings-detail-field">
-        {t("providers.chatModel")}
-        <input
-          className="settings-search-input"
-          name="model"
-          required
-          defaultValue={config.model}
-          maxLength={200}
-          placeholder="gpt-4.1"
         />
       </label>
       <label className="settings-detail-field">
@@ -81,14 +105,73 @@ export function PersonalChatSettings() {
         <input
           className="settings-search-input"
           name="apiKey"
+          disabled={busy}
+          onChange={reset}
           required
           type="password"
           autoComplete="new-password"
           maxLength={2048}
         />
       </label>
+      {config.model && (
+        <p>
+          {t("providers.chatCurrent")}: {config.model}
+        </p>
+      )}
+      {message && (
+        <p role="alert" className="settings-error">
+          {message}
+        </p>
+      )}
+      {(manual || models.length > 0) && (
+        <label className="settings-detail-field">
+          {t("providers.chatModel")}
+          {manual ? (
+            <input
+              name="model"
+              className="settings-search-input"
+              required
+              maxLength={200}
+              placeholder="gpt-4.1"
+            />
+          ) : (
+            <select
+              className="settings-search-input"
+              name="model"
+              required
+              defaultValue={
+                models.length === 1
+                  ? models[0]
+                  : models.includes(config.model ?? "")
+                    ? config.model
+                    : ""
+              }
+            >
+              <option disabled value="">
+                {t("providers.chatChoose")}
+              </option>
+              {models.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          )}
+        </label>
+      )}
       {problem}
       <div className="settings-form-actions">
+        <button
+          type="button"
+          className="settings-secondary-button"
+          disabled={busy}
+          onClick={() => {
+            reset();
+            setManual(!manual);
+          }}
+        >
+          {manual ? t("providers.chatAuto") : t("providers.chatManual")}
+        </button>
         {config.model && (
           <button
             className="settings-secondary-button"
@@ -100,7 +183,11 @@ export function PersonalChatSettings() {
           </button>
         )}
         <button className="settings-primary-button" disabled={busy}>
-          {t("providers.chatSave")}
+          {busy
+            ? t("providers.chatBusy")
+            : manual || models.length
+              ? t("providers.chatSave")
+              : t("providers.chatFetch")}
         </button>
       </div>
     </form>

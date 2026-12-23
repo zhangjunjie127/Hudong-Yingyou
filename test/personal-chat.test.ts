@@ -45,3 +45,36 @@ test("personal keys are private to the gateway and can be rotated and removed", 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("model lookup uses the secure alias, strips metadata and never follows redirects", async () => {
+  const { discoverChat } = await import("../src/daemon/personal-chat.js");
+  const { vi } = await import("vitest");
+  vi.stubEnv("HUDONG_CHAT_LEGACY_BASE", "http://192.0.2.1:8317/v1");
+  vi.stubEnv("HUDONG_CHAT_SECURE_BASE", "https://example.org/v1");
+  try {
+    const request = vi.fn(async (_url: unknown, _init?: unknown) =>
+      Response.json({
+        data: [
+          { id: "chat", secret: "private" },
+          { id: "chat" },
+          { id: "gpt-image-2.6" },
+          { id: "bad id" },
+        ],
+      }),
+    );
+    const result = await discoverChat(
+      { baseUrl: "http://192.0.2.1:8317/v1/", apiKey: "fixture" },
+      request as unknown as typeof fetch,
+    );
+    expect(result).toEqual({ status: 200, models: ["chat"] });
+    expect(request).toHaveBeenCalledWith(
+      "https://example.org/v1/models",
+      expect.objectContaining({
+        redirect: "error",
+        headers: { authorization: "Bearer fixture" },
+      }),
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

@@ -70,7 +70,7 @@ export interface LocalTenantServerOptions {
   turnstile?: LocalTenantTurnstile;
   personal?: Pick<
     ReturnType<typeof import("./personal-chat.js").personalChat>,
-    "status" | "save"
+    "status" | "save" | "discover"
   >;
   getWorker(
     account: LocalTenantAccount,
@@ -347,10 +347,11 @@ export function createLocalTenantServer(
       });
     }
     const workspacePath = url.pathname.slice(prefix.length);
-    if (workspacePath === "/personal-chat") {
+    const discover = workspacePath === "/personal-chat/models";
+    if (workspacePath === "/personal-chat" || discover) {
       res.setHeader("Cache-Control", "no-store");
       if (!options.personal) return json(res, 404, {});
-      if (req.method === "GET")
+      if (!discover && req.method === "GET")
         return json(
           res,
           200,
@@ -361,6 +362,10 @@ export function createLocalTenantServer(
       if (!sessionIsActive(token, session, res)) return json(res, 401, {});
       if (!input) return json(res, 400, {});
       try {
+        if (discover) {
+          const { status, models } = await options.personal.discover(input);
+          return json(res, status, { models });
+        }
         await options.personal.save(session.account.id, input);
         return json(res, 200, {});
       } catch {

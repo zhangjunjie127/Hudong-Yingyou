@@ -24,26 +24,91 @@ export const publicChatAgent = new Agent({
   },
 });
 
-function parse(input: Record<string, unknown>) {
-  const { apiKey, model } = input;
-  const base = tenantModelBase(input.baseUrl);
+const modelId = /^[\w./:+@-]{1,200}$/;
+function connection(input: Record<string, unknown>) {
+  const { apiKey } = input;
+  const legacy = process.env.HUDONG_CHAT_LEGACY_BASE;
+  const base = tenantModelBase(
+    legacy &&
+      typeof input.baseUrl === "string" &&
+      input.baseUrl.replace(/\/+$/, "") === legacy
+      ? process.env.HUDONG_CHAT_SECURE_BASE
+      : input.baseUrl,
+  );
   if (
     base.protocol !== "https:" ||
     base.port ||
     isIP(base.hostname) ||
     !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(base.hostname) ||
     !/^\/[a-z0-9._~/-]*$/i.test(base.pathname) ||
-    typeof model !== "string" ||
-    !/^[\w./:+@-]{1,200}$/.test(model) ||
     typeof apiKey !== "string" ||
     !/^[!-~]{1,2048}$/.test(apiKey)
   )
     throw new Error("Invalid chat configuration");
   return {
     baseUrl: base.href.replace(/\/+$/, "").replace(/\/chat\/completions$/, ""),
-    model,
     apiKey,
   };
+}
+
+function parse(input: Record<string, unknown>) {
+  const { model } = input;
+  if (typeof model !== "string" || !modelId.test(model))
+    throw new Error("Invalid model");
+  return { ...connection(input), model };
+}
+
+export async function discoverChat(
+  input: Record<string, unknown>,
+  request = fetch,
+) {
+  const { baseUrl, apiKey } = connection(input);
+  const options = {
+    dispatcher: publicChatAgent,
+    headers: { authorization: "Bearer " + apiKey },
+    redirect: "error" as const,
+    signal: AbortSignal.timeout(10000),
+  };
+  const response = await request(baseUrl + "/models", options);
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    return {
+      status: [401, 403].includes(response.status) ? 401 : 502,
+      models: [],
+    };
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (bytes > 2097152) throw new Error("Catalog too large");
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    await reader.cancel();
+  }
+  const data = JSON.parse(Buffer.concat(chunks).toString()).data;
+  if (!Array.isArray(data)) throw new Error("Invalid catalog");
+  const models = [
+    ...new Set<string>(
+      data
+        .map((m) => m?.id)
+        .filter(
+          (id) =>
+            typeof id === "string" &&
+            modelId.test(id) &&
+            id !== apiKey &&
+            !/^(gpt-image|dall-e|text-embedding|whisper|tts-|sora-|omni-moderation)/i.test(
+              id,
+            ),
+        ),
+    ),
+  ].sort();
+  return { status: 200, models };
 }
 
 export function personalChat(root: string) {
@@ -58,6 +123,7 @@ export function personalChat(root: string) {
     }
   }
   return {
+    discover: discoverChat,
     async status(id: string) {
       const config = await read(id);
       return config ? { baseUrl: config.baseUrl, model: config.model } : {};

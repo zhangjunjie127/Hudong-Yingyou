@@ -37,7 +37,9 @@ const bridges = await Promise.all(
     ),
   ),
 );
+const personal = manifests.find(m => m.id === "hudong-personal")?.models[0];
 const app = createApp({
+  personalModel: personal ? { provider: "hudong-personal", id: personal.id } : undefined,
   tenantMedia: process.env.HUDONG_MEDIA_RELAY === "1" ? connectMediaRelay(path.join(path.dirname(socket), MEDIA_SOCKET)) : undefined,
   dataDirectory,
   piAgentDirectory,

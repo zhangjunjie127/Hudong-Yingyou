@@ -78,6 +78,7 @@ export type MediaModelUsage = "image" | "video";
 export type MediaModelDefaults = Partial<Record<MediaModelUsage, ModelRef>>;
 
 export interface ProviderSummary extends ModelProviderSummary {
+  apiSource?: "official" | "relay";
   /** OpenAI can connect chat and images independently. */
   languageConfigured?: boolean;
   imageConfigured?: boolean;
@@ -110,7 +111,7 @@ export interface CustomImageModelSettings {
   maxOutputs: ImageOutputCount;
 }
 
-export type VideoProtocol = "openrouter-videos" | "seedance";
+export type VideoProtocol = "openrouter-videos" | "seedance" | "pixverse" | "kling" | "happywan";
 export interface CustomVideoModelSettings {
   protocol: VideoProtocol;
   baseUrl?: string;
@@ -152,7 +153,7 @@ export interface DiscoveredProviderModels {
   models: CustomProviderModel[];
   truncated?: boolean;
   warnings?: string[];
-  source?: "provider" | "presets";
+  source?: "provider" | "presets" | "verified";
 }
 
 export interface ModelProviderEndpointSettings {

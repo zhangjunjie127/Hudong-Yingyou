@@ -45,7 +45,27 @@ afterEach(async () => {
 });
 
 describe("Playable project settings dialog", () => {
-  it("keeps export available when the measured branch is short and opens the flagged scene", async () => {
+  it("only shows actionable warnings on export and allows navigation or continuation", async () => {
+    const graph = createNodeGraphFixture();
+    graph.edges = graph.edges.filter(edge => edge.id !== "start-game");
+    const onExport = vi.fn(async () => {});
+    const onInspectNode = vi.fn();
+    await act(async () => root.render(<PlayableProjectSettingsDialog
+      beforeWebPreview={vi.fn(async () => {})} project={{ id: "sample", name: "Sample" } as never}
+      graph={graph} scenes={{}} onInspectNode={onInspectNode}
+      exporting={false} canExport onSave={vi.fn(async () => {})} onExport={onExport} onClose={vi.fn()} />));
+    expect(container.textContent).not.toContain("项目检查");
+    const start = container.querySelector<HTMLButtonElement>(".project-settings-browser")!;
+    await act(async () => start.click());
+    expect(onExport).not.toHaveBeenCalled();
+    await act(async () => button("查看问题").click());
+    await act(async () => container.querySelector<HTMLButtonElement>(".story-check-items button")!.click());
+    expect(onInspectNode).toHaveBeenCalledWith("menu");
+    await act(async () => start.click());
+    await act(async () => button("继续导出").click());
+    expect(onExport).toHaveBeenCalledOnce();
+  });
+  it("keeps short branch statistics out of settings and exports immediately", async () => {
     const graph = createNodeGraphFixture();
     graph.assets.film = { type: "video", source: { kind: "library", assetId: "sample" } };
     const scenes = { menu: { html: "" }, archive: { html: "" },
@@ -61,11 +81,8 @@ describe("Playable project settings dialog", () => {
         beforeWebPreview={vi.fn(async () => {})} project={{ id: "sample", name: "Sample" } as never}
         graph={graph} scenes={scenes} onInspectNode={onInspectNode}
         exporting={false} canExport onSave={vi.fn(async () => {})} onExport={onExport} onClose={vi.fn()} />));
-      const warning = Array.from(container.querySelectorAll<HTMLButtonElement>(".story-check-items button"))
-        .find(item => item.textContent?.includes("18 秒"));
-      expect(warning).toBeTruthy();
-      await act(async () => warning!.click());
-      expect(onInspectNode).toHaveBeenCalledWith("lobby");
+      expect(container.textContent).not.toContain("18 秒");
+      expect(container.querySelector(".story-check-items")).toBeNull();
       await act(async () => container.querySelector<HTMLButtonElement>(".project-settings-browser")!.click());
       expect(onExport).toHaveBeenCalledOnce();
     } finally { src.mockRestore(); }

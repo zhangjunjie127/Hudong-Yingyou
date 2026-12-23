@@ -3,6 +3,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { CustomProviderDetails, MediaModelCatalog, VideoModel, VideoModelRef } from "../shared/contracts.js";
 import { customVideoModel } from "../shared/custom-models.js";
 import { customMediaSource } from "./custom-media-source.js";
+import { generateVendorVideo } from "./vendor-video.js";
 import {
   VideoGenerationError,
   type GeneratedVideo,
@@ -107,6 +108,7 @@ export class ProviderVideos implements VideoGenerator {
       const runtime = await this.runtime();
       if (!runtime.hasConfiguredAuth(custom.id)) throw new VideoGenerationError("Video generation is not configured", 503);
       const source = await customMediaSource(runtime, custom, config.baseUrl, signal);
+      if (config.protocol === "pixverse" || config.protocol === "kling" || config.protocol === "happywan") return generateVendorVideo(config.protocol, source, model, input, this.request, signal);
       if (config.protocol === "seedance") return new SeedanceProvider("volcengine-ark", () => source.apiKey, this.request, undefined, undefined,
         { name: custom.name, baseUrl: source.baseUrl, headers: source.headers, authentication: source.authentication }).generate(model, input, signal);
       return this.#generateOpenRouter({ ...source, headers: source.headers ?? {} }, model, input, signal);

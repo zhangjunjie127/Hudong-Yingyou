@@ -85,7 +85,7 @@ const nodes = [
       model,
       resolution: { enum: VIDEO_RESOLUTIONS },
       aspectRatio: { enum: VIDEO_ASPECT_RATIOS },
-      duration: { type: "integer", minimum: 1, maximum: 30 },
+      duration: { type: "integer", minimum: 1, maximum: 60 },
       references: { type: "array", maxItems: 30, items: reference },
       referenceMode: { enum: ["frame", "reference"] },
       referenceMentions: { type: "object", patternProperties: { "^Image[1-9][0-9]*$": reference }, additionalProperties: false },

@@ -161,7 +161,7 @@ function gesture(clip: DemoClip, seconds: number): Pick<DemoFrame, "action" | "p
 
 // Render short, sample-aligned blocks so adjacent videos can use different
 // channel layouts and sample rates without retaining a feature-length PCM buffer.
-async function audioBlock(track: InputAudioTrack | null, start: number, length: number, signal: AbortSignal) {
+export async function audioBlock(track: InputAudioTrack | null, start: number, length: number, signal: AbortSignal) {
   if (!track) return new AudioBuffer({ length, sampleRate: rate, numberOfChannels: 2 });
   const mix = new OfflineAudioContext(2, length, rate);
   const end = start + length / rate;

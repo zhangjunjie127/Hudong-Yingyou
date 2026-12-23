@@ -194,6 +194,15 @@ const en = {
     audio: "Audio",
   },
   providers: {
+    chatTitle: "Personal language model · OpenAI compatible",
+    chatHelp: "Use a Chat Completions endpoint. Conversations go to this provider and your API account is billed.",
+    chatSaved: "Saved. Re-enter your API key to make changes.",
+    chatUrl: "API base URL (HTTPS)",
+    chatModel: "Model ID",
+    chatSave: "Save and reload",
+    chatRemove: "Remove configuration",
+    chatRestart: "Restart your workspace and reload? Running tasks will be interrupted.",
+    chatError: "Cannot load or save settings. Check the public HTTPS URL, model ID and key.",
     checkScript: "Test writing",
     checkCost: "Send a short scene test to {{name}}? This may incur a charge. No project content will be sent.",
     probe: {

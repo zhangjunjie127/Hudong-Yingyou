@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Check, ExternalLink } from "./icons.js";
+import { ArrowLeft, Check, ChevronRight, ExternalLink } from "./icons.js";
 import { useAuth } from "./auth.js";
 import { localTenantMode } from "./local-tenant-session.js";
 import { LocalTenantEmailSettings } from "./local-tenant-email-settings.js";
@@ -52,7 +52,7 @@ export function SettingsPage({ section, pluginId, onBack, onSectionChange, onPlu
         <div className={`settings-page-inner${visibleSection === "plugins" ? " settings-page-inner-plugins" : ""}`}>
           {visibleSection === "account" ? <AccountSettings /> : null}
           {visibleSection === "billing" ? <BillingSettings /> : null}
-          {visibleSection === "appearance" ? <AppearanceSettings /> : null}
+          {visibleSection === "appearance" ? <AppearanceSettings onOpenProviders={() => chooseSection("providers")} /> : null}
           {visibleSection === "providers" ? <ModelsSettings view={modelsView} onViewChange={setModelsView} onOpenAgents={() => chooseSection("agents")} /> : null}
           {visibleSection === "agents" ? <AgentsSettings view={agentsView} onViewChange={setAgentsView} onOpenProviders={() => chooseSection("providers")} /> : null}
           {visibleSection === "plugins" ? <PluginsSettings pluginId={pluginId} onPluginChange={onPluginChange} onTryPlugin={onTryPlugin} /> : null}
@@ -80,7 +80,7 @@ function BillingSettings() {
   );
 }
 
-function AppearanceSettings() {
+function AppearanceSettings({ onOpenProviders }: { onOpenProviders: () => void }) {
   const [appearance, setAppearance] = useState<Appearance>(readAppearance);
   const [language, updateLanguage] = useState<LanguagePreference>(readLanguagePreference);
 
@@ -109,6 +109,12 @@ function AppearanceSettings() {
         <div className="settings-chat-layout-row">
           <span className="settings-chat-layout-label">{t("settings.appearance.language")}</span>
           <SegmentedControl className="settings-language-control" label={t("settings.appearance.languageLabel")} options={LANGUAGE_OPTIONS} value={language} onChange={chooseLanguage} />
+        </div>
+        <div className="settings-chat-layout-row">
+          <span className="settings-chat-layout-label">{t("providers.title")}</span>
+          <button type="button" className="settings-secondary-button" onClick={onOpenProviders}>
+            {t("modelSelector.manage")} <ChevronRight size={14} aria-hidden="true" />
+          </button>
         </div>
       </div>
     </section>

@@ -48,7 +48,7 @@ export function CustomModelUsageFields({ usages, preset, modelId, onChange }: {
       </details>
     </div> : null}
     {video ? <div className="custom-model-use-settings">
-      <label><span>{t("modelUsage.videoProtocol")}</span><select value={video.protocol} onChange={(event) => onChange({ ...usages, video: { ...video, protocol: event.target.value as VideoProtocol } })}>
+      <label><span>{t("modelUsage.videoProtocol")}</span><select value={video.protocol} onChange={(event) => onChange({ ...usages, video: { ...defaultVideoSettings(event.target.value as VideoProtocol), baseUrl: video.baseUrl } })}>
         {Object.entries(VIDEO_PROTOCOL_LABELS).map(([protocol, label]) => <option key={protocol} value={protocol}>{label}</option>)}
       </select></label>
       <details className="custom-provider-advanced"><summary>{t("modelUsage.videoSettings")}</summary>

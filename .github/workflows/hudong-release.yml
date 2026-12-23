@@ -1,0 +1,54 @@
+name: Hudong production
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hudong-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && vars.HUDONG_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.7.0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run prepare:preinstalled-plugins
+      - run: bun run typecheck
+      - run: bun run test test/manual-tenant-accounts.test.ts test/local-tenant.test.ts test/story-production.test.ts test/vendor-video.test.ts
+      - run: bun run build:daemon
+      - run: bun run build:tenant-renderer
+      - name: Package only the public runtime
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > REVISION
+          tar -czf "$RUNNER_TEMP/runtime.tgz" REVISION package.json dist node_modules plugins .runtime/preinstalled-plugins ops/public-accounts/issue-accounts.mjs
+      - name: Deliver to restricted receiver
+        env:
+          HOST: ${{ secrets.HUDONG_HOST }}
+          KEY: ${{ secrets.HUDONG_DEPLOY_KEY }}
+          TRUST: ${{ secrets.HUDONG_KNOWN_HOSTS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$TRUST" > "$dir/hosts"
+          unset KEY GH_TOKEN
+          ssh -T -i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/hosts" -o ConnectTimeout=20 "hudong-deploy@$HOST" < "$RUNNER_TEMP/runtime.tgz"

@@ -314,7 +314,7 @@ export class ToolRunner {
     validateVideoReferences(references);
     if (input.referenceMode !== undefined && input.referenceMode !== "frame" && input.referenceMode !== "reference") throw new ToolRunError("Unsupported video reference mode", 400);
     const duration = input.duration ?? VIDEO_DEFAULT_DURATION;
-    if (!Number.isInteger(duration) || duration < 1 || duration > 30) throw new ToolRunError("Unsupported video duration", 400);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 60) throw new ToolRunError("Unsupported video duration", 400);
     const id = randomUUID();
     const temporary = path.join(this.#runsDirectory, `.${id}.tmp`);
     const destination = path.join(this.#runsDirectory, id);

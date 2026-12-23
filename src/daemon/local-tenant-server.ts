@@ -101,6 +101,7 @@ async function serve(root: string): Promise<void> {
     renderer,
     personal: personal && {
       status: personal.status,
+      discover: personal.discover,
       async save(id, input) {
         await personal.save(id, input);
         const current = workers.get(id);

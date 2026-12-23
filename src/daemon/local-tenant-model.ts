@@ -38,6 +38,7 @@ export interface TenantProviderManifest {
   models: ChatModel[];
 }
 export interface TenantProvider {
+  dispatcher?: import("undici/index.js").Dispatcher;
   manifest: TenantProviderManifest;
   baseUrl: URL;
   apiKey: string;
@@ -339,6 +340,7 @@ async function complete(
       body: JSON.stringify(request),
       signal,
       redirect: "error",
+      ...(upstream.dispatcher ? { dispatcher: upstream.dispatcher } : {}),
       headers: {
         "content-type": "application/json",
         ...(nativeGoogle

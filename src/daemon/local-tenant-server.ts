@@ -60,6 +60,7 @@ async function serve(root: string): Promise<void> {
       : undefined;
   const personal =
     process.env.HUDONG_PERSONAL_CHAT === "1" ? personalChat(root) : undefined;
+  const egg = personal ? eggAccounts(root) : undefined;
   const modelsFor = personal
     ? personal.providers
     : await loadTenantModelAccess(process.env).catch(() => {
@@ -84,6 +85,7 @@ async function serve(root: string): Promise<void> {
         account,
         providers,
         oss ? tenantOssStore(oss, account.id) : undefined,
+        egg ? () => egg.read(account.id) : undefined,
       ),
     );
     workers.set(account.id, started);
@@ -100,7 +102,7 @@ async function serve(root: string): Promise<void> {
 
   const server = createLocalTenantServer({
     renderer,
-    egg: personal ? eggAccounts(root) : undefined,
+    egg,
     personal: personal && {
       status: personal.status,
       discover: personal.discover,

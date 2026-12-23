@@ -1,3 +1,5 @@
+import { egg } from "./egg-client.js";
+import { eggVideo, eggProvider } from "./egg-media.js";
 import { readFile } from "node:fs/promises";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { CustomProviderDetails, MediaModelCatalog, VideoModel, VideoModelRef } from "../shared/contracts.js";
@@ -42,6 +44,8 @@ export class ProviderVideos implements VideoGenerator {
   async catalog(signal?: AbortSignal): Promise<MediaModelCatalog<VideoModel>> {
     const custom = await this.options.customProviders?.() ?? [];
     const entries = await Promise.all([
+      egg && this.isEnabled("eggapi") && await egg.configured().catch(() => false)
+        ? { models: [eggVideo], provider: eggProvider } : undefined,
       this.#openRouterCatalog(signal),
       ...SEEDANCE_PROVIDER_IDS.map(async (providerId) => {
         if (!this.isEnabled(providerId) || !this.seedanceApiKey(providerId)) return undefined;
@@ -99,6 +103,7 @@ export class ProviderVideos implements VideoGenerator {
   async generate(input: VideoGenerationInput, signal?: AbortSignal): Promise<GeneratedVideo> {
     input = { ...input, model: input.model ?? this.options.defaultModel?.() };
     if (!this.isEnabled(input.model?.provider ?? "openrouter")) throw new VideoGenerationError("The selected provider is disabled", 409);
+    if (egg && input.model?.provider === "eggapi") return egg.video({ ...input, model: input.model }, signal);
     const custom = (await this.options.customProviders?.() ?? []).find((provider) => provider.id === input.model?.provider);
     if (custom) {
       const selected = custom.models.find((model) => model.id === input.model?.id && !custom.hiddenModelIds.includes(model.id));

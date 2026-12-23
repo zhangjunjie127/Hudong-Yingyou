@@ -193,6 +193,12 @@ const zhCN: typeof en = {
     audio: "音频",
   },
   providers: {
+    eggHelp: "填写你的 EggAPI 密钥。验证只查询密钥用量，不会发起生成。",
+    eggSaved: "密钥已验证并保存。填写新密钥可替换。",
+    eggSave: "验证并保存",
+    eggInvalid: "密钥无效，请检查后重试。",
+    eggFailed: "暂时无法连接 EggAPI 或保存设置，请稍后重试。",
+    eggConfirm: "删除当前账号的 EggAPI 密钥？",
     chatTitle: "个人语言模型 · OpenAI 兼容",
     chatHelp: "填写支持 Chat Completions 的服务。对话将发送到该服务，费用由你的 API 账号承担。",
     chatSaved: "已保存。修改配置时请重新输入 API Key。",

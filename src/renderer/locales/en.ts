@@ -194,6 +194,12 @@ const en = {
     audio: "Audio",
   },
   providers: {
+    eggHelp: "Enter your EggAPI key. Verification checks key usage without generating media.",
+    eggSaved: "Key verified and saved. Enter a new key to replace it.",
+    eggSave: "Verify and save",
+    eggInvalid: "Invalid key. Check your key and try again.",
+    eggFailed: "Unable to reach EggAPI or save settings. Try again later.",
+    eggConfirm: "Remove the EggAPI key for this account?",
     chatTitle: "Personal language model · OpenAI compatible",
     chatHelp: "Use a Chat Completions endpoint. Conversations go to this provider and your API account is billed.",
     chatSaved: "Saved. Re-enter your API key to make changes.",

@@ -68,6 +68,7 @@ export interface LocalTenantServerOptions {
   >;
   emailVerification?: LocalTenantEmailVerification;
   turnstile?: LocalTenantTurnstile;
+  egg?: ReturnType<typeof import("./eggapi-account.js").eggAccounts>;
   personal?: Pick<
     ReturnType<typeof import("./personal-chat.js").personalChat>,
     "status" | "save" | "discover"
@@ -347,6 +348,28 @@ export function createLocalTenantServer(
       });
     }
     const workspacePath = url.pathname.slice(prefix.length);
+    if (workspacePath === "/eggapi") {
+      res.setHeader("Cache-Control", "no-store");
+      if (!options.egg) return json(res, 404, {});
+      try {
+        if (req.method === "GET")
+          return json(res, 200, {
+            configured: !!(await options.egg.read(session.account.id)),
+          });
+        if (req.method !== "POST") return json(res, 405, {});
+        const input = await jsonBody(req);
+        if (!sessionIsActive(token, session, res)) return json(res, 401, {});
+        if (!input) return json(res, 400, {});
+        const status = await options.egg.update(session.account.id, input);
+        return json(
+          res,
+          status,
+          status === 200 ? { configured: input.remove !== true } : {},
+        );
+      } catch {
+        return json(res, 502, {});
+      }
+    }
     const discover = workspacePath === "/personal-chat/models";
     if (workspacePath === "/personal-chat" || discover) {
       res.setHeader("Cache-Control", "no-store");

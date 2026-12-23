@@ -1,3 +1,4 @@
+import { eggAccounts } from "./eggapi-account.js";
 import { configuredOssClient, tenantOssStore } from "./tenant-oss.js";
 import { access, mkdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -99,6 +100,7 @@ async function serve(root: string): Promise<void> {
 
   const server = createLocalTenantServer({
     renderer,
+    egg: personal ? eggAccounts(root) : undefined,
     personal: personal && {
       status: personal.status,
       discover: personal.discover,

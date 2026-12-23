@@ -193,6 +193,15 @@ const zhCN: typeof en = {
     audio: "音频",
   },
   providers: {
+    chatTitle: "个人语言模型 · OpenAI 兼容",
+    chatHelp: "填写支持 Chat Completions 的服务。对话将发送到该服务，费用由你的 API 账号承担。",
+    chatSaved: "已保存。修改配置时请重新输入 API Key。",
+    chatUrl: "API 地址（HTTPS）",
+    chatModel: "模型 ID",
+    chatSave: "保存并刷新",
+    chatRemove: "删除配置",
+    chatRestart: "将重启你的工作区并刷新页面，正在运行的任务会中断。确认继续？",
+    chatError: "无法读取或保存配置，请检查公网 HTTPS 地址、模型 ID 和密钥。",
     checkScript: "测试写作",
     checkCost: "向 {{name}} 发送一次短场景测试，可能产生费用。不发送项目内容。继续吗？",
     probe: {

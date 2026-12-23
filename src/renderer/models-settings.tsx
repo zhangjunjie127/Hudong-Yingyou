@@ -1,3 +1,5 @@
+import { PersonalChatSettings } from "./personal-chat-settings.js";
+import { localTenantMode } from "./local-tenant-session.js";
 import { ArrowLeft, ChevronDown, ChevronRight, Code2, ExternalLink, LoaderCircle, Pencil, Search, Server, Plus, Plug, RefreshCw, Settings, Trash2, UserRound } from "./icons.js";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
@@ -293,6 +295,7 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
   if (mediaOnlySettings) return <section className="settings-panel settings-overview-panel">
     <header className="settings-panel-header"><h3>{t("providers.title")}</h3></header>
     <div className="settings-provider-list">
+      {localTenantMode && <PersonalChatSettings />}
       <GlobalMediaModelDefaults capability="all" limited />
       {providers.map(provider=><ProviderRow key={provider.id} {...rowActions} provider={provider} onProvider={onProvider}/>)}
       {loading && <LoaderCircle className="spin" size={18}/>}

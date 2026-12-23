@@ -12,6 +12,7 @@ import { createLocalTenantServer } from "./local-tenant-http.js";
 import { loadEnvironmentFiles } from "./environment.js";
 import { LocalTenantEmailVerification } from "./local-tenant-email-verification.js";
 import { loadLocalTenantEmailSender } from "./local-tenant-mail.js";
+import { personalChat } from "./personal-chat.js";
 import { loadTenantModelAccess } from "./local-tenant-model-access.js";
 import {
   startLocalTenantWorker,
@@ -56,12 +57,16 @@ async function serve(root: string): Promise<void> {
     accountMode === "verified"
       ? loadLocalTenantTurnstile(process.env)
       : undefined;
-  const modelsFor = await loadTenantModelAccess(process.env).catch(() => {
-    console.warn(
-      "The shared model configuration could not be loaded; no shared model access was granted.",
-    );
-    return () => [];
-  });
+  const personal =
+    process.env.HUDONG_PERSONAL_CHAT === "1" ? personalChat(root) : undefined;
+  const modelsFor = personal
+    ? personal.providers
+    : await loadTenantModelAccess(process.env).catch(() => {
+        console.warn(
+          "The shared model configuration could not be loaded; no shared model access was granted.",
+        );
+        return () => [];
+      });
   const oss = await configuredOssClient(process.env.HUDONG_OSS_CONFIG);
   const workers = new Map<string, Promise<LocalTenantWorker>>();
   let stopping = false;
@@ -71,12 +76,14 @@ async function serve(root: string): Promise<void> {
       return Promise.reject(new Error("The local workspace is shutting down."));
     const current = workers.get(account.id);
     if (current) return current;
-    const started = startLocalTenantWorker(
-      root,
-      repository,
-      account,
-      modelsFor(account.id),
-      oss ? tenantOssStore(oss, account.id) : undefined,
+    const started = Promise.resolve(modelsFor(account.id)).then((providers) =>
+      startLocalTenantWorker(
+        root,
+        repository,
+        account,
+        providers,
+        oss ? tenantOssStore(oss, account.id) : undefined,
+      ),
     );
     workers.set(account.id, started);
     void started
@@ -92,6 +99,18 @@ async function serve(root: string): Promise<void> {
 
   const server = createLocalTenantServer({
     renderer,
+    personal: personal && {
+      status: personal.status,
+      async save(id, input) {
+        await personal.save(id, input);
+        const current = workers.get(id);
+        if (current) {
+          const worker = await current;
+          worker.close();
+          await worker.closed;
+        }
+      },
+    },
     publicOrigin: process.env.HUDONG_TENANT_PUBLIC_ORIGIN,
     accountMode,
     registration:

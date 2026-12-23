@@ -62,9 +62,16 @@ export interface LocalTenantServerOptions {
   publicOrigin?: string;
   accountMode?: TenantAccountMode;
   registration?: TenantRegistration;
-  accounts: Pick<LocalTenantAccounts, "find" | "register" | "updateName" | "updatePassword">;
+  accounts: Pick<
+    LocalTenantAccounts,
+    "find" | "register" | "updateName" | "updatePassword"
+  >;
   emailVerification?: LocalTenantEmailVerification;
   turnstile?: LocalTenantTurnstile;
+  personal?: Pick<
+    ReturnType<typeof import("./personal-chat.js").personalChat>,
+    "status" | "save"
+  >;
   getWorker(
     account: LocalTenantAccount,
   ): Promise<Pick<LocalTenantWorker, "socketPath">>;
@@ -77,7 +84,10 @@ export function createLocalTenantServer(
   const publicSite = tenantPublicSite(options.publicOrigin);
   const accountMode = options.accountMode ?? "manual";
   const sessions = new Map<string, TenantSession>();
-  const passwordAttempts = new Map<string, { count: number; resetAt: number }>();
+  const passwordAttempts = new Map<
+    string,
+    { count: number; resetAt: number }
+  >();
   const renderer = path.resolve(options.renderer);
   let attempts = 0;
   let resetAt = 0;
@@ -337,6 +347,28 @@ export function createLocalTenantServer(
       });
     }
     const workspacePath = url.pathname.slice(prefix.length);
+    if (workspacePath === "/personal-chat") {
+      res.setHeader("Cache-Control", "no-store");
+      if (!options.personal) return json(res, 404, {});
+      if (req.method === "GET")
+        return json(
+          res,
+          200,
+          await options.personal.status(session.account.id),
+        );
+      if (req.method !== "POST") return json(res, 405, {});
+      const input = await jsonBody(req);
+      if (!sessionIsActive(token, session, res)) return json(res, 401, {});
+      if (!input) return json(res, 400, {});
+      try {
+        await options.personal.save(session.account.id, input);
+        return json(res, 200, {});
+      } catch {
+        return json(res, 400, {
+          error: "Could not update chat configuration.",
+        });
+      }
+    }
     if (
       (workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/profile` ||
         workspacePath === `${LOCAL_TENANT_ACCOUNT_PATH}/password`) &&
@@ -366,7 +398,9 @@ export function createLocalTenantServer(
         }
         await options.accounts.updatePassword(
           session.account,
-          typeof input.currentPassword === "string" ? input.currentPassword : "",
+          typeof input.currentPassword === "string"
+            ? input.currentPassword
+            : "",
           typeof input.password === "string" ? input.password : "",
         );
         revokeOtherSessions(session.account.id, token);
@@ -390,7 +424,9 @@ export function createLocalTenantServer(
       const status = mail?.status(session.account) ?? { available: false };
       return json(res, 200, {
         ...status,
-        turnstileSiteKey: status.available ? options.turnstile?.siteKey : undefined,
+        turnstileSiteKey: status.available
+          ? options.turnstile?.siteKey
+          : undefined,
       });
     }
     const sendCode = workspacePath === `${LOCAL_TENANT_EMAIL_PATH}/send-code`;

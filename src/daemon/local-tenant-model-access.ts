@@ -30,7 +30,7 @@ function integer(v: unknown, fallback: number): number {
     ? v
     : fallback;
 }
-function parseModel(raw: unknown, google: boolean): ChatModel {
+export function parseModel(raw: unknown, google: boolean): ChatModel {
   const m = object(raw),
     id = text(m.id, 200);
   if (google && !/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(id))

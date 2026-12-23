@@ -195,6 +195,7 @@ export interface AppOptions {
   audioGenerator?: AudioGenerator;
   audioFetch?: typeof fetch;
   modelDiscoveryFetch?: typeof fetch;
+  personalModel?: AgentModelRef;
   createModelRuntime?: () => Promise<ModelRuntime>;
   bundledPluginsDirectory?: string;
   preinstalledPluginsDirectory?: string;
@@ -855,7 +856,7 @@ export function createApp(options: AppOptions = {}) {
       const settings = SettingsManager.create(project.workspacePath, piAgentDirectory);
       const provider = settings.getDefaultProvider();
       const id = settings.getDefaultModel();
-      const selected = requestedModel ?? (provider && id ? { provider, id } : undefined);
+      const selected = requestedModel ?? options.personalModel ?? (provider && id ? { provider, id } : undefined);
       if (!selected) {
         throw new PlayableStoryCreationFailure(
           "No language model is configured",
@@ -1648,7 +1649,7 @@ export function createApp(options: AppOptions = {}) {
       const settings = SettingsManager.create(project.workspacePath, piAgentDirectory);
       const provider = settings.getDefaultProvider();
       const id = settings.getDefaultModel();
-      const selected = request.body.model ?? (provider && id ? { provider, id } : undefined);
+      const selected = request.body.model ?? options.personalModel ?? (provider && id ? { provider, id } : undefined);
       if (!selected) return reply.code(409).send({ error: "No language model is configured" });
       if (!providerEnabled(selected.provider)) {
         return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
@@ -1847,7 +1848,7 @@ export function createApp(options: AppOptions = {}) {
       const settings = SettingsManager.create(project.workspacePath, piAgentDirectory);
       const provider = settings.getDefaultProvider();
       const id = settings.getDefaultModel();
-      const selected = requestedModel ?? (provider && id ? { provider, id } : undefined);
+      const selected = requestedModel ?? options.personalModel ?? (provider && id ? { provider, id } : undefined);
       if (!selected) return reply.code(409).send({ error: "No language model is configured" });
       if (!providerEnabled(selected.provider)) {
         return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
@@ -2114,7 +2115,7 @@ export function createApp(options: AppOptions = {}) {
     const settings = SettingsManager.create(project.workspacePath, piAgentDirectory);
     const provider = settings.getDefaultProvider();
     const id = settings.getDefaultModel();
-    const selected = request.body.model ?? (provider && id ? { provider, id } : undefined);
+    const selected = request.body.model ?? options.personalModel ?? (provider && id ? { provider, id } : undefined);
     if (!selected) return reply.code(409).send({ error: "No language model is configured" });
     if (!providerEnabled(selected.provider)) return reply.code(409).send({ error: "The selected provider is disabled. Enable it in Settings to continue." });
     const model = resolveModel(runtime, runtime.getModel(selected.provider, selected.id));
@@ -2875,7 +2876,7 @@ export function createApp(options: AppOptions = {}) {
     const available = resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider)));
     const models = available.filter((model) => providerModelSettings.isVisible(model));
     const hidden = available.filter((model) => !providerModelSettings.isVisible(model));
-    const defaultModel = findAgentModel(models, configuredDefaultModel(dataDirectory, piAgentDirectory));
+    const defaultModel = findAgentModel(models, options.personalModel ?? configuredDefaultModel(dataDirectory, piAgentDirectory));
     const summary = (model: RuntimeModel) => ({
       provider: model.provider,
       providerName: runtime.getProvider(model.provider)?.name ?? model.provider,
@@ -3467,7 +3468,7 @@ export function createApp(options: AppOptions = {}) {
         selectedModel = preferredAgentModel(
           resolveModels(runtime, (await runtime.getAvailable()).filter((model) => providerEnabled(model.provider) && providerModelSettings.isVisible(model))),
           undefined,
-          configuredDefaultModel(dataDirectory, piAgentDirectory),
+          options.personalModel ?? configuredDefaultModel(dataDirectory, piAgentDirectory),
         );
       }
       if (requestedModel && !selectedModel) {

@@ -1,3 +1,4 @@
+import { chatChoice } from "./chat-choice.js";
 import { useState, useEffect } from "react";
 import { localTenantApiBase } from "./local-tenant-session.js";
 import { t } from "./i18n.js";
@@ -14,7 +15,7 @@ export function PersonalChatSettings() {
     setMessage("");
     setError(false);
   }
-  async function discover(input: Record<string, unknown>) {
+  async function discover(input: Record<string, unknown>, choose: boolean) {
     reset();
     setBusy(true);
     try {
@@ -30,7 +31,11 @@ export function PersonalChatSettings() {
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (!data.models.length) throw new Error();
+      const current =
+        input.baseUrl === config?.baseUrl ? config?.model : undefined;
+      const model = chatChoice(data.models, current);
       setModels(data.models);
+      if (!choose && model) await save({ ...input, model });
     } catch {
       setMessage(t("providers.chatUnavailable"));
       setManual(true);
@@ -82,7 +87,11 @@ export function PersonalChatSettings() {
           Array.from(data, ([key, value]) => [key, String(value).trim()]),
         );
         if (manual || models.length) void save(input);
-        else void discover(input);
+        else
+          void discover(
+            input,
+            (event.nativeEvent as SubmitEvent).submitter?.id === "choose-chat",
+          );
       }}
     >
       <h3>{t("providers.chatTitle")}</h3>
@@ -139,13 +148,7 @@ export function PersonalChatSettings() {
               className="settings-search-input"
               name="model"
               required
-              defaultValue={
-                models.length === 1
-                  ? models[0]
-                  : models.includes(config.model ?? "")
-                    ? config.model
-                    : ""
-              }
+              defaultValue={chatChoice(models, config.model) ?? ""}
             >
               <option disabled value="">
                 {t("providers.chatChoose")}
@@ -187,8 +190,18 @@ export function PersonalChatSettings() {
             ? t("providers.chatBusy")
             : manual || models.length
               ? t("providers.chatSave")
-              : t("providers.chatFetch")}
+              : t("providers.chatConnect")}
         </button>
+        {!manual && !models.length && (
+          <button
+            type="submit"
+            id="choose-chat"
+            className="settings-secondary-button"
+            disabled={busy}
+          >
+            {t("providers.chatFetch")}
+          </button>
+        )}
       </div>
     </form>
   );

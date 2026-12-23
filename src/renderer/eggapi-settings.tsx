@@ -1,3 +1,4 @@
+import { MODELS_CHANGED_EVENT } from "./api.js";
 import { useEffect, useState } from "react";
 import { localTenantApiBase } from "./local-tenant-session.js";
 import { t } from "./i18n.js";
@@ -34,6 +35,7 @@ export function EggApiSettings() {
         return;
       }
       setConfigured((await r.json()).configured);
+      window.dispatchEvent(new Event(MODELS_CHANGED_EVENT));
       setKey("");
     } catch {
       setError(t("providers.eggFailed"));

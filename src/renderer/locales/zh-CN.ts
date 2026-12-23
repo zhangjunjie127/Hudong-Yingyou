@@ -194,7 +194,7 @@ const zhCN: typeof en = {
   },
   providers: {
     eggHelp: "填写你的 EggAPI 密钥。验证只查询密钥用量，不会发起生成。",
-    eggSaved: "密钥已验证并保存。填写新密钥可替换。",
+    eggSaved: "已连接 GPT Image 2.6 和 PixVerse V7。生成时，提示词和参考图会发送至 EggAPI，费用由你的账号承担。",
     eggSave: "验证并保存",
     eggInvalid: "密钥无效，请检查后重试。",
     eggFailed: "暂时无法连接 EggAPI 或保存设置，请稍后重试。",

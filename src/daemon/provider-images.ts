@@ -1,3 +1,5 @@
+import { egg } from "./egg-client.js";
+import { eggImage, eggProvider } from "./egg-media.js";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { CUSTOM_IMAGE_MODEL_APIS, type CustomProviderDetails, type ImageAspectRatio, type ImageModel, type ImageModelCatalog, type ImageModelRef, type ImageResolution, type ImageSize, type MediaProviderStatus } from "../shared/contracts.js";
 import { customImageModel } from "../shared/custom-models.js";
@@ -51,6 +53,8 @@ export class ProviderImages implements ImageGenerator {
     const runtime = await this.runtime().catch(() => undefined);
     const custom = runtime ? await this.#customImageProviders(runtime) : [];
     const entries = await Promise.all([
+      egg && this.isEnabled("eggapi") && await egg.configured().catch(() => false)
+        ? { models: [eggImage], status: eggProvider } : undefined,
       runtime ? this.#openRouterEntry(runtime, signal) : undefined,
       runtime || this.options.openAIConnection ? this.#openAIEntry(runtime, signal) : undefined,
       this.#seedreamEntry(),
@@ -137,6 +141,7 @@ export class ProviderImages implements ImageGenerator {
   async generate(input: ImageGenerationInput, signal?: AbortSignal): Promise<GeneratedImage> {
     const requested = input.imageModel ?? this.options.defaultModel?.();
     if (requested && !this.isEnabled(requested.provider)) throw new ImageGenerationError("The selected image provider is disabled. Enable it or choose another default image model.", 409);
+    if (egg && requested?.provider === "eggapi") return egg.image({ ...input, imageModel: requested }, signal);
     const selection = await this.#selection(requested, signal);
     const definition = selection?.model;
     if (!selection || !definition) throw new ImageGenerationError(requested

@@ -1,3 +1,4 @@
+import { startEggRelay } from "./egg-relay.js";
 import { startMediaRelay } from "./tenant-media-relay.js";
 import { MEDIA_SOCKET, type TenantVideoStore } from "./tenant-media.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -34,6 +35,7 @@ export async function startLocalTenantWorker(
   account: LocalTenantAccount,
   providers: readonly TenantProvider[] = [],
   media?: TenantVideoStore & { close(): Promise<void> },
+  eggKey?: () => Promise<string | undefined>,
 ): Promise<LocalTenantWorker> {
   if (process.platform !== "linux")
     throw new Error("Run local tenants on Linux or WSL with Bubblewrap.");
@@ -46,8 +48,10 @@ export async function startLocalTenantWorker(
   const socketDirectory = await mkdtemp("/tmp/hudong-tenant-");
   const socketPath = path.join(socketDirectory, SOCKET_FILE);
   const relays: Awaited<ReturnType<typeof startLocalModelRelay>>[] = [];
+  let stopEgg: (() => Promise<void>) | undefined;
   let stopMedia: (() => Promise<void>) | undefined;
   try {
+    if (eggKey) stopEgg = await startEggRelay(path.join(socketDirectory, "egg.sock"), eggKey);
     if (media) stopMedia = await startMediaRelay(path.join(socketDirectory, MEDIA_SOCKET), media);
     for (const [index, provider] of providers.entries()) {
       relays.push(
@@ -59,6 +63,7 @@ export async function startLocalTenantWorker(
     }
   } catch (error) {
     for (const relay of relays) relay.close();
+    await stopEgg?.();
     await stopMedia?.();
     await media?.close();
     await rm(socketDirectory, { force: true, recursive: true });
@@ -88,6 +93,7 @@ export async function startLocalTenantWorker(
     ["--setenv", "PATH", "/tools:/usr/bin"],
     ["--setenv", "LANG", "C.UTF-8"],
     ["--setenv", "OHMYGAME_TENANT_SOCKET", `${SOCKET_MOUNT}/${SOCKET_FILE}`],
+    ...(eggKey ? [["--setenv", "HUDONG_EGG_RELAY", "1"]] : []),
     ...(media ? [["--setenv", "HUDONG_MEDIA_RELAY", "1"]] : []),
     ...(providers.length
       ? [
@@ -105,7 +111,7 @@ export async function startLocalTenantWorker(
   const closed = new Promise<void>((resolve) => {
     child.once("close", () => {
       for (const relay of relays) relay.close();
-      void Promise.allSettled([stopMedia?.(), media?.close()]).then(() => rm(socketDirectory, { force: true, recursive: true }))
+      void Promise.allSettled([stopEgg?.(), stopMedia?.(), media?.close()]).then(() => rm(socketDirectory, { force: true, recursive: true }))
         .catch(() => {})
         .finally(resolve);
     });

@@ -1,5 +1,6 @@
 import { AGENT_REASONING_LEVELS, IMAGE_MAX_REFERENCE_IMAGES, type CustomProviderModel, type CustomThinkingLevelMap, type DiscoveredProviderModels, type CustomProviderPreset, type CustomModelUsages } from "../shared/contracts.js";
-import { defaultImageSettings, defaultVideoSettings } from "../shared/custom-models.js";
+import { defaultImageSettings, defaultVideoSettings, directAPIs } from "../shared/custom-models.js";
+import { testVideoConnection } from "./vendor-video.js";
 import { listOpenRouterImageModels, listOpenRouterVideoModels } from "./openrouter-media.js";
 import { normalizeCustomProvider } from "./provider-model-settings.js";
 import { automaticCustomReasoning, knownCustomModel, normalizeThinkingLevelMap, type CustomModelCatalog } from "./custom-model-capabilities.js";
@@ -13,6 +14,12 @@ export async function discoverProviderModels(value: unknown, request: typeof fet
   if (!isObject(value)) throw new Error("Invalid provider connection");
   const settings = normalizeCustomProvider({ ...value, name: "Model discovery", models: undefined, hiddenModelIds: undefined });
   if (settings.authentication === "api_key" && !settings.apiKey) throw new Error("API key is required");
+  if (settings.baseUrl === directAPIs.PixVerse || settings.baseUrl === directAPIs.Kling) {
+    if (!settings.apiKey) throw new Error("API key is required");
+    await testVideoConnection(settings.baseUrl === directAPIs.PixVerse ? "pixverse" : "kling",
+      { baseUrl: settings.baseUrl, apiKey: settings.apiKey }, request);
+    return { models: [], source: "verified" };
+  }
   if (settings.api === "google-vertex") throw new Error("This protocol does not offer a compatible model list. Add model IDs manually.");
   const headers: Record<string, string> = { accept: "application/json" };
   if (settings.api === "anthropic-messages") headers["anthropic-version"] = "2023-06-01";
@@ -43,6 +50,10 @@ export async function discoverProviderModels(value: unknown, request: typeof fet
     if (!Array.isArray(entries)) throw new Error("The endpoint did not return a compatible model list. Add model IDs manually.");
     for (const entry of entries) {
       const model = discoveredModel(entry, settings.api, catalog, settings.preset);
+      if (model && settings.baseUrl === directAPIs.OpenAI && /^gpt-6\.3(?:-|$)/i.test(model.id)) {
+        model.api = "openai-responses";
+        model.usages = {language:true};
+      }
       if (model) models.set(model.id, model);
       if (models.size >= MAX_MODELS) return { models: [...models.values()], truncated: true };
     }

@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { NodeGraph, PlayableEdge } from "../shared/playable-nodes.js";
 import { playableBackdropAsset } from "../shared/playable-backdrop.js";
 import { apiUrl } from "./api.js";
 import { readControls } from "./demo-route.js";
-import { t } from "./i18n.js";
+import { language, t } from "./i18n.js";
 import { navigatePlayableBack, navigatePlayableSignal } from "../shared/playable-navigation.js";
-import { testedExits } from "./story-coverage.js";
 
 export type SceneSources = Record<string, { html: string }>;
 type Notice = { id: string; text: string };
@@ -61,7 +60,7 @@ async function measureScenes(projectId: string, graph: NodeGraph, scenes: SceneS
   return durations;
 }
 
-export function inspectScenes(graph: NodeGraph, scenes: SceneSources, durations: Map<string, number>) {
+export function inspectScenes(graph: NodeGraph, scenes: SceneSources, durations: Map<string, number>, measured = true) {
   const notices: Notice[] = [];
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const outgoing = new Map<string, PlayableEdge[]>();
@@ -93,7 +92,8 @@ export function inspectScenes(graph: NodeGraph, scenes: SceneSources, durations:
         notices.push({ id, text: t("storySettings.missingRoute", { name, label: s.label }) });
     const seconds = durations.get(id);
     if (seconds === undefined) {
-      if (playableBackdropAsset(scenes[id]?.html ?? "")?.type === "video")
+      const asset = playableBackdropAsset(scenes[id]?.html ?? "");
+      if (asset?.type === "video" && (measured || !graph.assets[asset.assetId]?.source))
         notices.push({ id, text: t("storySettings.unreadableMovie", { name }) });
       continue;
     }
@@ -111,6 +111,7 @@ export function inspectScenes(graph: NodeGraph, scenes: SceneSources, durations:
       times.set(edge.id, at);
     }
   }
+  const issues = notices.slice();
   // Only independent footage counts. Shared tails and returns to the decision are excluded.
   const totals = new Map<string, number | undefined>();
   function shortest(id: string, visiting: Set<string>): number | undefined {
@@ -144,61 +145,52 @@ export function inspectScenes(graph: NodeGraph, scenes: SceneSources, durations:
       else if (seconds < 30) notices.push({ id, text: t("storySettings.shortBranch", { name, seconds: Math.floor(seconds * 100) / 100 }) });
     }
   }
-  return { notices, branches, videos: durations.size, simulated };
+  return { issues, notices, branches, videos: durations.size, simulated };
 }
 
-export function ProjectInspection({ projectId, graph, scenes, disabled, onOpen }: {
-  projectId: string; graph: NodeGraph; scenes?: SceneSources; disabled: boolean; onOpen: (id: string) => void;
-}) {
-  const [report, setReport] = useState<ReturnType<typeof inspectScenes>>();
-  const [failed, setFailed] = useState(false);
-  const [tested, setTested] = useState(() => testedExits(projectId, graph));
+export function useProjectWarning(projectId: string, graph: NodeGraph | undefined, scenes: SceneSources | undefined,
+  onOpen: ((id: string) => void) | undefined, action: "play" | "export") {
+  const [pending, setPending] = useState<{ issues: Notice[]; proceed: () => void }>();
+  const [expanded, setExpanded] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const measured = useRef<Map<string, number> | undefined>(undefined);
   useEffect(() => {
-    const refresh = () => setTested(testedExits(projectId, graph));
-    refresh();
-    window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
-  }, [projectId, graph]);
-  const untested = report?.simulated.filter(e => !tested.has(e.id)) ?? [];
-  useEffect(() => {
-    setReport(undefined);
-    setFailed(false);
-    if (!scenes || graph.nodes.some(node => !scenes[node.id])) {
-      setFailed(true);
-      return;
-    }
+    measured.current = undefined;
+    if (!graph || !scenes || !onOpen || action !== "export") return;
     const controller = new AbortController();
     const { signal } = controller;
     void measureScenes(projectId, graph, scenes, signal).then(durations => {
-      if (!signal.aborted) setReport(inspectScenes(graph, scenes, durations));
-    }).catch(() => { if (!signal.aborted) setFailed(true); });
+      if (!signal.aborted) measured.current = durations;
+    }).catch(() => {});
     return () => controller.abort();
-  }, [projectId, graph, scenes]);
-  return <fieldset className="project-settings-section" disabled={disabled}>
-    <legend>{t("storySettings.inspection")}</legend>
-    <p role="status" className="project-settings-hint">{failed || !scenes ? t("storySettings.checkWaiting") :
-      !report ? t("storySettings.inspecting") : t("storySettings.checkSummary", {
-        total: graph.nodes.length, videos: report.videos, branches: report.branches, count: report.notices.length,
-      })}</p>
-    {report && <details>
-      <summary className="project-settings-hint">{t("storySettings.routeProgress", {
-        simulated: report.simulated.length, tested: report.simulated.length - untested.length, remaining: untested.length,
-      })}</summary>
-      <div className="story-check-items">
-        {untested.map(e => {
-          const node = graph.nodes.find(n => n.id === e.source.nodeId)!;
-          return <button type="button" key={e.id} onClick={() => onOpen(node.id)}>
-            {node.title} / {node.signals.find(s => s.id === e.source.signal)?.label ?? e.source.signal}
-          </button>;
-        })}
-      </div>
-    </details>}
-    {!!report?.notices.length && <details open>
-      <summary className="project-settings-hint">{t("storySettings.checkHint")}</summary>
-      <div className="story-check-items">
-        {report.notices.map(({ id, text }, i) => <button key={i} type="button"
-          onClick={() => onOpen(id)}>{text}</button>)}
-      </div>
-    </details>}
-  </fieldset>;
+  }, [projectId, graph, scenes, action]);
+  useEffect(() => { if (pending) dialog.current?.showModal(); }, [pending]);
+  function check(proceed: () => void) {
+    if (graph && onOpen) {
+      const { issues } = inspectScenes(graph, scenes ?? {}, measured.current ?? new Map(), !!measured.current);
+      if (issues.length) {
+        setExpanded(false);
+        setPending({ issues, proceed });
+        return;
+      }
+    }
+    proceed();
+  }
+  const close = () => setPending(undefined);
+  const en = language === "en";
+  const next = action === "play" ? (en ? "Continue playtest" : "继续试玩") : (en ? "Continue export" : "继续导出");
+  const warning = pending && <dialog ref={dialog} className="story-warning" onCancel={close}
+    onKeyDown={e => e.stopPropagation()} aria-labelledby="story-warning-title">
+    <strong id="story-warning-title">{en ? `Issues found: ${pending.issues.length}` : `发现 ${pending.issues.length} 个问题`}</strong>
+    {expanded && <div className="story-check-items">
+      {pending.issues.map(({ id, text }, i) => <button key={i} type="button"
+        onClick={() => { close(); onOpen?.(id); }}>{text}</button>)}
+    </div>}
+    <div className="settings-form-actions">
+      <button type="button" className="settings-secondary-button" onClick={close}>{t("common.cancel")}</button>
+      {!expanded && <button type="button" className="settings-secondary-button" onClick={() => setExpanded(true)}>{en ? "View issues" : "查看问题"}</button>}
+      <button type="button" className="settings-primary-button" onClick={() => { close(); pending.proceed(); }}>{next}</button>
+    </div>
+  </dialog>;
+  return { check, warning };
 }

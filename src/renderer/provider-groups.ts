@@ -7,6 +7,12 @@ const POPULAR_PROVIDER_IDS = [
   "openrouter",
   "google",
   "deepseek",
+  "official-PixVerse",
+  "official-Kling",
+  "official-HappyWan",
+  "official-SandAI",
+  "official-OpenAI",
+  "volcengine-ark",
 ];
 
 export interface ProviderGroups {

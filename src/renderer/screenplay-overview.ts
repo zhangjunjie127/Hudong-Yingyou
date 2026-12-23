@@ -649,15 +649,36 @@ export async function analyzeScreenplayOverviewChunk(
   sourceFingerprint: string,
   generate: (instruction: string, reasoning: "off" | undefined, maxOutputTokens: number) => Promise<string>,
 ) {
-  const parse = (text: string) => ({
-    overview: parseScreenplayOverview(text, sourceFingerprint),
-    evidence: parseScreenplayEvidence(text, chunk),
-  });
+  function parse(text: string) {
+    // Normalize model-only empty placeholders, never relax persisted tree validation.
+    const data = parseModelJsonObject(text);
+    for (const [key, sample] of Object.entries({ ...overviewFields.story, ...overviewFields.assets })) {
+      if (Array.isArray(sample) && (data[key] === null || data[key] === "")) data[key] = [];
+    }
+    for (const key of ["coreElements", "coreElementOccurrences"]) {
+      const inventory = data[key];
+      if (inventory === null) delete data[key];
+      else if (inventory && typeof inventory === "object" && !Array.isArray(inventory)) {
+        const fields = inventory as Record<string, unknown>;
+        for (const name of Object.keys(overviewFields.assets.coreElementOccurrences)) {
+          if (fields[name] == null || fields[name] === "") fields[name] = [];
+        }
+      }
+    }
+    const normalized = JSON.stringify(data);
+    return {
+      overview: parseScreenplayOverview(normalized, sourceFingerprint),
+      evidence: parseScreenplayEvidence(normalized, chunk),
+    };
+  }
   let fast: "off" | undefined = "off";
   async function request<T>(scope: OverviewScope, accept: (text: string) => T): Promise<T> {
     const instruction = screenplayOverviewInstruction(chunk.text, scope);
-    async function attempt(reasoning: "off" | undefined) {
-      const text = await generate(instruction, reasoning, scope === "all" ? 8_000 : 12_000);
+    async function attempt(reasoning: "off" | undefined, repair = false) {
+      const prompt = repair
+        ? instruction.replace("Return exactly one valid JSON object", "Previous output failed validation. Include every key. Use [] for empty lists, never null or blank entries. Return exactly one valid JSON object")
+        : instruction;
+      const text = await generate(prompt, reasoning, scope === "all" ? 8_000 : 12_000);
       try { return accept(text); } catch { throw new Error("Invalid overview"); }
     }
     try {
@@ -666,13 +687,13 @@ export async function analyzeScreenplayOverviewChunk(
       const detail = cause instanceof Error ? cause.message : String(cause);
       if (detail === "The selected language model does not support this reasoning level" && fast) fast = undefined;
       else if (detail !== "Invalid overview" && detail !== "The language model returned no text") throw cause;
-      return attempt(detail === "Invalid overview" ? undefined : fast);
+      return attempt(detail === "Invalid overview" ? undefined : fast, detail === "Invalid overview");
     }
   }
   try {
     return await request("all", parse);
   } catch (cause) {
-    if (!(cause instanceof Error) || cause.message !== SCREENPLAY_OVERVIEW_OUTPUT_LIMIT) throw cause;
+    if (!(cause instanceof Error) || ![SCREENPLAY_OVERVIEW_OUTPUT_LIMIT, "Invalid overview"].includes(cause.message)) throw cause;
   }
 
   // Keep the full scene for both requests so a quote, appearance or outfit

@@ -144,7 +144,7 @@ function videoModel(record: OpenRouterVideoRecord): VideoModel[] {
   if (!id) return [];
   const resolutions = supportedValues(stringArray(record.supported_resolutions), VIDEO_RESOLUTIONS);
   const aspectRatios = supportedValues(stringArray(record.supported_aspect_ratios), VIDEO_ASPECT_RATIOS);
-  const durations = numberArray(record.supported_durations).filter((duration) => Number.isInteger(duration) && duration >= 1 && duration <= 30);
+  const durations = numberArray(record.supported_durations).filter((duration) => Number.isInteger(duration) && duration >= 1 && duration <= 60);
   if (!resolutions.length || !aspectRatios.length || !durations.length) return [];
   const frameImages = stringArray(record.supported_frame_images);
   const supportsReferences = /reference|image-to-video/i.test(string(record.description) ?? "");

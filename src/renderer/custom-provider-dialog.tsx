@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { AGENT_REASONING_LEVELS, CUSTOM_MODEL_APIS, type CustomProviderDetails, type CustomProviderModel, type SaveCustomProviderRequest, type CustomProviderPreset } from "../shared/contracts.js";
-import { modelUsageList, modelUsages } from "../shared/custom-models.js";
+import { directAPIs, modelUsageList, modelUsages } from "../shared/custom-models.js";
 import { CustomModelUsageFields } from "./custom-model-usage-fields.js";
 import { supportedReasoningLevels } from "../shared/reasoning.js";
 import { reasoningLabel } from "./reasoning-label.js";
@@ -9,7 +9,7 @@ import { discoverCustomProviderModels, saveCustomProvider } from "./api.js";
 import { ChevronDown, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "./icons.js";
 import { initialCustomThinkingLevelMap, invalidateCustomModelCapabilities, mergeDiscoveredProviderModels, modelError, type ModelRow } from "./custom-provider-models.js";
 import { isLocalModelProvider } from "./local-model-providers.js";
-import { t } from "./i18n.js";
+import { language, t } from "./i18n.js";
 
 export const PROVIDER_API_LABELS: Record<string, string> = {
   "openai-completions": "OpenAI Chat Completions",
@@ -28,7 +28,7 @@ export type CustomProviderField = "name" | "baseUrl" | "api" | "apiKey" | "model
 
 type CustomProviderFormProps = {
   settings?: CustomProviderDetails;
-  initialProvider?: Pick<SaveCustomProviderRequest, "name" | "baseUrl" | "api" | "authentication" | "preset">;
+  initialProvider?: Pick<SaveCustomProviderRequest, "name" | "baseUrl" | "api" | "authentication" | "preset" | "models">;
   initialFocus?: CustomProviderField;
   onClose: () => void;
   onSaved: (settings: CustomProviderDetails) => void;
@@ -55,7 +55,7 @@ export function CustomProviderForm({ settings, initialProvider, initialFocus = "
   const [form, setForm] = useState<SaveCustomProviderRequest>(settings ? { name: settings.name, baseUrl: settings.baseUrl, api: settings.api, authentication: settings.authentication, preset: settings.preset } : initialProvider ?? { name: "", baseUrl: "", api: "openai-completions", authentication: "api_key" });
   const [rows, setRows] = useState<ModelRow[]>(() => {
     const hidden = new Set(settings?.hiddenModelIds);
-    return settings?.models.map((model) => ({ model, enabled: !hidden.has(model.id) })) ?? [];
+    return (settings?.models ?? initialProvider?.models ?? []).map((model) => ({ model, enabled: !hidden.has(model.id) }));
   });
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string>();
@@ -64,7 +64,8 @@ export function CustomProviderForm({ settings, initialProvider, initialFocus = "
   const [discoveryWarnings, setDiscoveryWarnings] = useState<string[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [fetchedCount, setFetchedCount] = useState<number>();
-  const [discoverySource, setDiscoverySource] = useState<"provider" | "presets">("provider");
+  const [discoverySource, setDiscoverySource] = useState<"provider" | "presets" | "verified">("provider");
+  const vendorVideo = [directAPIs.PixVerse, directAPIs.Kling].includes(form.baseUrl);
   const [manualOpen, setManualOpen] = useState(false);
   const [manual, setManual] = useState<CustomProviderModel>(() => emptyModel(form));
   const [saving, setSaving] = useState(false);
@@ -118,6 +119,7 @@ export function CustomProviderForm({ settings, initialProvider, initialFocus = "
     const controller = new AbortController();
     discovery.current = controller;
     setFetching(true);
+    setFetchedCount(undefined);
     setDiscoveryError(undefined);
     setDiscoveryWarnings([]);
     try {
@@ -203,8 +205,8 @@ export function CustomProviderForm({ settings, initialProvider, initialFocus = "
         <div className="custom-provider-dialog-body">
           <fieldset className="project-settings-section" disabled={saving}>
             <label><span>{t("models.displayName")}</span><input ref={nameInput} value={form.name} onChange={(event) => field("name", event.target.value)} placeholder={t("customProvider.namePlaceholder")} maxLength={100} required autoComplete="off" /></label>
-            <label><span>{t("providers.baseUrl")}</span><input ref={endpointInput} type="url" value={form.baseUrl} onChange={(event) => field("baseUrl", event.target.value)} placeholder="https://api.example.com/v1" required autoComplete="off" spellCheck={false} /><small>{t("customProvider.baseUrlHint")}</small></label>
-            <div className="project-settings-field-row">
+            <label><span>{t("providers.baseUrl")}</span><input ref={endpointInput} readOnly={Object.values(directAPIs).includes((initialProvider ?? settings)?.baseUrl ?? "")} type="url" value={form.baseUrl} onChange={(event) => field("baseUrl", event.target.value)} placeholder="https://api.example.com/v1" required autoComplete="off" spellCheck={false} /><small>{t("customProvider.baseUrlHint")}</small></label>
+            <div className="project-settings-field-row" hidden={vendorVideo} style={vendorVideo ? { display: "none" } : undefined}>
               <label><span>{t("customProvider.defaultProtocol")}</span><select ref={apiInput} value={form.api} onChange={(event) => field("api", event.target.value)}>{CUSTOM_MODEL_APIS.map((api) => <option key={api} value={api}>{PROVIDER_API_LABELS[api]}</option>)}</select></label>
               <label><span>{t("customProvider.authentication")}</span><select ref={authenticationInput} value={form.authentication} onChange={(event) => field("authentication", event.target.value as SaveCustomProviderRequest["authentication"])}><option value="api_key">{t("providers.apiKey")}</option><option value="none">{t("customProvider.noApiKey")}</option></select></label>
             </div>
@@ -213,11 +215,11 @@ export function CustomProviderForm({ settings, initialProvider, initialFocus = "
           <section className="custom-provider-model-picker" aria-label={t("customProvider.modelSettings")}>
             <div className="custom-provider-model-heading">
               <h3>{t("models.title")} <small>{t("customProvider.enabledCount", { count: enabledCount })}</small></h3>
-              <button ref={fetchButton} className="settings-secondary-button" type="button" disabled={saving || fetching} onClick={() => void fetchModels()}>{fetching ? <LoaderCircle className="spin" size={13} /> : <RefreshCw size={13} />}{fetching ? t("customProvider.fetching") : t("customProvider.fetch")}</button>
+              <button ref={fetchButton} className="settings-secondary-button" type="button" disabled={saving || fetching} onClick={() => void fetchModels()}>{fetching ? <LoaderCircle className="spin" size={13} /> : <RefreshCw size={13} />}{fetching ? t("customProvider.fetching") : vendorVideo ? (language === "en" ? "Test connection" : "测试连接") : (language === "en" ? "Test & fetch models" : "测试连接并获取模型")}</button>
             </div>
             {discoveryWarnings.map((warning) => <p className="custom-provider-hint" role="status" key={warning}>{warning}</p>)}
             {discoveryError ? <p className="project-settings-error" role="alert">{discoveryError}</p> : null}
-            {fetchedCount !== undefined ? <p className="custom-provider-hint" role="status">{truncated ? t("customProvider.fetchedFirst", { count: fetchedCount }) : discoverySource === "presets" ? t("customProvider.loadedPresets", { count: fetchedCount }) : t("customProvider.fetchedModels", { count: fetchedCount })}</p> : null}
+            {fetchedCount !== undefined ? <p className="custom-provider-hint" role="status">{discoverySource === "verified" ? (language === "en" ? "Connection verified" : "连接验证成功") : truncated ? t("customProvider.fetchedFirst", { count: fetchedCount }) : discoverySource === "presets" ? t("customProvider.loadedPresets", { count: fetchedCount }) : t("customProvider.fetchedModels", { count: fetchedCount })}</p> : null}
             {rows.length ? <>
               <label className="custom-provider-model-search"><Search size={14} /><input ref={modelSearch} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("models.search")} aria-label={t("models.search")} disabled={saving} /></label>
               {visibleModels.length ? <>

@@ -69,7 +69,7 @@ export class SeedanceProvider {
         if (!response.ok) throw new VideoGenerationError(`${this.definition.name} video download failed (${response.status})`, response.status);
         return { bytes: Buffer.from(await response.arrayBuffer()), mediaType: "video/mp4", requestId };
       }
-      if (state === "failed" || state === "expired") {
+      if (state === "failed" || state === "expired" || state === "cancelled" || state === "canceled") {
         throw new VideoGenerationError(errorMessage(task.error) ?? `${this.definition.name} video generation ${state}`, 400);
       }
       await delay(this.pollIntervalMs, signal);

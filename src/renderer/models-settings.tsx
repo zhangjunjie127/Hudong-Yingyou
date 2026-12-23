@@ -13,6 +13,8 @@ import type {
 } from "../shared/contracts.js";
 import {
   getCustomProvider,
+  discoverCustomProviderModels,
+  saveCustomProvider,
   removeProvider,
   setProviderEnabled,
   getOpenAIEndpointSettings,
@@ -31,7 +33,6 @@ import {
   listAudioModelCatalog,
 } from "./api.js";
 import { AUDIO_VOICE_ID_MAX_LENGTH, AUDIO_VOICE_ID_PATTERN, VOLCENGINE_TTS_VOICES, type AudioModel } from "../shared/audio.js";
-import { PROVIDER_ICONS } from "./provider-icons.js";
 import { CustomProviderDialog, PROVIDER_API_LABELS, type CustomProviderField } from "./custom-provider-dialog.js";
 import { ProviderModels } from "./provider-models.js";
 import { OpenAIImageModels } from "./openai-image-models.js";
@@ -43,7 +44,144 @@ import { useAuth } from "./auth.js";
 import { MODELS_CHANGED_EVENT } from "./api.js";
 import { isLocalModelProvider, LOCAL_MODEL_PROVIDERS, withLocalModelProviders, type LocalModelProviderId } from "./local-model-providers.js";
 import { groupProviders } from "./provider-groups.js";
-import { t } from "./i18n.js";
+import { language, t } from "./i18n.js";
+import { directAPIs, defaultVideoSettings, wanRegions, isWanEndpoint } from "../shared/custom-models.js";
+
+const sources = [
+  { value: "official", label: language === "en" ? "Official API" : "官方 API" },
+  { value: "relay", label: language === "en" ? "Third-party API" : "第三方 API" },
+  { value: "local", label: t("providers.group.local") },
+] as const;
+type Source = typeof sources[number]["value"];
+const videos = {
+  HappyWan: { protocol:"happywan", id:"happywan", name:"HappyWan · 阿里云百炼" },
+  SandAI: { protocol:"seedance", id:"magi-2", name:"Sand AI · MAGI-2" },
+  PixVerse: { protocol: "pixverse", id: "v7", name: "PixVerse V7" },
+  Kling: { protocol: "kling", id: "kling-4.5-preview", name: language === "en" ? "Kling 4.5 Preview" : "可灵 Kling 4.5 Preview" },
+} as const;
+type Vendor = keyof typeof videos;
+const videoVendors = Object.keys(videos) as Vendor[];
+const families: Record<string, string> = { openai: "GPT / GPT Image", google: "Gemini", anthropic: "Claude", deepseek: "DeepSeek",
+  "volcengine-ark": language==="en" ? "Seedream / Seedance 2.6" : "火山引擎 · 即梦 Seedream / Seedance 2.6" };
+const keyEndpoints = new Map([
+  ["openai", { baseUrl: directAPIs.OpenAI, api: "openai-completions" }],
+  ["google", { baseUrl: directAPIs.Gemini, api: "google-generative-ai" }],
+  ["deepseek", { baseUrl: directAPIs.DeepSeek, api: "openai-completions" }],
+]);
+function officialTemplate(vendor: Vendor, workspace:string, region:string) {
+  const video = videos[vendor];
+  const baseUrl = vendor === "HappyWan" ? `https://${workspace}.${region}.maas.aliyuncs.com/api/v1` : directAPIs[vendor];
+  if (vendor === "HappyWan" && !isWanEndpoint(baseUrl)) throw new Error("请检查百炼工作空间 ID 和地域");
+  const config = defaultVideoSettings(video.protocol);
+  if (vendor === "SandAI") {
+    config.resolutions = ["1080p"];
+    config.durations = Array.from({length:27},(_,i)=>i+4);
+    config.referenceModes = ["frame"];
+  }
+  return {
+    name: vendor, baseUrl, authentication: "api_key" as const,
+    api: "openai-completions", modelConfigurationVersion: 2 as const,
+    models: [{
+      id: video.id, name: video.name,
+      api: "openai-completions", contextWindow: 128000, maxTokens: 16384,
+      reasoning: false, supportsImages: false, usages: { video: config },
+    }],
+  };
+}
+
+async function loadProviderRows(): Promise<ProviderSummary[]> {
+  const rows = await listProviders();
+  const saved = await Promise.all(rows.filter(p => p.custom && p.apiSource === "official")
+    .map(p => getCustomProvider(p.id)));
+  if (mediaOnlySettings) {
+    const limited: ProviderSummary[] = [];
+    for (const vendor of ["OpenAI","PixVerse"] as const) {
+      const image = vendor==="OpenAI";
+      const name = image ? "GPT Image 2.6" : "PixVerse V7";
+      const entry = saved.find(p=>p.baseUrl===directAPIs[vendor] && p.models.length===1 &&
+        (image ? p.models[0]?.id==="gpt-image-2.6" && p.models[0].usages?.image :
+          p.models[0]?.id==="v7" && p.models[0].usages?.video?.protocol==="pixverse"));
+      const row = entry && rows.find(p=>p.id===entry.id);
+      limited.push({
+        ...(row ?? {id:`official-${vendor}`,apiSource:"official",configured:false,methods:[],status:"not_configured"}),
+        name,capabilities:[image?"image":"video"],
+      });
+    }
+    return limited;
+  }
+  if (!saved.some(p=>p.baseUrl===directAPIs.OpenAI && p.models.some(m=>/^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id)))) {
+    rows.unshift({id:"official-OpenAI",name:"OpenAI · GPT-6.3 / GPT Image 2.6",apiSource:"official",configured:false,
+      methods:[],capabilities:["language","image"],status:"not_configured"});
+  }
+  for (const vendor of videoVendors) {
+    const video = videos[vendor];
+    const existing = saved.find(p => (vendor==="HappyWan" ? isWanEndpoint(p.baseUrl) : p.baseUrl === directAPIs[vendor]) && p.models.some(m => m.id === video.id && m.usages?.video?.protocol === video.protocol));
+    if (existing) {
+      const row = rows.find(p => p.id === existing.id);
+      if (row && row.name === vendor) row.name = video.name;
+    } else rows.unshift({ id: `official-${vendor}`, name: video.name, apiSource: "official", configured: false,
+      methods: [], capabilities: ["video"], status: "not_configured" });
+  }
+  return rows;
+}
+
+const mediaOnlySettings = true;
+
+function OfficialModelKeySettings({ vendor, onBack, existingId }: { vendor: Vendor | "OpenAI"; onBack: () => void; existingId?:string }) {
+  const verify = vendor==="Kling" || vendor==="PixVerse" || vendor==="OpenAI";
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  async function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const apiKey = String(new FormData(event.currentTarget).get("key") ?? "").trim();
+    if (!apiKey) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (vendor==="OpenAI") {
+        const connection = {baseUrl:directAPIs.OpenAI,api:"openai-responses",authentication:"api_key" as const,apiKey};
+        const catalog = await discoverCustomProviderModels(connection);
+        const models = catalog.models.filter(m=>mediaOnlySettings ? m.id==="gpt-image-2.6" : /^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id));
+        if (!models.length) throw new Error(language==="en"?"No matching models available":mediaOnlySettings?"当前密钥未列出 GPT Image 2.6":"当前密钥未列出 GPT-6.3 或 GPT Image 2.6");
+        if (existingId) await saveCustomProvider({...await getCustomProvider(existingId),apiKey},existingId);
+        else await saveCustomProvider({...connection,name:mediaOnlySettings?"GPT Image 2.6":"OpenAI · GPT-6.3 / GPT Image 2.6",modelConfigurationVersion:2,models});
+        onBack();
+        return;
+      }
+      const form = new FormData(event.currentTarget);
+      const settings = officialTemplate(vendor,String(form.get("workspace")).trim(),String(form.get("region")));
+      const { baseUrl, api, authentication } = settings;
+      if (verify) {
+        const check = await discoverCustomProviderModels({ baseUrl, api, authentication, apiKey });
+        if (check.source !== "verified") throw new Error(language === "en" ? "Key not verified" : "未能验证密钥");
+      }
+      await saveCustomProvider({ ...(existingId ? await getCustomProvider(existingId) : settings), apiKey },existingId);
+      onBack();
+    } catch (cause) { setError(errorMessage(cause)); setBusy(false); }
+  }
+  return <section className="settings-panel settings-provider-detail">
+    <h3>{vendor==="OpenAI"?(mediaOnlySettings?"GPT Image 2.6":"OpenAI · GPT-6.3 / GPT Image 2.6"):videos[vendor].name}</h3>
+    <form className="settings-detail-section" onSubmit={connect}>
+      {vendor==="HappyWan" && <>
+        <label className="settings-detail-field">{language==="en"?"Workspace ID":"百炼工作空间 ID"}
+          <input required className="settings-search-input" name="workspace" disabled={busy} />
+        </label>
+        <label className="settings-detail-field">{language==="en"?"Region":"地域"}
+          <select name="region" disabled={busy}>{wanRegions.map(region=><option key={region}>{region}</option>)}</select>
+        </label>
+      </>}
+      <label className="settings-detail-field">{t("providers.apiKey")}
+        <input autoFocus required className="settings-search-input" name="key" type="password" autoComplete="new-password" disabled={busy} />
+      </label>
+      {error && <p className="settings-error" role="alert">{error}</p>}
+      <div className="settings-form-actions">
+        <button className="settings-secondary-button" type="button" disabled={busy} onClick={onBack}>{t("common.cancel")}</button>
+        <button className="settings-primary-button" disabled={busy}>{busy ? t("providers.status.checking") : !verify ? (language==="en"?"Save":"保存") : language === "en" ? "Verify and save" : "验证并保存"}</button>
+      </div>
+    </form>
+  </section>;
+}
 
 export type ModelsView = { page: "providers" } | { page: "provider"; provider: ProviderSummary };
 
@@ -51,10 +189,10 @@ const SEEDANCE_PROVIDER_IDS = new Set(["volcengine-ark", "byteplus-modelark"]);
 const MINIMAX_PROVIDER_IDS = new Set(["minimax-video-cn", "minimax-video-global"]);
 const PROVIDER_CAPABILITY_FILTERS: Array<{ value: "all" | ProviderCapability; label: string }> = [
   { value: "all", label: t("common.all") },
-  { value: "language", label: t("capability.language") },
-  { value: "image", label: t("capability.image") },
-  { value: "video", label: t("capability.video") },
-  { value: "audio", label: t("capability.audio") },
+  { value: "language", label: language === "en" ? "Language" : "语言模型" },
+  { value: "image", label: language === "en" ? "Image" : "生图模型" },
+  { value: "video", label: language === "en" ? "Video" : "生视频模型" },
+  { value: "audio", label: language === "en" ? "Audio" : "音频模型" },
 ];
 /** Searches that look for a coding agent, which lives in Agents rather than here. */
 const CODING_AGENT_SEARCH = /claude|codex|opencode|\bcli\b|agent|智能体/;
@@ -67,6 +205,11 @@ const PROVIDER_CAPABILITY_LABELS: Record<ProviderCapability, string> = {
 
 export function ModelsSettings({ view, onViewChange, onOpenAgents }: { view: ModelsView; onViewChange: (view: ModelsView) => void; onOpenAgents: () => void }) {
   const openProvider = (provider: ProviderSummary): void => onViewChange({ page: "provider", provider });
+  if (mediaOnlySettings && view.page==="provider") {
+    const vendor = view.provider.name==="PixVerse V7" ? "PixVerse" : view.provider.name==="GPT Image 2.6" ? "OpenAI" : undefined;
+    if (vendor) return <OfficialModelKeySettings vendor={vendor} existingId={view.provider.custom ? view.provider.id : undefined} onBack={()=>onViewChange({page:"providers"})}/>;
+    return <ProviderList onProvider={openProvider} onOpenAgents={onOpenAgents}/>;
+  }
   if (view.page === "providers") return <ProviderList onProvider={openProvider} onOpenAgents={onOpenAgents} />;
   return <ProviderAuthView provider={view.provider} onBack={() => onViewChange({ page: "providers" })} onCompleted={() => onViewChange({ page: "providers" })} />;
 }
@@ -80,6 +223,7 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
   const [query, setQuery] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [adding, setAdding] = useState<"custom" | LocalModelProviderId>();
+  const [source, setSource] = useState<Source>(() => sources.find(s => s.value === sessionStorage.getItem("models-api-source"))?.value ?? "official");
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [capability, setCapability] = useState<"all" | ProviderCapability>("all");
   useEffect(() => {
@@ -87,7 +231,7 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
     const load = () => {
       if (inFlight) { rerun = true; return; }
       inFlight = true;
-      void listProviders().then((loaded) => {
+      void loadProviderRows().then((loaded) => {
         if (active) { setProviders(loaded); setError(undefined); }
       }).catch((cause) => {
         if (active) setError(errorMessage(cause));
@@ -111,6 +255,7 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
     setProviders((current) => current.map((item) => item.id === provider.id ? { ...item, enabled } : item));
     try {
       const saved = await setProviderEnabled(provider.id, enabled);
+      if (mediaOnlySettings) {setProviders(await loadProviderRows());return;}
       setProviders((current) => current.map((item) => item.id === provider.id ? saved : item));
     } catch (cause) {
       setProviders((current) => current.map((item) => item.id === provider.id ? provider : item));
@@ -127,9 +272,11 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
   const availableProviders = loading ? providers : withLocalModelProviders(providers);
   const normalizedQuery = query.trim().toLowerCase();
   const visibleProviders = availableProviders.filter((provider) => (
-    (capability === "all" || provider.capabilities.includes(capability))
+    (isLocalModelProvider(provider) ? "local" : provider.apiSource ?? (provider.custom || provider.id === "openrouter" ? "relay" : "official")) === source
+    && (capability === "all" || provider.capabilities.includes(capability))
     && (!normalizedQuery || [
       provider.name,
+      families[provider.id] ?? "",
       ...(isLocalModelProvider(provider) ? [LOCAL_MODEL_PROVIDERS[provider.preset].name] : []),
       providerDescription(provider),
       ...provider.capabilities.map((item) => PROVIDER_CAPABILITY_LABELS[item]),
@@ -143,6 +290,15 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
   });
   const filteredProviders = [...connectedProviders, ...popularProviders, ...localProviders, ...moreProviders];
   const filtering = capability !== "all" || Boolean(normalizedQuery);
+  if (mediaOnlySettings) return <section className="settings-panel settings-overview-panel">
+    <header className="settings-panel-header"><h3>{t("providers.title")}</h3></header>
+    <div className="settings-provider-list">
+      <GlobalMediaModelDefaults capability="all" limited />
+      {providers.map(provider=><ProviderRow key={provider.id} {...rowActions} provider={provider} onProvider={onProvider}/>)}
+      {loading && <LoaderCircle className="spin" size={18}/>}
+      {error && <p className="settings-error" role="alert">{error}</p>}
+    </div>
+  </section>;
   return (
     <section className="settings-panel settings-overview-panel">
       <header className="settings-panel-header">
@@ -156,12 +312,17 @@ function ProviderList({ onProvider, onOpenAgents }: { onProvider: (provider: Pro
         setAdding(undefined);
         setQuery("");
         setCapability("all");
-        void listProviders().then(setProviders).catch((cause) => setError(errorMessage(cause)));
+        void loadProviderRows().then(setProviders).catch((cause) => setError(errorMessage(cause)));
       }} /> : null}
       <div className="settings-provider-list">
         <div className="settings-provider-toolbar">
+          <SegmentedControl<Source> className="settings-provider-filters" label="API" options={sources} value={source} onChange={next => {
+            setSource(next); sessionStorage.setItem("models-api-source", next); setQuery(""); setCapability("all");
+          }} />
+          {source === "relay" && <button className="settings-add-button settings-provider-add" type="button" onClick={() => setAdding("custom")}><Plus size={13} />{t("providers.add")}</button>}
+        </div>
+        <div className="settings-provider-toolbar">
           <SegmentedControl className="settings-provider-filters" label={t("providers.filterLabel")} options={PROVIDER_CAPABILITY_FILTERS} value={capability} onChange={setCapability} />
-          <button className="settings-add-button settings-provider-add" type="button" onClick={() => setAdding("custom")}><Plus size={13} />{t("providers.add")}</button>
         </div>
         {capability !== "language" ? <GlobalMediaModelDefaults capability={capability} /> : null}
         {capability === "language" || CODING_AGENT_SEARCH.test(normalizedQuery) ? (
@@ -207,11 +368,11 @@ function ProviderRow({ detail, featured = false, onProvider, provider, onToggle,
   const actionLabel = t("providers.rowAction", { action: providerAction(provider), name: provider.name });
   return (
     <div className={`settings-provider-row${featured ? " is-featured" : ""}`}>
-      <ProviderMark provider={provider} />
+      <ProviderMark />
       <span className="settings-provider-copy">
         <strong className="settings-provider-name"><span>{provider.name}</span>{featured ? <small>{t("providers.recommended")}</small> : null}</strong>
         <span className="settings-provider-details">
-          <span className="settings-provider-description">{providerDescription(provider)}{detail ? <><i>·</i>{detail}</> : null}</span>
+          <span className="settings-provider-description">{families[provider.id] ?? providerDescription(provider)}{detail ? <><i>·</i>{detail}</> : null}</span>
           <span className="settings-provider-capabilities" aria-label={t("providers.labels", { labels: [...provider.capabilities.map((capability) => PROVIDER_CAPABILITY_LABELS[capability]), ...(provider.custom && !isLocalModelProvider(provider) ? [t("providers.custom")] : [])].join(", ") })}>
             {provider.capabilities.map((capability) => <small key={capability}>{PROVIDER_CAPABILITY_LABELS[capability]}</small>)}
             {provider.custom && !isLocalModelProvider(provider) ? <small>{t("providers.custom")}</small> : null}
@@ -221,18 +382,24 @@ function ProviderRow({ detail, featured = false, onProvider, provider, onToggle,
       {provider.configured ? <label className="settings-toggle settings-provider-toggle" title={provider.enabled !== false ? t("common.enabled") : t("common.disabled")}>
         <input type="checkbox" role="switch" aria-label={t("providers.enableProvider", { name: provider.name })} checked={provider.enabled !== false} disabled={pending.has(provider.id)} onChange={(event) => onToggle(provider, event.target.checked)} /><span aria-hidden="true" />
       </label> : provider.status === "not_configured" ? null : <em className={`settings-provider-status is-${provider.status}`}>{providerStatus(provider)}</em>}
-      <button className="icon-button settings-provider-action" type="button" data-tooltip={actionLabel} aria-label={actionLabel} disabled={provider.status === "connecting" || pending.has(provider.id)} onClick={() => onProvider(provider)}><ActionIcon size={17} className={provider.status === "connecting" ? "spin" : undefined} aria-hidden="true" /></button>
+      <button className="settings-provider-action" type="button" aria-label={actionLabel} disabled={provider.status === "connecting" || pending.has(provider.id)} onClick={() => onProvider(provider)}>
+        <ActionIcon size={15} className={provider.status === "connecting" ? "spin" : undefined} aria-hidden="true" />
+        {provider.status === "not_configured" && (provider.id.startsWith("official-") || provider.methods.some(m => m.type === "api_key"))
+          ? (language === "en" ? "Enter key" : "填写密钥") : providerAction(provider)}
+      </button>
     </div>
   );
 }
 
-function ProviderMark({ provider }: { provider: Pick<ProviderSummary, "id" | "preset"> }) {
-  const icon = PROVIDER_ICONS[isLocalModelProvider(provider) ? provider.preset : provider.id];
-  if (!icon) return <span className="settings-provider-mark-slot" aria-hidden="true"><Server size={20} /></span>;
-  return <span className={`settings-provider-mark is-${icon.tone}`} aria-hidden="true"><img src={icon.src} alt="" /></span>;
+function ProviderMark() {
+  return <span className="settings-provider-mark" aria-hidden="true"><Server size={20} /></span>;
 }
 
 function ProviderAuthView({ provider, onBack, onCompleted }: { provider: ProviderSummary; onBack: () => void; onCompleted: () => void }) {
+  const vendor = videoVendors.find(v => provider.id === `official-${v}`);
+  if (vendor || provider.id==="official-OpenAI") return <OfficialModelKeySettings vendor={vendor ?? "OpenAI"} onBack={onBack} />;
+  if (!provider.configured && provider.apiSource === "official" && keyEndpoints.has(provider.id) && provider.methods.some(m => m.type === "api_key"))
+    return <OfficialKeyAuth provider={provider} onBack={onBack} onCompleted={onCompleted} />;
   if (provider.custom) return <CustomProviderDetail provider={provider} onBack={onBack} onRemoved={onCompleted} />;
   if (SEEDANCE_PROVIDER_IDS.has(provider.id)) return <SeedanceAuthView provider={provider} onBack={onBack} onCompleted={onCompleted} />;
   if (MINIMAX_PROVIDER_IDS.has(provider.id)) return <MinimaxAuthView provider={provider} onBack={onBack} onCompleted={onCompleted} />;
@@ -242,6 +409,15 @@ function ProviderAuthView({ provider, onBack, onCompleted }: { provider: Provide
   if (provider.configured || provider.id === "openai") return <ConnectedProvider provider={provider} onBack={onBack} onRemoved={onCompleted} />;
   if (!method) return <AuthMethodChoice provider={provider} onBack={onBack} onChoose={setMethod} />;
   return <ActiveProviderAuth provider={provider} method={method} onBack={onBack} onCompleted={onCompleted} />;
+}
+
+function OfficialKeyAuth({ provider, onBack, onCompleted }: { provider: ProviderSummary; onBack: () => void; onCompleted: () => void }) {
+  const [method, setMethod] = useState<ModelAuthMethod>("api_key");
+  return <>
+    {provider.methods.some(m => m.type === "oauth") && <SegmentedControl<ModelAuthMethod> className="settings-provider-filters" label={provider.name}
+      options={[{value: "api_key", label: t("providers.apiKey")}, {value: "oauth", label: t("providers.browserSignIn")}]} value={method} onChange={setMethod} />}
+    <ActiveProviderAuth key={method} provider={provider} method={method} onBack={onBack} onCompleted={onCompleted} />
+  </>;
 }
 
 function SeedanceAuthView({ provider, onBack, onCompleted }: { provider: ProviderSummary; onBack: () => void; onCompleted: () => void }) {
@@ -921,22 +1097,28 @@ export function ActiveProviderAuth({ provider, method, inline = false, onBack, o
     && apiKeyMethod && (apiKeyMethod.label === "API key" || apiKeyMethod.label.endsWith(" API key"))
     && prompt.value.message === `Enter ${apiKeyMethod.label}`;
   // A proxy Base URL only applies to API keys; never send a ChatGPT sign-in through it.
-  const editsEndpoint = endpoint.supported && method === "api_key";
+  const official = (provider as ProviderSummary).apiSource === "official" && method === "api_key" ? keyEndpoints.get(provider.id) : undefined;
+  const [checking, setChecking] = useState(false);
+  const editsEndpoint = !official && endpoint.supported && method === "api_key";
   const cancel = auth.cancel;
 
   useEffect(() => { setAnswer(""); }, [prompt?.id]);
 
   async function respond(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (!prompt || auth.responding) return;
+    if (!prompt || auth.responding || checking) return;
     const value = prompt.value.type === "select" ? answer || prompt.value.options[0]?.id || "" : answer;
     setError(undefined);
     try {
+      if (official && prompt.value.type === "secret") {
+        setChecking(true);
+        await discoverCustomProviderModels({ ...official, authentication: "api_key", apiKey: value.trim() });
+      }
       if (editsEndpoint) await endpoint.save();
-      await auth.respond(value);
+      await auth.respond(official ? value.trim() : value);
     } catch (cause) {
       setError(errorMessage(cause));
-    }
+    } finally { setChecking(false); }
   }
 
   const displayedError = error ?? auth.error ?? endpoint.error;
@@ -960,7 +1142,7 @@ export function ActiveProviderAuth({ provider, method, inline = false, onBack, o
           </label>
           <div className="settings-form-actions">
             <button className="settings-secondary-button" type="button" onClick={() => void cancel()}>{t("common.cancel")}</button>
-            <button className="settings-primary-button" type="submit" disabled={auth.responding || endpoint.loading || endpoint.saving || (editsEndpoint && !endpoint.baseUrl.trim()) || (prompt.value.type !== "select" && !prompt.value.optional && !answer.trim())}>{editingKey && prompt.value.type === "secret" ? t("providers.saveKey") : t("common.continue")}</button>
+            <button className="settings-primary-button" type="submit" disabled={checking || auth.responding || endpoint.loading || endpoint.saving || (editsEndpoint && !endpoint.baseUrl.trim()) || (prompt.value.type !== "select" && !prompt.value.optional && !answer.trim())}>{checking ? t("providers.status.checking") : official ? (language === "en" ? "Verify and save" : "验证并保存") : editingKey && prompt.value.type === "secret" ? t("providers.saveKey") : t("common.continue")}</button>
           </div>
         </form>
       ) : (
@@ -997,7 +1179,7 @@ function ProviderDetailHeader({ provider, onBack, children, description }: { pro
   return (
     <header className="settings-provider-detail-header">
       <button className="icon-button settings-provider-back" type="button" onClick={onBack} aria-label={t("common.back")}><ArrowLeft size={16} /></button>
-      <ProviderMark provider={provider} />
+      <ProviderMark />
       <span className="settings-provider-heading">
         <h3>{provider.name}</h3>
         <small>{description ?? providerDescription(provider)}</small>

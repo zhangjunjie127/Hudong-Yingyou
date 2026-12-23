@@ -1,8 +1,37 @@
 import { describe, expect, it } from "vitest";
+import { analyzeScreenplayOverviewChunk } from "../src/renderer/screenplay-overview.js";
 import { combineScreenplayOverviews, parseScreenplayCharacterReview, parseScreenplayCharacterReviewBatch, parseScreenplayEvidence, parseScreenplayGoalSummary, parseScreenplayNarrativeSummary, parseScreenplayOverview, screenplayCharacterPairs, screenplayCharacterReviewBatchInstruction, screenplayCharacterReviewBatches, screenplayGoalSummaryInstruction, screenplayInteractionExperience, screenplayNarrativeSummaryBatches, screenplayNarrativeSummaryInstruction, screenplayOverviewCacheKey, screenplayOverviewChunks, screenplayOverviewDraftPreview, screenplayOverviewFingerprint, screenplayOverviewInstruction, screenplayOverviewListSummaryInstruction, screenplayOverviewMatchesCurrentSource, screenplayPlotSummaryInstruction, uniqueScreenplayGenres } from "../src/renderer/screenplay-overview.js";
 import { isPlayableStoryTree, type PlayableStoryTree } from "../src/shared/playable-story-tree.js";
 
 describe("screenplay overview", () => {
+  const fragment = { id: "4-6", label: "4-6", sectionId: "s", sourceText: "信", text: "信" };
+  it("keeps valid assets when empty lists are omitted or null", async () => {
+    let requests = 0;
+    const result = await analyzeScreenplayOverviewChunk(fragment, "source", async () => {
+      requests++;
+      return JSON.stringify({ world: "", outline: "来信", characters: [], props: ["信"], evidence: null,
+        coreElementOccurrences: { props: [{ name: "信", appearances: 1 }] } });
+    });
+    expect(requests).toBe(1);
+    expect(result.overview.coreElementOccurrences?.props).toEqual([{ name: "信", appearances: 1 }]);
+    expect(result.evidence).toEqual([]);
+  });
+
+  it("recovers repeated malformed responses by separating story and assets", async () => {
+    const replies = ["{", "{", '{"world":"","outline":"来信"}', '{"characters":[],"props":["信"]}'];
+    const result = await analyzeScreenplayOverviewChunk(fragment, "source", async () => replies.shift()!);
+    expect(result.overview).toMatchObject({ outline: "来信", props: ["信"] });
+  });
+
+  it("never retries authentication failures as formatting errors", async () => {
+    let requests = 0;
+    await expect(analyzeScreenplayOverviewChunk(fragment, "source", async () => {
+      requests++;
+      throw new Error("401 Unauthorized");
+    })).rejects.toThrow("401 Unauthorized");
+    expect(requests).toBe(1);
+  });
+
   it("keeps only repeatedly visible core elements and preserves distinct character outfits", () => {
     const part = (label: string, coreElementOccurrences: NonNullable<NonNullable<PlayableStoryTree["overview"]>["coreElementOccurrences"]>) => ({
       label,

@@ -1,6 +1,6 @@
 import { it,expect } from "vitest";
 import { defaultVideoSettings, normalizeModelUsages } from "../src/shared/custom-models.js";
-import { splitStoryShots, sceneSeconds, storyResources, linkedShotId } from "../src/renderer/story-production.js";
+import { splitStoryShots, sceneSeconds, storyResources, linkedShotId, resourceImageInput } from "../src/renderer/story-production.js";
 import type { PlayableStoryTree, PlayableStoryTreeSection } from "../src/shared/playable-story-tree.js";
 
 it("reads clock durations instead of estimating from character count",()=>{
@@ -40,4 +40,13 @@ it("deduplicates resources while respecting explicit exclusions and different co
   const tree={overview:{world:"现代",characters:[{name:"甲"}],scenes:["车站"],props:["钥匙","旧表"],coreElements:{characters:["甲"],scenes:[],props:[],characterLooks:[{characterName:"甲",outfit:"外套"}]}},
     removedCoreElements:{characters:[],scenes:[],props:["旧表"],characterLooks:[]}} as unknown as PlayableStoryTree;
   expect(storyResources(tree).map(r=>r.name)).toEqual(["甲","车站","钥匙","甲 / 外套"]);
+});
+it("applies landscape turnaround rules to saved characters only",()=>{
+  const row={key:"a",kind:"角色",name:"林夏",prompt:"【未分章 / 车站】蓝外套。统一写实电影质感，单一画面，无文字和水印。"};
+  const options=["9:16","4:3","16:9"].map(aspectRatio=>({aspectRatio,resolution:"1K"}));
+  const input=resourceImageInput(row,options);
+  expect(input.aspectRatio).toBe("16:9");
+  expect(input.prompt).toMatch(/蓝外套.*左侧.*半身像.*右侧.*正面、侧面、背面/s);
+  expect(input.prompt).not.toMatch(/未分章|单一画面/);
+  for(const kind of ["场景","道具"]) expect(resourceImageInput({...row,kind},options)).toEqual({...options[0],prompt:row.prompt});
 });

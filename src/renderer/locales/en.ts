@@ -195,7 +195,7 @@ const en = {
   },
   providers: {
     eggHelp: "Enter your EggAPI key. Verification checks key usage without generating media.",
-    eggSaved: "GPT Image 2.6 and PixVerse V7 connected. Prompts and reference images go to EggAPI when generating. Your account is billed.",
+    eggSaved: "GPT Image 2, Kling 4.5 Preview and PixVerse V7 connected. Prompts and reference images go to EggAPI when generating. Your account is billed.",
     eggSave: "Verify and save",
     eggInvalid: "Invalid key. Check your key and try again.",
     eggFailed: "Unable to reach EggAPI or save settings. Try again later.",

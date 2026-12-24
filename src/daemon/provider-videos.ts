@@ -1,5 +1,5 @@
 import { egg } from "./egg-client.js";
-import { eggVideo, eggProvider } from "./egg-media.js";
+import { eggVideos, eggProvider } from "./egg-media.js";
 import { readFile } from "node:fs/promises";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { CustomProviderDetails, MediaModelCatalog, VideoModel, VideoModelRef } from "../shared/contracts.js";
@@ -45,7 +45,7 @@ export class ProviderVideos implements VideoGenerator {
     const custom = await this.options.customProviders?.() ?? [];
     const entries = await Promise.all([
       egg && this.isEnabled("eggapi") && await egg.configured().catch(() => false)
-        ? { models: [eggVideo], provider: eggProvider } : undefined,
+        ? { models: [...eggVideos], provider: eggProvider } : undefined,
       this.#openRouterCatalog(signal),
       ...SEEDANCE_PROVIDER_IDS.map(async (providerId) => {
         if (!this.isEnabled(providerId) || !this.seedanceApiKey(providerId)) return undefined;

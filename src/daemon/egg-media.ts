@@ -9,16 +9,16 @@ export const eggProvider = {
 const ratios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 export const eggImage: ImageModel = {
   ...eggProvider,
-  id: "gpt-image-2.6",
-  name: "GPT Image 2.6",
+  id: "gpt-image-2",
+  name: "GPT Image 2",
   protocol: "openai-images",
   sizes: [],
-  generationOptions: ratios.map((aspectRatio) => ({
+  generationOptions: [...ratios,"3:2" as const,"2:3" as const].map((aspectRatio) => ({
     resolution: "1K",
     aspectRatio,
   })),
   supportsReferenceImage: true,
-  maxReferenceImages: 8,
+  maxReferenceImages: 1,
   maxOutputs: 1,
   supportsResolution: true,
   supportsAspectRatio: true,
@@ -34,6 +34,16 @@ export const eggVideo: VideoModel = {
   imageReferenceMode: "frame",
   referenceModes: ["frame"],
 };
+
+export const eggKling: VideoModel = {
+  ...eggVideo,
+  id: "kling-4.5-preview",
+  name: "可灵 4.5 (Preview)",
+  resolutions: ["1080p"],
+  aspectRatios: ["16:9","9:16","1:1","4:3","3:4","3:2","2:3"],
+  durations: Array.from({ length: 42 }, (_, i) => i + 4),
+};
+export const eggVideos = [eggVideo, eggKling];
 
 export type EggInput = {
   model: string;
@@ -63,13 +73,13 @@ export async function generateEgg(
   signal: AbortSignal,
   request = fetch,
 ) {
-  const video = input.model === eggVideo.id;
+  const video = eggVideos.find(m => m.id === input.model);
   const {
     prompt,
     images = [],
     duration = 5,
     aspectRatio = "16:9",
-    resolution = video ? "720p" : "1K",
+    resolution = video?.resolutions[0] ?? "1K",
   } = input;
   if (
     (!video && input.model !== eggImage.id) ||
@@ -77,12 +87,12 @@ export async function generateEgg(
     !prompt.trim() ||
     prompt.length > 20000 ||
     !Array.isArray(images) ||
-    images.length > (video ? 1 : 8) ||
+    images.length > 1 ||
     (video
-      ? !eggVideo.durations.includes(duration) ||
-        !eggVideo.resolutions.some((r) => r === resolution) ||
-        !eggVideo.aspectRatios.some((r) => r === aspectRatio)
-      : resolution !== "1K" || !ratios.some((r) => r === aspectRatio))
+      ? !video.durations.includes(duration) ||
+        !video.resolutions.some((r) => r === resolution) ||
+        !video.aspectRatios.some((r) => r === aspectRatio)
+      : !eggImage.generationOptions.some(o=>o.resolution===resolution && o.aspectRatio===aspectRatio))
   )
     throw new EggError("Unsupported EggAPI generation settings.");
   async function api(path: string, body?: FormData | string) {

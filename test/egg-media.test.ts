@@ -4,7 +4,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { eggClient } from "../src/daemon/egg-client.js";
 import { startEggRelay } from "../src/daemon/egg-relay.js";
-import { eggImage, eggVideo, generateEgg } from "../src/daemon/egg-media.js";
+import { eggImage, eggVideo, eggKling, generateEgg } from "../src/daemon/egg-media.js";
 
 test("account relay handles text and reference images, text and first-frame video, and revocation", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "egg-run-"));
@@ -94,12 +94,15 @@ test("account relay handles text and reference images, text and first-frame vide
       resolution: "720p",
       image_urls: ["https://file.eggapi.ai/uploads/x.png"],
     });
+    expect(jobs.map(j=>j.model)).toEqual(["gpt-image-2","pixverse-v7","gpt-image-2","pixverse-v7"]);
+    await client.video({prompt,model:eggKling,duration:45});
+    expect(jobs[4]).toMatchObject({model:"kling-4.5-preview",duration:45,resolution:"1080p"});
     key = undefined;
     expect(await client.configured()).toBe(false);
     await expect(
       client.image({ prompt, imageModel: eggImage }),
     ).rejects.toThrow();
-    expect(jobs).toHaveLength(4);
+    expect(jobs).toHaveLength(5);
   } finally {
     await close();
     await rm(root, { recursive: true, force: true });
@@ -125,6 +128,7 @@ test("rejects unsupported durations and external download URLs", async () => {
       req,
     );
   await expect(run(61)).rejects.toThrow("Unsupported");
+  await expect(generateEgg({model:eggKling.id,prompt:"test",duration:46},"fixture",AbortSignal.timeout(3000),req)).rejects.toThrow("Unsupported");
   expect(req).not.toHaveBeenCalled();
   await expect(run(5)).rejects.toThrow("invalid media URL");
   expect(req).toHaveBeenCalledTimes(2);

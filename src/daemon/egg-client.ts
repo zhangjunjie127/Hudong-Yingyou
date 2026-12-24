@@ -1,6 +1,6 @@
 import http from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { eggImage, eggVideo, type EggInput } from "./egg-media.js";
+import { eggImage, eggVideos, type EggInput } from "./egg-media.js";
 import {
   ImageGenerationError,
   type ImageGenerationInput,
@@ -95,13 +95,14 @@ export function eggClient(socketPath: string) {
     },
     async video(input: VideoGenerationInput, signal?: AbortSignal) {
       const refs = input.references ?? [];
+      const model = eggVideos.find(m=>m.id===input.model?.id);
       if (
-        input.model?.id !== eggVideo.id ||
+        !model ||
         refs.length > 1 ||
         refs.some((r) => r.type !== "image")
       )
         throw new VideoGenerationError(
-          "Expected PixVerse V7 and at most one first frame",
+          "Expected a supported EggAPI video model and at most one first frame",
           400,
         );
       const images = await Promise.all(
@@ -118,7 +119,7 @@ export function eggClient(socketPath: string) {
         return {
           ...(await call(
             {
-              model: eggVideo.id,
+              model: model.id,
               prompt: input.prompt,
               aspectRatio:
                 input.aspectRatio === "adaptive" ? "16:9" : input.aspectRatio,

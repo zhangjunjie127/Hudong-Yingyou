@@ -87,7 +87,8 @@ export function GlobalMediaModelDefaults({ capability, limited = false }: { capa
       {usages.map((usage) => {
         const source = catalogs[usage];
         const catalog = limited && source ? {...source, models:source.models.filter(m=>usage==="image"
-          ? m.id==="gpt-image-2.6" : /^(pixverse[-/])?v7$/i.test(m.id) && /pixverse/i.test(`${m.id} ${m.name} ${m.providerName}`))} : source;
+          ? m.id==="gpt-image-2" : (m.provider==="eggapi" && m.id==="kling-4.5-preview") ||
+            (/^(pixverse[-/])?v7$/i.test(m.id) && /pixverse/i.test(`${m.id} ${m.name} ${m.providerName}`)))} : source;
         const selected = source?.defaultModel;
         const visible = !limited || catalog?.models.some(m=>selected && modelKey(m)===modelKey(selected));
         return <ModelDefaultField key={usage} usage={usage} catalog={catalog} selected={visible ? selected : undefined} loading={loading} disabled={busy || loading} onChange={(model) => void choose(usage, model)} />;

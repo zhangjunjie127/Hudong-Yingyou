@@ -1,6 +1,24 @@
 import type { PlayableStoryTree, PlayableStoryTreeSection } from "../shared/playable-story-tree.js";
 
-export type Resource = { key: string; name: string; kind: string; prompt: string; asset?: string; locked?: boolean };
+export type Resource = { key: string; name: string; kind: string; prompt: string; asset?: string; locked?: boolean; history?: string[] };
+export function updateResource(row:Resource, patch:Partial<Resource>):Resource {
+  if (!("asset" in patch) || row.asset===patch.asset) return {...row,...patch};
+  const history=(row.history ?? []).filter(id=>id!==patch.asset && id!==row.asset);
+  if (row.asset) history.unshift(row.asset);
+  return {...row,...patch,history};
+}
+export function resourceImageInput<T extends { aspectRatio: string; resolution: string }>(row: Resource, options: readonly T[]) {
+  const character = row.kind === "角色";
+  const option = (character && ["16:9","3:2","4:3","21:9"].map(ratio =>
+    options.find(o => o.aspectRatio === ratio)).find(Boolean)) || options[0];
+  const prompt = character ? [
+    `横版写实电影角色设定图，唯一角色：${row.name}。以下资料只用于提取外貌、时代和服饰：`,
+    row.prompt.replace(/【未分章\s*\/[^】]*】/g,"").replace("统一写实电影质感，单一画面，无文字和水印。","").trim(),
+    "固定构图：左侧三分之一为高清正面半身像，右侧三分之二为同一人的全身三视图，从左到右依次为正面、侧面、背面。三视图自然站立、等高对齐，从头到脚完整可见，互不遮挡。",
+    "四个视图的五官、发型、体型、服装和配饰完全一致。纯色背景，无文字、无水印，不画剧情场景、剧情动作或其他人物。",
+  ].join("\n") : row.prompt;
+  return {prompt, ...(option ? {resolution:option.resolution,aspectRatio:option.aspectRatio} : {})};
+}
 export function storyResources(tree: PlayableStoryTree): Resource[] {
   const info = tree.overview;
   if (!info) return [];
@@ -11,7 +29,8 @@ export function storyResources(tree: PlayableStoryTree): Resource[] {
   function add(kind: string, name: string, detail = "") {
     name = name.trim();
     const key = `${kind}:${name}`;
-    if (name && !rows.has(key)) rows.set(key, {key, kind, name, prompt:
+    if (name && !rows.has(key)) rows.set(key, {key, kind, name, prompt: kind === "角色" ?
+      `角色：${name}。${detail}\n时代与世界观参考：${world}` :
       `影视${kind}设定，${name}。${detail}\n${world}。统一写实电影质感，单一画面，无文字和水印。`});
   }
   for (const name of [...core?.characters ?? [], ...info.characters.map(c => c.name)]) {

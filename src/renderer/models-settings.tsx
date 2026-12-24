@@ -100,9 +100,9 @@ async function loadProviderRows(): Promise<ProviderSummary[]> {
     const limited: ProviderSummary[] = [];
     for (const vendor of ["OpenAI","PixVerse"] as const) {
       const image = vendor==="OpenAI";
-      const name = image ? "GPT Image 2.6" : "PixVerse V7";
+      const name = image ? "GPT Image 2" : "PixVerse V7";
       const entry = saved.find(p=>p.baseUrl===directAPIs[vendor] && p.models.length===1 &&
-        (image ? p.models[0]?.id==="gpt-image-2.6" && p.models[0].usages?.image :
+        (image ? p.models[0]?.id==="gpt-image-2" && p.models[0].usages?.image :
           p.models[0]?.id==="v7" && p.models[0].usages?.video?.protocol==="pixverse"));
       const row = entry && rows.find(p=>p.id===entry.id);
       limited.push({
@@ -112,8 +112,8 @@ async function loadProviderRows(): Promise<ProviderSummary[]> {
     }
     return limited;
   }
-  if (!saved.some(p=>p.baseUrl===directAPIs.OpenAI && p.models.some(m=>/^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id)))) {
-    rows.unshift({id:"official-OpenAI",name:"OpenAI · GPT-6.3 / GPT Image 2.6",apiSource:"official",configured:false,
+  if (!saved.some(p=>p.baseUrl===directAPIs.OpenAI && p.models.some(m=>/^gpt-(6\.3|image-2)(-|$)/i.test(m.id)))) {
+    rows.unshift({id:"official-OpenAI",name:"OpenAI · GPT-6.3 / GPT Image 2",apiSource:"official",configured:false,
       methods:[],capabilities:["language","image"],status:"not_configured"});
   }
   for (const vendor of videoVendors) {
@@ -145,10 +145,10 @@ function OfficialModelKeySettings({ vendor, onBack, existingId }: { vendor: Vend
       if (vendor==="OpenAI") {
         const connection = {baseUrl:directAPIs.OpenAI,api:"openai-responses",authentication:"api_key" as const,apiKey};
         const catalog = await discoverCustomProviderModels(connection);
-        const models = catalog.models.filter(m=>mediaOnlySettings ? m.id==="gpt-image-2.6" : /^gpt-(6\.3|image-2\.6)(-|$)/i.test(m.id));
-        if (!models.length) throw new Error(language==="en"?"No matching models available":mediaOnlySettings?"当前密钥未列出 GPT Image 2.6":"当前密钥未列出 GPT-6.3 或 GPT Image 2.6");
+        const models = catalog.models.filter(m=>mediaOnlySettings ? m.id==="gpt-image-2" : /^gpt-(6\.3|image-2)(-|$)/i.test(m.id));
+        if (!models.length) throw new Error(language==="en"?"No matching models available":mediaOnlySettings?"当前密钥未列出 GPT Image 2":"当前密钥未列出 GPT-6.3 或 GPT Image 2");
         if (existingId) await saveCustomProvider({...await getCustomProvider(existingId),apiKey},existingId);
-        else await saveCustomProvider({...connection,name:mediaOnlySettings?"GPT Image 2.6":"OpenAI · GPT-6.3 / GPT Image 2.6",modelConfigurationVersion:2,models});
+        else await saveCustomProvider({...connection,name:mediaOnlySettings?"GPT Image 2":"OpenAI · GPT-6.3 / GPT Image 2",modelConfigurationVersion:2,models});
         onBack();
         return;
       }
@@ -164,7 +164,7 @@ function OfficialModelKeySettings({ vendor, onBack, existingId }: { vendor: Vend
     } catch (cause) { setError(errorMessage(cause)); setBusy(false); }
   }
   return <section className="settings-panel settings-provider-detail">
-    <h3>{vendor==="OpenAI"?(mediaOnlySettings?"GPT Image 2.6":"OpenAI · GPT-6.3 / GPT Image 2.6"):videos[vendor].name}</h3>
+    <h3>{vendor==="OpenAI"?(mediaOnlySettings?"GPT Image 2":"OpenAI · GPT-6.3 / GPT Image 2"):videos[vendor].name}</h3>
     <form className="settings-detail-section" onSubmit={connect}>
       {vendor==="HappyWan" && <>
         <label className="settings-detail-field">{language==="en"?"Workspace ID":"百炼工作空间 ID"}
@@ -209,7 +209,7 @@ const PROVIDER_CAPABILITY_LABELS: Record<ProviderCapability, string> = {
 export function ModelsSettings({ view, onViewChange, onOpenAgents }: { view: ModelsView; onViewChange: (view: ModelsView) => void; onOpenAgents: () => void }) {
   const openProvider = (provider: ProviderSummary): void => onViewChange({ page: "provider", provider });
   if (mediaOnlySettings && view.page==="provider") {
-    const vendor = view.provider.name==="PixVerse V7" ? "PixVerse" : view.provider.name==="GPT Image 2.6" ? "OpenAI" : undefined;
+    const vendor = view.provider.name==="PixVerse V7" ? "PixVerse" : view.provider.name==="GPT Image 2" ? "OpenAI" : undefined;
     if (vendor) return <OfficialModelKeySettings vendor={vendor} existingId={view.provider.custom ? view.provider.id : undefined} onBack={()=>onViewChange({page:"providers"})}/>;
     return <ProviderList onProvider={openProvider} onOpenAgents={onOpenAgents}/>;
   }
